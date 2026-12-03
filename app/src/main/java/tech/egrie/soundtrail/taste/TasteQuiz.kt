@@ -129,7 +129,7 @@ internal object TasteQuiz {
         GenreOption("country", "Country", listOf("country"), 0.45 to 0.60),
         GenreOption("reggae", "Reggae", listOf("reggae"), 0.50 to 0.75),
         GenreOption("anime", "Anime / J-pop", listOf("anime"), 0.60 to 0.70),
-        GenreOption("epic", "Soundtracks", listOf("epic"), 0.78 to 0.70)
+        GenreOption("epic", "Cinematic / scores", listOf("epic"), 0.78 to 0.70)
     )
 
     /** Short lists so the quiz stays a quiz; the listener can name their own too. */

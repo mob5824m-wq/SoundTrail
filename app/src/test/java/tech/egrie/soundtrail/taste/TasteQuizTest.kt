@@ -44,11 +44,12 @@ class TasteQuizTest {
         // The stronger form: the tag must be one TrackMoodTags can actually derive from a song,
         // because that is what the mixer compares against.
         TasteQuiz.genres.forEach { genre ->
-            val derivable = genre.tags.any { tag ->
-                val tags = TrackMoodTags.fromText(genre.label, "")
-                tags.tags.contains(tag)
-            }
-            assertTrue("${genre.id} is offered but nothing can produce its tag", derivable)
+            val derived = TrackMoodTags.fromText(genre.label, "").tags
+            val derivable = genre.tags.any { tag -> tag in derived }
+            assertTrue(
+                "${genre.id} is offered but '${genre.label}' produces $derived, none of its tags",
+                derivable
+            )
         }
     }
 

@@ -73,6 +73,8 @@ import tech.egrie.soundtrail.PinInput
 import tech.egrie.soundtrail.data.GeoPoint
 import tech.egrie.soundtrail.data.MusicPin
 import tech.egrie.soundtrail.integrations.MusicProvider
+import tech.egrie.soundtrail.integrations.JellyfinCollection
+import tech.egrie.soundtrail.integrations.MusicSearchFilter
 import tech.egrie.soundtrail.integrations.TrackResult
 import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
 import tech.egrie.soundtrail.playback.NowPlaying
@@ -160,7 +162,9 @@ internal fun SoundtrailApp(
     onNotice: (String) -> Unit,
     onSearchPlaylists: (String) -> Unit,
     onImportPlaylist: (YouTubeMusicCollection) -> Unit,
-    onClearPlaylistSearch: () -> Unit
+    onClearPlaylistSearch: () -> Unit,
+    onSelectFilter: (MusicSearchFilter) -> Unit,
+    onOpenCollection: (JellyfinCollection) -> Unit
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     // Keep an unfinished pin editor intact across rotation and process recreation.
@@ -252,7 +256,9 @@ internal fun SoundtrailApp(
                     onSelectProvider = onSelectSearchProvider,
                     onSearchPlaylists = onSearchPlaylists,
                     onImportPlaylist = onImportPlaylist,
-                    onClearPlaylistSearch = onClearPlaylistSearch
+                    onClearPlaylistSearch = onClearPlaylistSearch,
+                    onSelectFilter = onSelectFilter,
+                    onOpenCollection = onOpenCollection
                 )
                 Tab.PINS -> PinsScreen(
                     state, onNewPin = { draft = PinDraft() }, onLocate = onLocate,

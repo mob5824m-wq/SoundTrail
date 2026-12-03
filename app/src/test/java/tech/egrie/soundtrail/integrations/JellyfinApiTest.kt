@@ -173,4 +173,45 @@ class JellyfinApiTest {
         )
         assertNull(JellyfinRef.webUrl("http://192.168.1.20:8096", "short"))
     }
+
+    @Test fun `an artist or album search reads back as collections, not songs`() {
+        val body = """
+            {"Items":[
+              {"Id":"$itemId","Name":"Low","ChildCount":11,"AlbumArtist":"David Bowie"},
+              {"Id":"00112233445566778899aabbccddeeff","Name":"Broken","ChildCount":3}
+            ]}
+        """.trimIndent()
+        val collections = JellyfinApi.collections(body)
+        assertEquals(2, collections.size)
+        assertEquals("Low", collections[0].title)
+        assertEquals("David Bowie", collections[0].subtitle)
+        assertEquals(11, collections[0].trackCount)
+        // A missing artist is left blank rather than filled with a guess.
+        assertEquals("", collections[1].subtitle)
+    }
+
+    @Test fun `an item id that is not an item id is dropped, not passed upstream`() {
+        val body = """{"Items":[{"Id":"../../admin","Name":"Nope"},{"Id":"$itemId","Name":"Real"}]}"""
+        assertEquals(listOf("Real"), JellyfinApi.collections(body).map { it.title })
+    }
+
+    @Test fun `one collection is read back with its track count`() {
+        val body = """{"Id":"$itemId","Name":"Station to Station","ChildCount":6}"""
+        val collection = JellyfinApi.collection(body)
+        assertTrue(collection != null)
+        assertEquals(6, collection!!.trackCount)
+        assertNull(JellyfinApi.collection("""{"Name":"No id"}"""))
+        assertNull(JellyfinApi.collection("not json"))
+    }
+
+    @Test fun `an item path is refused for anything that is not an item id`() {
+        assertNull(JellyfinApi.itemPath(userIdOf(), "../../admin"))
+        assertNull(JellyfinApi.itemPath(userIdOf(), ""))
+        assertEquals(
+            "/Users/${java.net.URLEncoder.encode(userIdOf(), "UTF-8")}/Items/$itemId",
+            JellyfinApi.itemPath(userIdOf(), itemId)
+        )
+    }
+
+    private fun userIdOf() = "0123456789abcdef0123456789abcdef"
 }

@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import tech.egrie.soundtrail.integrations.youtube.YouTubeMusicApi
 import tech.egrie.soundtrail.integrations.youtube.YtStream
 import tech.egrie.soundtrail.integrations.youtube.YtTrack
+import java.io.IOException
 
 /**
  * A YouTube Music playlist (or album) found by search, ready to be imported into the app's own
@@ -49,13 +50,56 @@ data class YouTubeMusicPlayback(
 class YouTubeMusicService(context: Context) {
     private val api = YouTubeMusicApi(context.applicationContext)
 
+    private companion object {
+        /** How many artist pages one search may open, so a broad query stays a search. */
+        const val MAX_ARTISTS = 3
+
+        /** How many album track lists one search may open. */
+        const val MAX_ALBUMS = 3
+
+        /** A ceiling on rows, so one prolific artist cannot return a whole discography. */
+        const val MAX_ROWS = 60
+    }
+
     /** True when YT Music can be queried; always true (no connection required), but kept for symmetry. */
     val available: Boolean get() = true
 
-    suspend fun searchTracks(query: String): List<TrackResult> = withContext(Dispatchers.IO) {
-        if (query.isBlank()) return@withContext emptyList()
+    /**
+     * Songs matching a query. The default filter, and the original behaviour.
+     */
+    suspend fun searchTracks(query: String): List<TrackResult> =
+        search(query, MusicSearchFilter.SONG)
+
+    /**
+     * Searches YouTube Music with the listener's filter, and returns rows that can all be played.
+     *
+     * A song search is exactly what it always was. The other two filters are widened before they
+     * are returned, because a YouTube Music artist or album is a **page** and this app has no
+     * signed-in session to open one with:
+     *
+     * - **Artist** reads the artist's own page rather than the search hit's title, so a similarly
+     *   named performer cannot fill the list, and keeps only its songs. A performer whose page
+     *   cannot be read contributes nothing rather than a row that cannot play.
+     * - **Album** returns the album's track list. Every row is attributed to that album, so a
+     *   flat list across several albums is still readable. An album with no playable tracks is
+     *   dropped, not offered empty.
+     *
+     * Nothing here bypasses a refusal: if YouTube Music declines to serve a page, that surfaces as
+     * an error like any other. Nothing is invented to fill a gap.
+     */
+    suspend fun search(query: String, filter: MusicSearchFilter): List<TrackResult> =
+        withContext(Dispatchers.IO) {
+            if (query.isBlank()) return@withContext emptyList()
+            when (filter) {
+                MusicSearchFilter.SONG -> searchSongs(query)
+                MusicSearchFilter.ARTIST -> searchArtistSongs(query)
+                MusicSearchFilter.ALBUM -> searchAlbumTracks(query)
+            }
+        }
+
+    private fun searchSongs(query: String): List<TrackResult> {
         val items = api.search(query.trim().take(120), YouTubeMusicApi.MODE_SONGS)
-        items.mapNotNull { item ->
+        return items.mapNotNull { item ->
             val id = item.id?.trim().orEmpty()
             if (id.length < 8 || item.isBrowsable) return@mapNotNull null
             val link = YouTubeMusicRef.link(id) ?: return@mapNotNull null
@@ -67,6 +111,95 @@ class YouTubeMusicService(context: Context) {
                 durationMs = item.durationSec.takeIf { it > 0 }?.times(1000L)
             )
         }.distinctBy { it.url }
+    }
+
+    /**
+     * The best songs of the artists a query turns up.
+     *
+     * An artist page answered by [YouTubeMusicApi.browseArtist] is a mix of songs and releases;
+     * only the songs are kept, and each is attributed to the artist whose page it came from, so a
+     * row never shows one performer's name over another's track.
+     */
+    private fun searchArtistSongs(query: String): List<TrackResult> {
+        val artists = api.search(query.trim().take(120), YouTubeMusicApi.MODE_ARTISTS)
+            .filter { it.isArtist }
+            .take(MAX_ARTISTS)
+        val out = LinkedHashMap<String, TrackResult>()
+        for (artist in artists) {
+            val name = artist.title?.trim().orEmpty()
+            val browsed = try {
+                api.browseArtist(artist)
+            } catch (e: IOException) {
+                // One artist page that cannot be read must not sink the whole search; the
+                // refusal for that performer simply does not become a row.
+                continue
+            }
+            for (item in browsed) {
+                if (out.size >= MAX_ROWS) break
+                val id = item.id?.trim().orEmpty()
+                if (item.isBrowsable || id.length < 8) continue
+                val link = YouTubeMusicRef.link(id) ?: continue
+                out.getOrPut(link.url) {
+                    TrackResult(
+                        title = item.title?.trim().orEmpty().ifBlank { "Unknown track" }.take(120),
+                        artist = name.ifBlank {
+                            item.author?.trim().orEmpty().ifBlank { "Unknown artist" }
+                        }.take(120),
+                        url = link.url,
+                        provider = MusicProvider.YOUTUBE_MUSIC,
+                        durationMs = item.durationSec.takeIf { it > 0 }?.times(1000L)
+                    )
+                }
+            }
+            if (out.size >= MAX_ROWS) break
+        }
+        return out.values.toList()
+    }
+
+    /**
+     * The tracks of the albums a query turns up.
+     *
+     * The album's own title and author are put on every row, prefixed with the album name, because
+     * a flat list of songs from five different albums is otherwise unreadable — and because the
+     * listener asked for albums, so which album each song came from is the point.
+     */
+    private fun searchAlbumTracks(query: String): List<TrackResult> {
+        val albums = api.search(query.trim().take(120), YouTubeMusicApi.MODE_ALBUMS)
+            .filter { it.isAlbum }
+            .take(MAX_ALBUMS)
+        val out = LinkedHashMap<String, TrackResult>()
+        for (album in albums) {
+            val albumTitle = album.title?.trim().orEmpty()
+            val albumArtist = album.author?.trim().orEmpty()
+            val tracks = try {
+                api.browseCollection(album)
+            } catch (e: IOException) {
+                // An album whose tracks YouTube Music will not serve is not offered at all,
+                // rather than offered with nothing inside it.
+                continue
+            }
+            for (item in tracks) {
+                if (out.size >= MAX_ROWS) break
+                val id = item.id?.trim().orEmpty()
+                if (item.isBrowsable || id.length < 8) continue
+                val link = YouTubeMusicRef.link(id) ?: continue
+                out.getOrPut(link.url) {
+                    TrackResult(
+                        title = item.title?.trim().orEmpty().ifBlank { "Unknown track" }.take(120),
+                        artist = listOf(albumArtist, albumTitle)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" — ")
+                            .ifBlank { item.author?.trim().orEmpty().ifBlank { "Unknown artist" } }
+                            .take(120),
+                        url = link.url,
+                        provider = MusicProvider.YOUTUBE_MUSIC,
+                        durationMs = item.durationSec.takeIf { it > 0 }?.times(1000L)
+                    )
+                }
+            }
+            if (out.size >= MAX_ROWS) break
+        }
+        return out.values.toList()
     }
 
     /**

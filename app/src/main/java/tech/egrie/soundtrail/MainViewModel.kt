@@ -37,6 +37,7 @@ import tech.egrie.soundtrail.data.PlaylistStore
 import tech.egrie.soundtrail.data.StoredAudioFile
 import tech.egrie.soundtrail.integrations.AudioDbService
 import tech.egrie.soundtrail.integrations.DeviceApps
+import tech.egrie.soundtrail.integrations.JellyfinCollection
 import tech.egrie.soundtrail.integrations.JellyfinRef
 import tech.egrie.soundtrail.integrations.JellyfinService
 import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
@@ -44,6 +45,7 @@ import tech.egrie.soundtrail.integrations.YouTubeMusicService
 import tech.egrie.soundtrail.integrations.MusicLink
 import tech.egrie.soundtrail.integrations.MusicLinkParser
 import tech.egrie.soundtrail.integrations.MusicProvider
+import tech.egrie.soundtrail.integrations.MusicSearchFilter
 import tech.egrie.soundtrail.integrations.SongInfo
 import tech.egrie.soundtrail.assistant.AssistantAnswer
 import tech.egrie.soundtrail.assistant.AssistantHit
@@ -99,6 +101,14 @@ internal data class AppState(
     val results: List<TrackResult> = emptyList(),
     val searchError: String? = null,
     val searchProvider: MusicProvider = MusicProvider.YOUTUBE_MUSIC,
+    /** Whether the search under way is asking for songs, artists or albums. */
+    val searchFilter: MusicSearchFilter = MusicSearchFilter.SONG,
+    /**
+     * Artists or albums a search turned up, when those are not playable.
+     *
+     * Separate from [results] because a collection is not a song: it opens rather than plays.
+     */
+    val searchCollections: List<JellyfinCollection> = emptyList(),
     /** YouTube Music playlists matching [playlistQuery], for import. */
     val playlistResults: List<YouTubeMusicCollection> = emptyList(),
     val playlistSearching: Boolean = false,
@@ -1698,12 +1708,23 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     /**
      * Searches the selected catalogue: YouTube Music (public, no sign-in) or the listener's own
-     * Jellyfin server. The chosen provider is kept in [AppState.searchProvider].
+     * Jellyfin server, asking for whatever filter is selected — songs, artists or albums.
+     *
+     * Both providers are asked for the same thing and answer differently, and the difference is
+     * kept instead of flattened:
+     *
+     * - **YouTube Music** answers every filter with songs. Its artist and album searches are
+     *   widened to the songs inside them, because this app has no signed-in session to open a
+     *   YouTube Music page with, and an unplayable row would be a dead end.
+     * - **Jellyfin** answers a song search with audio, and an artist or album search with the
+     *   library's own collection objects. Those land in [AppState.searchCollections] so the UI can
+     *   offer "open on the server" rather than a play button that would fail.
      */
     fun search(query: String) {
         if (_state.value.searching) return
+        val filter = _state.value.searchFilter
         if (query.isBlank()) {
-            _state.update { it.copy(results = emptyList(), searchError = null) }
+            _state.update { it.copy(results = emptyList(), searchCollections = emptyList(), searchError = null) }
             return
         }
         val provider = _state.value.searchProvider
@@ -1711,19 +1732,29 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             _state.update {
                 it.copy(
                     results = emptyList(),
+                    searchCollections = emptyList(),
                     searchError = "Connect your Jellyfin server on the Connect tab to search its library."
                 )
             }
             return
         }
-        _state.update { it.copy(searching = true, results = emptyList(), searchError = null) }
+        _state.update {
+            it.copy(searching = true, results = emptyList(), searchCollections = emptyList(), searchError = null)
+        }
         viewModelScope.launch {
             try {
-                val tracks = when (provider) {
-                    MusicProvider.JELLYFIN -> withContext(Dispatchers.IO) { jellyfin.searchTracks(query) }
-                    MusicProvider.YOUTUBE_MUSIC -> youTubeMusic.searchTracks(query)
+                when (provider) {
+                    MusicProvider.JELLYFIN -> {
+                        val found = withContext(Dispatchers.IO) { jellyfin.search(query, filter) }
+                        _state.update {
+                            it.copy(results = found.tracks, searchCollections = found.collections)
+                        }
+                    }
+                    MusicProvider.YOUTUBE_MUSIC -> {
+                        val tracks = youTubeMusic.search(query, filter)
+                        _state.update { it.copy(results = tracks) }
+                    }
                 }
-                _state.update { it.copy(results = tracks) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1737,7 +1768,43 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setSearchProvider(provider: MusicProvider) {
-        _state.update { it.copy(searchProvider = provider, results = emptyList(), searchError = null) }
+        _state.update {
+            it.copy(
+                searchProvider = provider,
+                results = emptyList(),
+                searchCollections = emptyList(),
+                searchError = null
+            )
+        }
+    }
+
+    /**
+     * Chooses what search is asking for. Clearing the old answer is deliberate: a list of songs
+     * left on screen under a chip that says "Albums" would be a lie about what was searched.
+     */
+    fun setSearchFilter(filter: MusicSearchFilter) {
+        _state.update {
+            it.copy(
+                searchFilter = filter,
+                results = emptyList(),
+                searchCollections = emptyList(),
+                searchError = null
+            )
+        }
+    }
+
+    /**
+     * Opens an artist or album a Jellyfin search turned up.
+     *
+     * The server's own view of the collection is opened in a browser, because that is where its
+     * contents can be browsed; the app does not invent a track list out of a search result.
+     */
+    fun openJellyfinCollection(collection: JellyfinCollection) {
+        val link = JellyfinRef.link(collection.id)
+        val url = link?.let { jellyfinWebUrl(it) }
+        if (url == null || !apps.openWeb(url)) {
+            notify("No browser found to open ${collection.title} on your server.")
+        }
     }
 
     // ----- YouTube Music playlists, and importing one into the app's own playlists -----

@@ -348,7 +348,9 @@ class MainActivity : ComponentActivity() {
                     onNotice = model::notify,
                     onSearchPlaylists = model::searchYouTubePlaylists,
                     onImportPlaylist = model::importYouTubePlaylist,
-                    onClearPlaylistSearch = model::clearYouTubePlaylistSearch
+                    onClearPlaylistSearch = model::clearYouTubePlaylistSearch,
+                    onSelectFilter = model::setSearchFilter,
+                    onOpenCollection = model::openJellyfinCollection
                 )
             }
         }

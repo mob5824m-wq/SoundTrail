@@ -106,17 +106,59 @@ class JellyfinService(context: Context) {
         }
     }
 
-    suspend fun searchTracks(query: String): List<TrackResult> {
-        if (query.isBlank()) return emptyList()
+    /** Songs matching a query. The default filter, and the original behaviour. */
+    suspend fun searchTracks(query: String): List<TrackResult> = search(query, MusicSearchFilter.SONG)
+
+    /**
+     * Searches the user's library with their filter.
+     *
+     * Only [MusicSearchFilter.SONG] returns playable rows, because audio is the only thing on a
+     * Jellyfin server that *is* sound. An artist or album search returns the library's own
+     * collection objects as [JellyfinCollection]s; they open on the server rather than pretending
+     * a page has a stream. Tracks and collections are separate return values so a caller cannot
+     * accidentally treat a collection as playable.
+     */
+    suspend fun search(
+        query: String,
+        filter: MusicSearchFilter
+    ): JellyfinSearchResult {
+        if (query.isBlank()) return JellyfinSearchResult()
         if (!connected) throw JellyfinException("Connect your Jellyfin server to search its library.")
-        val response = apiGet(JellyfinApi.searchPath(userId, query))
+        val response = apiGet(JellyfinApi.searchPath(userId, query, filter = filter))
         if (response.code !in 200..299) throw response.error()
-        return JellyfinApi.items(response.body).mapNotNull { track ->
-            // The pickable link is the item reference; the server address is added at play time.
-            JellyfinRef.link(track.id)?.let {
-                TrackResult(title = track.title, artist = track.artist, url = it.url, provider = it.provider)
-            }
+        return if (filter == MusicSearchFilter.SONG) {
+            JellyfinSearchResult(
+                tracks = JellyfinApi.items(response.body).mapNotNull { track ->
+                    // The pickable link is the item reference; the server address is added at play time.
+                    JellyfinRef.link(track.id)?.let {
+                        TrackResult(
+                            title = track.title,
+                            artist = track.artist,
+                            url = it.url,
+                            provider = it.provider
+                        )
+                    }
+                }
+            )
+        } else {
+            JellyfinSearchResult(collections = JellyfinApi.collections(response.body))
         }
+    }
+
+    /**
+     * Opens one artist or album the search turned up.
+     *
+     * The server is asked for the single item by id, so what is opened is the library's own object
+     * under the account's own permissions — not something rebuilt from a search result.
+     */
+    suspend fun collection(rawItemId: String): JellyfinCollection {
+        if (!connected) throw JellyfinException("Connect your Jellyfin server to open its library.")
+        val path = JellyfinApi.itemPath(userId, rawItemId)
+            ?: throw JellyfinException("That Jellyfin item link is not valid.")
+        val response = apiGet(path)
+        if (response.code !in 200..299) throw response.error()
+        return JellyfinApi.collection(response.body)
+            ?: throw JellyfinException("The server did not return that artist or album.")
     }
 
     /**

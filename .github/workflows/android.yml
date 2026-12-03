@@ -51,7 +51,12 @@ jobs:
           # `gradlew assembleRelease` on the tag, signs the APK itself, and never builds
           # debug, so a release-only failure has to surface here rather than in an
           # fdroiddata merge request.
-          if ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace 2>&1 | tee android-build.log; then
+          #
+          # Through tools/gradle_retry.sh, because Maven Central answers 429 to shared CI
+          # addresses often enough that the same commit goes green on one event and red on
+          # another. The wrapper retries only registry and connection symptoms, so a compile
+          # error or a failing test still fails on the first attempt.
+          if tools/gradle_retry.sh android-build.log :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace; then
             echo "Build and unit tests passed."
           else
             # Expose useful diagnostics as a check annotation as well as in the runner log.

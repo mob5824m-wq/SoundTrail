@@ -143,8 +143,10 @@ jobs:
       - name: Test and build the release APK
         run: |
           set -eu
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest \
-            :app:assembleRelease --stacktrace
+          # Same wrapper as android.yml: a Maven Central 429 must not block a release. It
+          # retries registry and connection symptoms only, never a compile error or a test.
+          tools/gradle_retry.sh release-build.log :app:testDebugUnitTest :app:assembleDebug \
+            :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace
           test -f app/build/outputs/apk/release/app-release-unsigned.apk
           test ! -f app/build/outputs/apk/release/app-release.apk
 

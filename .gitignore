@@ -30,3 +30,7 @@ server/data/
 
 # F-Droid tooling virtualenvs (tools/fdroid_lint.py needs fdroidserver)
 .venv-*/
+
+# Local tool installs (the Kotlin compiler used for offline checks lives here)
+node_modules/
+.scratch/

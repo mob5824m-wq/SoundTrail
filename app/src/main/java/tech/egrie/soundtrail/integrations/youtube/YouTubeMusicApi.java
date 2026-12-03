@@ -245,11 +245,11 @@ public final class YouTubeMusicApi {
                 walkRenderers(entries, parsed, true, 0);
                 for (YtTrack item : parsed.values()) {
                     if (songs && !item.isBrowsable() && item.id.length() > 0) {
-                        results.put(item.identity(), item);
+                        results.put(item.id, item);
                     } else if (releases
                             && item.isAlbum()
                             && item.isCollection()) {
-                        results.put(item.identity(), item);
+                        results.put(item.id, item);
                     }
                     if (results.size() >= 60) {
                         break;

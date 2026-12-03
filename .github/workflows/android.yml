@@ -64,10 +64,19 @@ jobs:
           lines = Path('android-build.log').read_text(errors='replace').splitlines()
           # Android lint prints its findings as "<path>:<line>: Error: <message> [Issue]".
           lint_finding = re.compile(r'^\S+:\d+: (Error|Warning): ')
+          # javac prints "<path>.java:<line>: error: <message>" and then an indented
+          # "symbol:/location:" block naming what it could not resolve. Without this the step
+          # reports only "compileDebugJavaWithJavac FAILED" and the actual cause is lost
+          # whenever the log archive is unreachable.
+          javac_finding = re.compile(r'^\S+\.java:\d+: (error|warning): ')
           picked = []
           for i, line in enumerate(lines):
               if (line.startswith(('e: ', 'error: ', 'FAILURE:')) or ' FAILED' in line
-                      or lint_finding.match(line) or re.match(r'^\d+ errors?, \d+ warnings?', line)):
+                      or lint_finding.match(line) or javac_finding.match(line)
+                      or re.match(r'^\d+ errors?, \d+ warnings?', line)):
+                  picked.append(line)
+              elif line.startswith(('  symbol:', '  location:')):
+                  # indent + the line above it belong to a javac diagnostic picked just now.
                   picked.append(line)
               elif line.startswith('* What went wrong:'):
                   picked.extend(lines[i:i + 12])

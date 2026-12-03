@@ -1,6 +1,6 @@
 Soundtrail saves songs as private, location-based pins on an in-app map, and it turns how you feel into a mix from your own library.
 
-Music comes from two places, both of them yours: your own Jellyfin server, and audio files you attach yourself. Everything plays inside Soundtrail — nothing is handed to another app.
+Music comes from two places: YouTube Music, searched and streamed through its public endpoints with no account and no sign-in, and your own Jellyfin server. Audio files you attach yourself play too. Everything plays inside Soundtrail — nothing is handed to another app.
 
 Features:
 * Pins: save a song to a place and see it on the map. Map tiles load only for the area on screen.
@@ -11,6 +11,8 @@ Features:
 * Song lookup: TheAudioDB finds exact artist, album and genre details with no account. Metadata only — it never provides audio.
 * Backups: automatic on-device snapshots (the newest 10 are kept), plus JSON export and import.
 * Optional end-to-end encrypted cloud sync, using the public server or your own self-hosted one. See and sign out your other devices, change your password, and let the session renew itself before it expires.
+* YouTube Music: search it with no account or sign-in and play the result inside the app. A track is saved as an opaque id; the stream is resolved when you press play, never downloaded for keeps. When YouTube refuses a track (age, region, a bot check), the app says so instead of working around it.
+* ListenBrainz scrobbling, off by default: paste your own token and switch it on to submit what you play. A listen counts after half the track or four minutes; listens made offline wait on disk and are sent later. Your token stays on the device.
 * Android Auto: browse your pins and playlists and play them in the car.
 
 Privacy: pins, coordinates, playlists and automations stay on the device unless you turn on cloud sync. With sync on, they are encrypted before upload with a 256-bit recovery key only you hold. The app has no ads, analytics or tracking libraries, and it contains no Google Play services code.

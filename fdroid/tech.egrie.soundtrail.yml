@@ -1,10 +1,16 @@
 AntiFeatures:
   NonFreeNet:
-    en-US: Three optional services it can reach are not free software and cannot be
-      self-hosted - map tiles for pin and trip maps, TheAudioDB song lookup, and whatever
-      AI provider you point the mood engine at (OpenAI, Google Gemini or Arena AI).
-      Each is off until you enter it. Jellyfin, a local Ollama server and the sync
-      server are all free software you host yourself.
+    en-US: >-
+      Four optional services it can reach are not free software and cannot be
+      self-hosted - YouTube Music, searched and streamed through Google's public
+      endpoints and the default search provider; map tiles for pin and trip maps;
+      TheAudioDB song lookup; and whatever AI provider you point the mood engine at
+      (OpenAI, Google Gemini or Arena AI). Jellyfin, a local Ollama server and the
+      sync server are free software you host yourself. YouTube Music needs no account
+      and sends no sign-in, and each of the four can be avoided - choose Jellyfin for
+      search, leave song lookup off, and keep the mood reading on-device.
+      ListenBrainz scrobbling is off by default and only reaches the listener's own
+      account on a self-hostable service, so it adds no non-free dependency.
 Categories:
   - Multimedia
   - Navigation

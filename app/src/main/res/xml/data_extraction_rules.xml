@@ -29,9 +29,9 @@
         <include domain="sharedpref" path="soundtrail_automations.xml" />
 
         <!-- Deliberately NOT included, and therefore never uploaded: soundtrail_secrets,
-             soundtrail_cloud_sync, soundtrail_settings, soundtrail_mood,
-             soundtrail_mood_consent, soundtrail_activity_recognition, soundtrail_backups,
-             file/audio, file/managed-backups. The soundtrail_youtube and
+             soundtrail_cloud_sync, soundtrail_settings, soundtrail_listenbrainz,
+             soundtrail_mood, soundtrail_mood_consent, soundtrail_activity_recognition,
+             soundtrail_backups, file/audio, file/managed-backups. The soundtrail_youtube and
              soundtrail_google_auth files this list used to name were removed with the
              streaming services and are deleted on upgrade. -->
     </cloud-backup>

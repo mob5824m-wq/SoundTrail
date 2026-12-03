@@ -691,8 +691,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         viewModelScope.launch {
             val snapshot = _state.value
             val mine = AssistantLibrary.search(request, snapshot.pins, snapshot.playlists)
-            // A request that named a place to look — "the xx on jellyfin" — is honoured; anything
-            // else searches the listener's own server too, since that is the only catalogue left.
+            // A request that named a place to look — "the xx on jellyfin" — is honoured and only
+            // that catalogue is searched. A request that named none searches both: YouTube Music
+            // always, and the listener's own server when it is connected.
             val wantJellyfin = request.provider == null || request.provider == MusicProvider.JELLYFIN
             val wantYouTube = request.provider == null || request.provider == MusicProvider.YOUTUBE_MUSIC
             val searchedJellyfin = jellyfin.connected && wantJellyfin

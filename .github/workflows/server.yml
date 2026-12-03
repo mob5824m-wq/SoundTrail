@@ -25,3 +25,7 @@ jobs:
       # The server and its API test suite use only the Python standard library.
       - name: Run server API tests
         run: python -m unittest discover -s server -v
+      # The release scripts decide the version a release publishes and repoint the
+      # F-Droid recipe for it. Neither is worth discovering by hand after a tag exists.
+      - name: Run release script tests
+        run: python -m unittest discover -s .github/scripts -p 'test_*.py' -v

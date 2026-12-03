@@ -22,9 +22,11 @@ signing key, and refuses anything that is not free software. Concretely:
 | Reviewer questions answered up front | `MaintainerNotes` in the recipe: the debug keystore, the Android Auto meta-data key, the one `<queries>` intent, and why cleartext HTTP is permitted for exactly one thing — the listener's own Jellyfin server — while the code requires HTTPS for every other address. |
 
 Google Play services is not a dependency, in the code, or in the manifest, and no
-third-party OAuth flow is left either: the Spotify, SoundCloud and YouTube integrations
-were removed, so music comes from the listener's own Jellyfin server or from audio files
-they attach, and motion for automations comes from GPS speed. The one Google string left
+third-party OAuth flow is left either: the Spotify and SoundCloud integrations were
+removed, and YouTube Music is read-only through its public web endpoints with no account,
+no OAuth flow and no cookies. Music comes from YouTube Music, from the listener's own
+Jellyfin server, or from audio files they attach, and motion for automations comes from
+GPS speed. The one Google string left
 in the manifest is the `com.google.android.gms.car.application` meta-data key, which
 Android Auto reads to find a media app; it pulls in no library and F-Droid's scanner does
 not flag it. The `<queries>` element declares one `android.speech.RecognitionService`

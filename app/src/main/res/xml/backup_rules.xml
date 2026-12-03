@@ -35,6 +35,7 @@
          sharedpref/soundtrail_secrets.xml                Keystore-encrypted tokens and API keys
          sharedpref/soundtrail_cloud_sync.xml              sync session, cursor and recovery-key state
          sharedpref/soundtrail_settings.xml                server addresses and preferences
+         sharedpref/soundtrail_listenbrainz.xml            ListenBrainz switch and user token
          sharedpref/soundtrail_mood.xml                    mood settings and last description
          sharedpref/soundtrail_mood_consent.xml            mood provider consent records
          sharedpref/soundtrail_activity_recognition.xml    motion opt-in

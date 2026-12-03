@@ -76,6 +76,7 @@ import tech.egrie.soundtrail.integrations.MusicProvider
 import tech.egrie.soundtrail.integrations.JellyfinCollection
 import tech.egrie.soundtrail.integrations.MusicSearchFilter
 import tech.egrie.soundtrail.integrations.TrackResult
+import tech.egrie.soundtrail.taste.TasteQuiz
 import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
 import tech.egrie.soundtrail.playback.NowPlaying
 import java.io.Serializable
@@ -164,7 +165,11 @@ internal fun SoundtrailApp(
     onImportPlaylist: (YouTubeMusicCollection) -> Unit,
     onClearPlaylistSearch: () -> Unit,
     onSelectFilter: (MusicSearchFilter) -> Unit,
-    onOpenCollection: (JellyfinCollection) -> Unit
+    onOpenCollection: (JellyfinCollection) -> Unit,
+    onOpenTasteQuiz: () -> Unit,
+    onClearTasteQuiz: () -> Unit,
+    onDismissTasteQuiz: () -> Unit,
+    onSaveTasteQuiz: (TasteQuiz.Answers) -> Unit
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     // Keep an unfinished pin editor intact across rotation and process recreation.
@@ -225,6 +230,22 @@ internal fun SoundtrailApp(
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
+            // The quiz opened from the Mood tab covers the tabs rather than sitting inside one:
+            // it is a short, self-contained flow, and answering it should not be interrupted by
+            // tapping to another tab halfway through.
+            if (state.taste.open) {
+                BackHandler { onDismissTasteQuiz() }
+                TasteQuizScreen(
+                    // Re-open with what was already given, so editing is editing.
+                    initial = state.taste.answers,
+                    entry = false,
+                    onSave = onSaveTasteQuiz,
+                    onDismiss = onDismissTasteQuiz,
+                    onClear = onClearTasteQuiz,
+                    alreadyAnswered = state.taste.completed
+                )
+                return@Box
+            }
             val editor = draft
             if (editor != null) {
                 PinEditor(

@@ -74,6 +74,8 @@ import tech.egrie.soundtrail.mood.MoodPickSearch
 import tech.egrie.soundtrail.mood.MoodStore
 import tech.egrie.soundtrail.mood.MoodSearchTarget
 import tech.egrie.soundtrail.mood.TrackMoodTags
+import tech.egrie.soundtrail.taste.TasteQuiz
+import tech.egrie.soundtrail.taste.TasteStore
 import tech.egrie.soundtrail.playback.JellyfinPlayer
 import tech.egrie.soundtrail.scrobble.ScrobbleManager
 import tech.egrie.soundtrail.playback.LibraryMedia
@@ -162,6 +164,7 @@ internal data class AppState(
     val managedBackups: ManagedBackupStatus = ManagedBackupStatus(),
     /** The mood reader: what the listener typed, what it meant, and the mix it produced. */
     val mood: MoodUiState = MoodUiState(),
+    val taste: TasteUiState = TasteUiState(),
     /** The Ask tab: what was said or typed, and the answer to it. */
     val assistant: AssistantUiState = AssistantUiState(),
     // ListenBrainz scrobbling (opt-in, off by default)
@@ -202,6 +205,31 @@ internal data class AssistantUiState(
  * Everything the Mood tab renders. Kept next to the screen's other state so the UI stays a pure
  * function of [AppState].
  */
+/**
+ * The entry quiz: whether it has been taken, and the profile its answers produced.
+ *
+ * The answers live in [tech.egrie.soundtrail.taste.TasteStore]; this is only what the screen
+ * needs to draw. [profile] being null is the ordinary state for anyone who skipped it, and it
+ * means mixes score exactly as they did before the quiz existed.
+ */
+internal data class TasteUiState(
+    val completed: Boolean = false,
+    val profile: tech.egrie.soundtrail.taste.TasteQuiz.TasteProfile? = null,
+    val summary: String = "",
+    /** The stored answers, so re-opening the quiz edits what was given instead of starting over. */
+    val answers: TasteQuiz.Answers = TasteQuiz.Answers(),
+    /** True while the quiz screen is open, whether from first run or from the Mood tab. */
+    val open: Boolean = false
+) {
+    /**
+     * Whether the quiz should stand in front of the app right now.
+     *
+     * True on a fresh install (never completed) and whenever it is opened deliberately. The entry
+     * gate and the Mood-tab edit are the same screen; this is the one place that decides.
+     */
+    val showing: Boolean get() = open || !completed
+}
+
 internal data class MoodUiState(
     val text: String = "",
     /** 0–100 "how much energy do you want", or null for "let the words decide". */
@@ -393,7 +421,16 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             listenBrainzConfigured = scrobbles.settings().isConfigured(),
             listenBrainzPending = scrobbles.pendingCount(),
             listenBrainzError = scrobbles.lastError,
-            listenBrainzStatus = scrobbles.currentTrackStatusMessage()
+            listenBrainzStatus = scrobbles.currentTrackStatusMessage(),
+            taste = tasteStore.profile().let { saved ->
+                TasteUiState(
+                    completed = tasteStore.completed,
+                    profile = saved,
+                    summary = saved?.let(TasteQuiz::summary).orEmpty(),
+                    answers = tasteStore.answers(),
+                    open = !tasteStore.completed
+                )
+            }
         )
     )
     val state = _state.asStateFlow()
@@ -815,6 +852,82 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     // ----- Mood: how you feel in, music out -----
 
+    // ----- the entry quiz -----
+
+    /**
+     * Opens the quiz.
+     *
+     * Nothing is written and no network call is made by opening it; the screen collects answers
+     * locally and hands them over once, on Save. Opening it from the Mood tab is how someone who
+     * skipped it at first run changes their mind later.
+     */
+    fun openTasteQuiz() {
+        _state.update { it.copy(taste = it.taste.copy(open = true)) }
+    }
+
+    /**
+     * Leaves the quiz without saving, as Back or "Not now" does.
+     *
+     * On a fresh install this still marks the questions answered — with nothing — because a
+     * listener who declined has made a decision, and a quiz that reappears every launch until it
+     * is filled in is a nag, not a question. [clearTasteQuiz] is how they come back to it.
+     */
+    fun closeTasteQuiz() {
+        if (!tasteStore.completed) {
+            tasteStore.markSeen()
+        }
+        _state.update {
+            it.copy(
+                taste = it.taste.copy(
+                    completed = true,
+                    profile = tasteStore.profile(),
+                    answers = tasteStore.answers(),
+                    open = false
+                )
+            )
+        }
+    }
+
+
+    /**
+     * Saves the quiz's answers and applies them to what is on screen.
+     *
+     * Saving is the only thing that touches storage, and it touches exactly one key in the mood
+     * preferences file. The mix currently shown is not silently re-ranked — a list changing under
+     * someone's finger is worse than a list that is one reading behind — so the new profile takes
+     * effect on the next mix, and the message says so rather than leaving it to be noticed.
+     */
+    fun saveTasteQuiz(answers: TasteQuiz.Answers) {
+        tasteStore.save(answers)
+        val profile = tasteStore.profile()
+        val summary = profile?.let(TasteQuiz::summary).orEmpty()
+        _state.update {
+            it.copy(
+                taste = TasteUiState(
+                    completed = true,
+                    profile = profile,
+                    summary = summary,
+                    answers = answers,
+                    open = false
+                )
+            )
+        }
+        notify(
+            if (profile == null) {
+                "Saved. With nothing picked, your mixes stay exactly as they were."
+            } else {
+                "Saved. This tilts your next mix: $summary"
+            }
+        )
+    }
+
+    /** Forgets the answers, so the quiz asks again and mixes lose their tilt. */
+    fun clearTasteQuiz() {
+        tasteStore.clear()
+        _state.update { it.copy(taste = TasteUiState()) }
+        notify("Quiz answers cleared. Mixes are back to the mood reading alone.")
+    }
+
     fun setMoodText(text: String) {
         val trimmed = text.take(400)
         moodPrefs.lastText = trimmed
@@ -888,7 +1001,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             }
             val profile = outcome.profile
             val candidates = moodCandidates()
-            val mix = MoodMixer.build(profile, candidates)
+            val mix = MoodMixer.build(profile, candidates, taste = _state.value.taste.profile)
             val untagged = MoodMixer.untagged(candidates).size
             // The songs the answer came with are looked up for real before anything is offered:
             // a model's suggestion becomes a row only once a search has confirmed it exists. With
@@ -1054,7 +1167,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 _state.update {
                     it.copy(
                         mood = it.mood.copy(
-                            mix = MoodMixer.build(profile, refreshed),
+                            mix = MoodMixer.build(
+                                profile, refreshed, taste = _state.value.taste.profile
+                            ),
                             untaggedCount = MoodMixer.untagged(refreshed).size,
                             librarySize = refreshed.size
                         )

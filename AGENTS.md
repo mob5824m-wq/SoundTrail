@@ -149,6 +149,11 @@ Change these only if the user asks for a change; they were chosen deliberately a
   `ytmusic:track:` rows through `PlaylistImporter`, is additive and idempotent (ids derive from the
   link), and never overwrites a playlist or a hand-added song. Do not add background re-syncing of a
   remote playlist without saying so in the UI.
+- **The entry quiz is local, skippable, and only a hint.** It stores option ids in the existing
+  `soundtrail_mood` preferences file — never a new file, which would fall outside the backup
+  exclusions — and its profile may tilt a mood mix by at most `TasteProfile.strength` (12%). Do not
+  let it override a mood reading, do not sync it, and do not add analytics to it. `TastePrivacyTest`
+  enforces the storage and network sides of that.
 - **Spotify and SoundCloud are gone.** Do not reintroduce their link shapes or app hand-offs.
   `LegacyServiceCleanup` strips dead rows once on upgrade.
 - **Mood reading is on-device by default.** External model providers are opt-in, and each new

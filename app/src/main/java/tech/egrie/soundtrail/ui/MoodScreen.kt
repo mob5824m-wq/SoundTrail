@@ -62,6 +62,51 @@ import tech.egrie.soundtrail.mood.MoodSearchTarget
 import tech.egrie.soundtrail.mood.MoodSource
 
 /** Everything the Mood tab can ask the app to do. */
+/**
+ * What the entry quiz understood, and the way back into it.
+ *
+ * Shown on the Mood tab because that is where its effect is felt. When the quiz was skipped the
+ * card says so and offers it again — it is never hidden, so "the app asked me something once and I
+ * lost the place to answer" cannot happen.
+ */
+@Composable
+private fun TasteCard(state: AppState, actions: MoodActions) {
+    val taste = state.taste
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(30.dp).background(Palette.lilac.copy(alpha = .16f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Favorite, null, tint = Palette.lilac, modifier = Modifier.size(17.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Your taste", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    when {
+                        taste.profile != null -> taste.summary
+                        taste.completed -> "Not answered — mixes use the mood reading alone."
+                        else -> "Not answered yet."
+                    },
+                    color = Palette.muted, style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = actions.onOpenQuiz) {
+                Text(if (taste.completed) "Edit answers" else "Take the quiz")
+            }
+            if (taste.completed) {
+                TextButton(onClick = actions.onClearQuiz) {
+                    Text("Clear", color = Palette.coral)
+                }
+            }
+        }
+    }
+}
+
 internal data class MoodActions(
     val onTextChange: (String) -> Unit,
     val onEnergyHint: (Int?) -> Unit,
@@ -95,7 +140,11 @@ internal data class MoodActions(
     val onClearAiKey: () -> Unit,
     /** What to do with the songs a reading turned up. */
     val onPlayFound: (AssistantHit) -> Unit,
-    val onPlayAllFound: () -> Unit
+    val onPlayAllFound: () -> Unit,
+    /** Opens the taste quiz, from the Mood tab. */
+    val onOpenQuiz: () -> Unit = {},
+    /** Forgets the quiz's answers and removes its tilt. */
+    val onClearQuiz: () -> Unit = {}
 )
 
 @Composable
@@ -118,6 +167,9 @@ internal fun MoodScreen(state: AppState, actions: MoodActions, onNotice: (String
             color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
         )
         Spacer(Modifier.height(14.dp))
+
+        TasteCard(state, actions)
+        Spacer(Modifier.height(12.dp))
 
         MoodInputCard(mood, actions, jellyfinConnected = state.jellyfinConnected)
         Spacer(Modifier.height(12.dp))

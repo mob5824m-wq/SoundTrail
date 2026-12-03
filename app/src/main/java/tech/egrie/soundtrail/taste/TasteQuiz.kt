@@ -1,0 +1,314 @@
+package tech.egrie.soundtrail.taste
+
+
+/**
+ * The entry quiz: a short, answerable-while-bored set of questions whose only purpose is to make
+ * the first mood mix not-terrible.
+ *
+ * Everything here is plain Kotlin — no Android, no network, no storage — so the scoring can be
+ * tested on the JVM and the same answers produce the same profile on every device. Two rules hold
+ * across the whole file:
+ *
+ * - **An answer never leaves the phone.** The quiz writes to the same private preferences file the
+ *   mood settings already use, which is excluded from every backup, never synced, and never put in
+ *   an export. There is no server to send it to and no code to do it.
+ * - **Every question is skippable.** Skipping means "no opinion", which contributes nothing at
+ *   all — never a default, never a guess. An empty quiz produces an empty profile and changes no
+ *   behaviour.
+ *
+ * The vocabulary is the mood engine's own. A genre answer is not stored as a free-text string and
+ * hoping something later understands it; it maps onto the very tags the mood catalogue and
+ * `TrackMoodTags` already use, so an answer can actually change a mix score.
+ */
+internal object TasteQuiz {
+
+    // ----- the questions -----
+
+    /**
+     * One genre option. [tags] are mood-engine tag ids, exactly as the scorer spells them.
+     *
+     * Several options deliberately share tags: "Rock" and "Metal" both want loud guitars, and a
+     * listener who picks both should not have their taste counted twice as strongly as one who
+     * picks one. [feature] carries what the tag vocabulary cannot express — that metal is darker
+     * than rock, say — so two options can share a tag and still not be identical.
+     */
+    internal data class GenreOption(
+        val id: String,
+        val label: String,
+        val tags: List<String>,
+        /** (energy, valence) pull for this genre, 0..1 each; null to let the tags speak. */
+        val feature: Pair<Double, Double>? = null
+    )
+
+    /** An artist the listener names themselves. */
+    internal data class ArtistOption(val id: String, val label: String)
+
+    /**
+     * One question. [limit] is how many choices may be picked; [options] is what can be picked.
+     *
+     * A question with a [limit] of 1 or more and an empty selection is a skip, and is always valid.
+     */
+    internal data class Question(
+        val id: String,
+        val prompt: String,
+        val hint: String,
+        val options: List<GenreOption>,
+        val limit: Int,
+        val multiple: Boolean = true
+    )
+
+    /** The genres, in the order they are shown. Tags must exist in the mood vocabulary. */
+    val genres: List<GenreOption> = listOf(
+        GenreOption("pop", "Pop", listOf("pop"), 0.68 to 0.86),
+        GenreOption("hiphop", "Hip-hop", listOf("hiphop"), 0.72 to 0.70),
+        GenreOption("rnb", "R&B / soul", listOf("rnb", "soul"), 0.50 to 0.74),
+        GenreOption("rock", "Rock", listOf("rock"), 0.72 to 0.60),
+        GenreOption("metal", "Metal", listOf("metal"), 0.92 to 0.32),
+        GenreOption("punk", "Punk", listOf("punk"), 0.86 to 0.48),
+        GenreOption("edm", "Electronic / EDM", listOf("edm"), 0.90 to 0.76),
+        GenreOption("dance", "Dance / Latin", listOf("dance"), 0.85 to 0.86),
+        GenreOption("jazz", "Jazz / blues", listOf("jazz"), 0.42 to 0.65),
+        GenreOption("classical", "Classical", listOf("classical"), 0.30 to 0.55),
+        GenreOption("acoustic", "Acoustic / folk", listOf("acoustic", "country"), 0.35 to 0.60),
+        GenreOption("lofi", "Lo-fi / chill", listOf("lofi", "chill"), 0.26 to 0.62),
+        GenreOption("ambient", "Ambient", listOf("ambient"), 0.14 to 0.55),
+        GenreOption("country", "Country", listOf("country"), 0.45 to 0.60),
+        GenreOption("reggae", "Reggae", listOf("reggae"), 0.50 to 0.75),
+        GenreOption("anime", "Anime / J-pop", listOf("anime"), 0.60 to 0.70),
+        GenreOption("epic", "Soundtracks", listOf("epic"), 0.78 to 0.70)
+    )
+
+    /** Short lists so the quiz stays a quiz; the listener can name their own too. */
+    val suggestedArtists: List<ArtistOption> = listOf(
+        ArtistOption("any", "Anything, really"),
+        ArtistOption("pop", "Pop names"),
+        ArtistOption("hiphop", "Rap names"),
+        ArtistOption("rock", "Rock & metal"),
+        ArtistOption("electronic", "Electronic")
+    )
+
+    /**
+     * The questions, in order.
+     *
+     * Kept short on purpose: four answers, every one optional. A quiz that takes a minute to skip
+     * is not an entry quiz, it is a barrier.
+     */
+    val questions: List<Question> = listOf(
+        Question(
+            id = "genres",
+            prompt = "What do you reach for first?",
+            hint = "Pick up to three. This is the one that changes your mixes most.",
+            options = genres,
+            limit = 3
+        ),
+        Question(
+            id = "discovery",
+            prompt = "How do you like to find new music?",
+            hint = "We'll lean your mixes either way.",
+            options = listOf(
+                GenreOption("discover-new", "Somewhere new every time", emptyList()),
+                GenreOption("discover-known", "What I already love", emptyList())
+            ),
+            limit = 1,
+            multiple = false
+        ),
+        Question(
+            id = "energy",
+            prompt = "What's the usual speed of your day?",
+            hint = "Calmer days lean toward slower mixes.",
+            options = listOf(
+                GenreOption("energy-calm", "Slow and still", emptyList(), 0.22 to 0.55),
+                GenreOption("energy-mixed", "Up and down", emptyList(), 0.55 to 0.70),
+                GenreOption("energy-high", "Fast and loud", emptyList(), 0.88 to 0.78)
+            ),
+            limit = 1,
+            multiple = false
+        ),
+        Question(
+            id = "time",
+            prompt = "When do you listen most?",
+            hint = "We check the clock, but your answer wins.",
+            options = listOf(
+                GenreOption("time-morning", "Early mornings", emptyList()),
+                GenreOption("time-day", "Through the day", emptyList()),
+                GenreOption("time-evening", "Evenings", emptyList()),
+                GenreOption("time-night", "Late at night", emptyList())
+            ),
+            limit = 1,
+            multiple = false
+        )
+    )
+
+    // ----- answers, and what they mean -----
+
+    /**
+     * What the listener picked, by question id. A missing or empty set is a skip.
+     *
+     * Stored as ids only — never the labels, never free text — so the same answer survives a
+     * reworded question and reads as the same thing on the next upgrade.
+     */
+    internal data class Answers(
+        val picked: Map<String, Set<String>> = emptyMap(),
+        /** Up to [MAX_ARTISTS]; names are the listener's own words and are trimmed and capped. */
+        val artists: List<String> = emptyList()
+    ) {
+        fun ids(questionId: String): Set<String> = picked[questionId].orEmpty()
+
+        /** True when nothing at all was answered, so the quiz produced no profile. */
+        val isEmpty: Boolean get() = picked.values.all { it.isEmpty() } && artists.isEmpty()
+
+        /** Answers one question, respecting its limit. Returning an empty set clears it (a skip). */
+        fun with(questionId: String, ids: Set<String>): Answers {
+            val question = questions.firstOrNull { it.id == questionId } ?: return this
+            val kept = ids.take(question.limit).toSet()
+            return copy(picked = picked + (questionId to kept))
+        }
+    }
+
+    /** Nobody needs more than a few names, and a long list would only bloat the profile. */
+    const val MAX_ARTISTS = 5
+
+    /** Longest artist name kept; the listener types these. */
+    const val MAX_ARTIST_LENGTH = 60
+
+    /**
+     * Cleans a hand-typed artist name: trimmed, collapsed whitespace, capped.
+     *
+     * A blank name is dropped rather than stored, because an empty row in a profile is noise that
+     * later looks like a preference the listener never expressed.
+     */
+    fun cleanArtist(raw: String): String? = raw.trim()
+        .replace(Regex("\\s+"), " ")
+        .take(MAX_ARTIST_LENGTH)
+        .takeIf { it.isNotBlank() }
+
+    // ----- the profile the answers become -----
+
+    /**
+     * The taste profile, in the mood engine's own vocabulary.
+     *
+     * Deliberately not a mood profile: a mood is how you feel *now* and is a fixed point in
+     * feature space, while taste is a set of leanings that only tilt the score. Keeping them
+     * separate is what stops a quiz answer from silently overriding "I feel sad tonight".
+     */
+    internal data class TasteProfile(
+        /** Mood tags the listener's genres map onto, most-supported first. */
+        val tags: List<String>,
+        /** −1..1, where positive means "happy" material suits them. Null when no answer said. */
+        val valenceBias: Double?,
+        /** −1..1, positive meaning louder and faster. Null when no answer said. */
+        val energyBias: Double?,
+        /** Explicit genre ids, for showing back what was understood. */
+        val genreIds: List<String>,
+        /** Artist names as typed. */
+        val artists: List<String>,
+        /** True when the listener said they want unfamiliar music. */
+        val likesDiscovery: Boolean
+    ) {
+        val isEmpty: Boolean get() = tags.isEmpty() && valenceBias == null && energyBias == null
+
+        /**
+         * How strongly taste is allowed to move a score. Small on purpose: the quiz is a hint,
+         * and a four-question quiz that outvoted the actual mix would be a worse app.
+         */
+        val strength: Double get() = 0.12
+    }
+
+    /**
+     * Turns answers into a profile.
+     *
+     * The biases are the *average of what was picked*, not a sum, so picking three genres does not
+     * make someone three times as loud as picking one. When no answer carried a feature (genres
+     * like "anything, really"), the bias is null rather than zero — zero would mean "exactly
+     * mid-energy", which is a claim the listener never made.
+     */
+    fun profile(answers: Answers): TasteProfile {
+        val chosenGenres = genres.filter { option ->
+            answers.ids("genres").contains(option.id)
+        }
+        val tags = chosenGenres
+            .flatMap { it.tags }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .distinct()
+
+        // Every option that was picked across every question, so "fast and loud" contributes its
+        // energy as surely as a loud genre does.
+        val pickedOptions: List<GenreOption> = questions
+            .flatMap { question ->
+                question.options.filter { answers.ids(question.id).contains(it.id) }
+            }
+
+        val features = pickedOptions.mapNotNull { it.feature }
+        val valenceBias = features.takeIf { it.isNotEmpty() }
+            ?.map { it.second }
+            ?.average()
+        val energyBias = features.takeIf { it.isNotEmpty() }
+            ?.map { it.first }
+            ?.average()
+
+        val artists = answers.artists
+            .mapNotNull(::cleanArtist)
+            .distinctBy { it.lowercase() }
+            .take(MAX_ARTISTS)
+
+        return TasteProfile(
+            tags = tags,
+            // Centred on 0.5, then doubled, so "mid" answers honestly read as no strong pull.
+            valenceBias = valenceBias?.let { ((it - 0.5) * 2.0).coerceIn(-1.0, 1.0) },
+            energyBias = energyBias?.let { ((it - 0.5) * 2.0).coerceIn(-1.0, 1.0) },
+            genreIds = chosenGenres.map { it.id },
+            artists = artists,
+            likesDiscovery = answers.ids("discovery").contains("discover-new")
+        )
+    }
+
+    /**
+     * A sentence for the result card: what was understood, in the listener's terms.
+     *
+     * Says "nothing" plainly rather than dressing an empty quiz up as a preference.
+     */
+    fun summary(profile: TasteProfile): String {
+        if (profile.isEmpty && profile.artists.isEmpty()) {
+            return "Nothing answered, so your mixes are unchanged."
+        }
+        val parts = mutableListOf<String>()
+        val labels = genres.filter { profile.genreIds.contains(it.id) }.map { it.label }
+        if (labels.isNotEmpty()) parts += labels.joinToString(", ")
+        val lean = when {
+            profile.energyBias == null -> null
+            profile.energyBias >= 0.25 -> "louder and faster"
+            profile.energyBias <= -0.25 -> "calmer and slower"
+            else -> null
+        }
+        if (lean != null) parts += lean
+        if (profile.artists.isNotEmpty()) parts += "artists like ${profile.artists.joinToString(", ")}"
+        if (profile.likesDiscovery) parts += "open to new music"
+        return if (parts.isEmpty()) {
+            "Saved, but nothing here narrows your mixes yet."
+        } else {
+            parts.joinToString(" · ")
+        }
+    }
+
+    /**
+     * The tags a taste profile adds to a mood profile's own tags.
+     *
+     * Kept as a separate function rather than folded into [profile] so the caller decides when a
+     * hint applies — a quick "I feel sad" pick and a genre preference should not be blended the
+     * same way, and that choice belongs where the mix is built.
+     */
+    fun tagsFor(profile: TasteProfile, limit: Int = 4): List<String> = profile.tags.take(limit)
+
+    /**
+     * A bias as a label, for the UI. Null when the profile has no opinion.
+     */
+    fun biasLabel(value: Double, low: String, high: String): String? = when {
+        value >= 0.25 -> high
+        value <= -0.25 -> low
+        else -> null
+    }
+}

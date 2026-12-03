@@ -76,6 +76,7 @@ import tech.egrie.soundtrail.integrations.MusicProvider
 import tech.egrie.soundtrail.integrations.JellyfinCollection
 import tech.egrie.soundtrail.integrations.MusicSearchFilter
 import tech.egrie.soundtrail.integrations.TrackResult
+import tech.egrie.soundtrail.taste.TasteAnswers
 import tech.egrie.soundtrail.taste.TasteQuiz
 import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
 import tech.egrie.soundtrail.playback.NowPlaying
@@ -169,7 +170,7 @@ internal fun SoundtrailApp(
     onOpenTasteQuiz: () -> Unit,
     onClearTasteQuiz: () -> Unit,
     onDismissTasteQuiz: () -> Unit,
-    onSaveTasteQuiz: (TasteQuiz.Answers) -> Unit
+    onSaveTasteQuiz: (TasteAnswers) -> Unit
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     // Keep an unfinished pin editor intact across rotation and process recreation.

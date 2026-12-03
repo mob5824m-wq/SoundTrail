@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import tech.egrie.soundtrail.taste.TasteAnswers
 import tech.egrie.soundtrail.taste.TasteQuiz
 
 /**
@@ -54,10 +55,10 @@ import tech.egrie.soundtrail.taste.TasteQuiz
  */
 @Composable
 internal fun TasteQuizScreen(
-    initial: TasteQuiz.Answers,
+    initial: TasteAnswers,
     /** True when this is being shown before anything else, so it offers "Later" rather than Back. */
     entry: Boolean,
-    onSave: (TasteQuiz.Answers) -> Unit,
+    onSave: (TasteAnswers) -> Unit,
     onDismiss: () -> Unit,
     onClear: (() -> Unit)? = null,
     alreadyAnswered: Boolean = false
@@ -200,7 +201,7 @@ internal fun TasteQuizScreen(
             Spacer(Modifier.height(4.dp))
             PrimaryButton("Save and continue", { onSave(answers) }, Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
-            TextButton(onClick = { onSave(TasteQuiz.Answers()) }, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = { onSave(TasteAnswers()) }, modifier = Modifier.fillMaxWidth()) {
                 Text("Skip everything for now")
             }
             if (alreadyAnswered && onClear != null) {
@@ -269,7 +270,7 @@ private fun ChoiceTile(
  * The ids are plain strings, so the saver is a short encoding rather than a parcelable: one
  * question per line, options comma-separated, artists after a marker.
  */
-internal val AnswersSaver = androidx.compose.runtime.saveable.Saver<TasteQuiz.Answers, String>(
+internal val AnswersSaver = androidx.compose.runtime.saveable.Saver<TasteAnswers, String>(
     save = { answers ->
         buildString {
             answers.picked.forEach { (questionId, values) ->
@@ -288,6 +289,6 @@ internal val AnswersSaver = androidx.compose.runtime.saveable.Saver<TasteQuiz.An
                 questionId to values.split(",").filter { it.isNotBlank() }.toSet()
             }
         val artists = artistsPart.split("\u0002").filter { it.isNotBlank() }
-        TasteQuiz.Answers(picked = picked, artists = artists)
+        TasteAnswers(picked = picked, artists = artists)
     }
 )

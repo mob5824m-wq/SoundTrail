@@ -33,8 +33,8 @@ internal class TasteStore(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_COMPLETED, value).apply()
 
     /** The answers as stored, or empty when the quiz was never taken. */
-    fun answers(): TasteQuiz.Answers {
-        val raw = prefs.getString(KEY_ANSWERS, null) ?: return TasteQuiz.Answers()
+    fun answers(): TasteAnswers {
+        val raw = prefs.getString(KEY_ANSWERS, null) ?: return TasteAnswers()
         return runCatching {
             val json = JSONObject(raw)
             val picked = mutableMapOf<String, Set<String>>()
@@ -51,12 +51,12 @@ internal class TasteStore(context: Context) {
                 (0 until array.length())
                     .mapNotNull { array.optString(it).takeIf { name -> name.isNotBlank() } }
             }.orEmpty()
-            TasteQuiz.Answers(picked = picked, artists = artists)
-        }.getOrDefault(TasteQuiz.Answers())
+            TasteAnswers(picked = picked, artists = artists)
+        }.getOrDefault(TasteAnswers())
     }
 
     /** Writes the answers. Encoding never leaves the keys the quiz itself asked about. */
-    fun save(answers: TasteQuiz.Answers) {
+    fun save(answers: TasteAnswers) {
         val picked = JSONObject()
         answers.picked.forEach { (questionId, values) ->
             if (values.isEmpty()) return@forEach
@@ -90,7 +90,7 @@ internal class TasteStore(context: Context) {
     }
 
     /** The profile for the current answers, or null when there is nothing to apply. */
-    fun profile(): TasteQuiz.TasteProfile? {
+    fun profile(): TasteProfile? {
         if (!completed) return null
         val profile = TasteQuiz.profile(answers())
         return profile.takeUnless { it.isEmpty }

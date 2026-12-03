@@ -74,6 +74,8 @@ import tech.egrie.soundtrail.mood.MoodPickSearch
 import tech.egrie.soundtrail.mood.MoodStore
 import tech.egrie.soundtrail.mood.MoodSearchTarget
 import tech.egrie.soundtrail.mood.TrackMoodTags
+import tech.egrie.soundtrail.taste.TasteAnswers
+import tech.egrie.soundtrail.taste.TasteProfile
 import tech.egrie.soundtrail.taste.TasteQuiz
 import tech.egrie.soundtrail.taste.TasteStore
 import tech.egrie.soundtrail.playback.JellyfinPlayer
@@ -202,10 +204,6 @@ internal data class AssistantUiState(
 )
 
 /**
- * Everything the Mood tab renders. Kept next to the screen's other state so the UI stays a pure
- * function of [AppState].
- */
-/**
  * The entry quiz: whether it has been taken, and the profile its answers produced.
  *
  * The answers live in [tech.egrie.soundtrail.taste.TasteStore]; this is only what the screen
@@ -214,10 +212,10 @@ internal data class AssistantUiState(
  */
 internal data class TasteUiState(
     val completed: Boolean = false,
-    val profile: tech.egrie.soundtrail.taste.TasteQuiz.TasteProfile? = null,
+    val profile: tech.egrie.soundtrail.taste.TasteProfile? = null,
     val summary: String = "",
     /** The stored answers, so re-opening the quiz edits what was given instead of starting over. */
-    val answers: TasteQuiz.Answers = TasteQuiz.Answers(),
+    val answers: TasteAnswers = TasteAnswers(),
     /** True while the quiz screen is open, whether from first run or from the Mood tab. */
     val open: Boolean = false
 ) {
@@ -230,6 +228,10 @@ internal data class TasteUiState(
     val showing: Boolean get() = open || !completed
 }
 
+/**
+ * Everything the Mood tab renders. Kept next to the screen's other state so the UI stays a pure
+ * function of [AppState].
+ */
 internal data class MoodUiState(
     val text: String = "",
     /** 0–100 "how much energy do you want", or null for "let the words decide". */
@@ -897,7 +899,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
      * someone's finger is worse than a list that is one reading behind — so the new profile takes
      * effect on the next mix, and the message says so rather than leaving it to be noticed.
      */
-    fun saveTasteQuiz(answers: TasteQuiz.Answers) {
+    fun saveTasteQuiz(answers: TasteAnswers) {
         tasteStore.save(answers)
         val profile = tasteStore.profile()
         val summary = profile?.let(TasteQuiz::summary).orEmpty()

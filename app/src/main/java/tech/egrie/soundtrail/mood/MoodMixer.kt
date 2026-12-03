@@ -1,6 +1,7 @@
 package tech.egrie.soundtrail.mood
 
 import tech.egrie.soundtrail.integrations.MusicProvider
+import tech.egrie.soundtrail.taste.TasteProfile
 import tech.egrie.soundtrail.taste.TasteQuiz
 import kotlin.math.abs
 import kotlin.math.min
@@ -73,7 +74,7 @@ internal object MoodMixer {
         candidates: List<MoodCandidate>,
         limit: Int = 20,
         perArtistCap: Int = 2,
-        taste: TasteQuiz.TasteProfile? = null
+        taste: TasteProfile? = null
     ): List<MoodMixTrack> {
         val scored = candidates
             .distinctBy { candidate -> candidate.url ?: "${candidate.title}|${candidate.artist}".lowercase() }
@@ -110,7 +111,7 @@ internal object MoodMixer {
     private fun score(
         profile: MoodProfile,
         candidate: MoodCandidate,
-        taste: TasteQuiz.TasteProfile? = null
+        taste: TasteProfile? = null
     ): MoodMixTrack {
         val textTags = TrackMoodTags.fromText(candidate.title, candidate.artist, candidate.origin)
         val tags = (candidate.tags + textTags.tags).map { it.lowercase() }.distinct()

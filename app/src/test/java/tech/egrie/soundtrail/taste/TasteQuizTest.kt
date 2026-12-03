@@ -19,7 +19,7 @@ import tech.egrie.soundtrail.mood.TrackMoodTags
 class TasteQuizTest {
 
     private fun answers(vararg pairs: Pair<String, Set<String>>) =
-        TasteQuiz.Answers(picked = pairs.toMap())
+        TasteAnswers(picked = pairs.toMap())
 
     // ----- the vocabulary must be the mood engine's own -----
 
@@ -81,8 +81,8 @@ class TasteQuizTest {
     // ----- an empty quiz is not an opinion -----
 
     @Test fun `nothing answered produces no profile at all`() {
-        assertTrue(TasteQuiz.Answers().isEmpty)
-        val profile = TasteQuiz.profile(TasteQuiz.Answers())
+        assertTrue(TasteAnswers().isEmpty)
+        val profile = TasteQuiz.profile(TasteAnswers())
         assertTrue(profile.isEmpty)
         assertTrue(profile.tags.isEmpty())
         assertNull("no answer means no leaning, not a zero one", profile.valenceBias)
@@ -102,7 +102,7 @@ class TasteQuizTest {
     }
 
     @Test fun `an empty quiz is described plainly rather than dressed up`() {
-        val summary = TasteQuiz.summary(TasteQuiz.profile(TasteQuiz.Answers()))
+        val summary = TasteQuiz.summary(TasteQuiz.profile(TasteAnswers()))
         assertTrue(summary.contains("unchanged"))
     }
 
@@ -110,12 +110,12 @@ class TasteQuizTest {
 
     @Test fun `a question refuses more answers than its limit`() {
         val tooMany = setOf("pop", "rock", "metal", "jazz", "edm")
-        val limited = TasteQuiz.Answers().with("genres", tooMany)
+        val limited = TasteAnswers().with("genres", tooMany)
         assertTrue(limited.ids("genres").size <= 3)
     }
 
     @Test fun `clearing one question is a skip, not a stale answer`() {
-        val withGenre = TasteQuiz.Answers().with("genres", setOf("pop"))
+        val withGenre = TasteAnswers().with("genres", setOf("pop"))
         assertEquals(setOf("pop"), withGenre.ids("genres"))
         val cleared = withGenre.with("genres", emptySet())
         assertTrue(cleared.ids("genres").isEmpty())
@@ -132,14 +132,14 @@ class TasteQuizTest {
 
     @Test fun `duplicate artist names differing only in case are kept once`() {
         val profile = TasteQuiz.profile(
-            TasteQuiz.Answers(artists = listOf("Björk", "björk", "Aphex Twin"))
+            TasteAnswers(artists = listOf("Björk", "björk", "Aphex Twin"))
         )
         assertEquals(2, profile.artists.size)
     }
 
     @Test fun `no more artists than the cap are kept`() {
         val many = (1..20).map { "Artist $it" }
-        val profile = TasteQuiz.profile(TasteQuiz.Answers(artists = many))
+        val profile = TasteQuiz.profile(TasteAnswers(artists = many))
         assertEquals(TasteQuiz.MAX_ARTISTS, profile.artists.size)
     }
 

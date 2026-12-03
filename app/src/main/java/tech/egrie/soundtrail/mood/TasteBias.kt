@@ -1,9 +1,10 @@
 package tech.egrie.soundtrail.mood
 
+import tech.egrie.soundtrail.taste.TasteProfile
 import tech.egrie.soundtrail.taste.TasteQuiz
 
 /**
- * Applies a [TasteQuiz.TasteProfile] to the mood scorer.
+ * Applies a [TasteProfile] to the mood scorer.
  *
  * This is the join between the entry quiz and the mixes it is supposed to improve, and it is
  * deliberately one small, pure function rather than logic spread through [MoodMixer]. Two
@@ -11,7 +12,7 @@ import tech.egrie.soundtrail.taste.TasteQuiz
  *
  * - **Taste tilts, it never overrides.** A mood reading is about right now; a quiz answer is about
  *   in general. When they disagree, right now wins — the bias is worth at most
- *   [TasteQuiz.TasteProfile.strength] of the total, so a sad reading stays sad even for someone
+ *   [TasteProfile.strength] of the total, so a sad reading stays sad even for someone
  *   whose taste leans upbeat. Skipping the quiz changes nothing at all.
  * - **No answer is not an opinion.** A null bias (or a bias near zero, which is what "mid" answers
  *   average to) contributes nothing, rather than dragging every song to the middle.
@@ -30,7 +31,7 @@ internal object TasteBias {
      * Returned rather than applied so [MoodMixer] stays the only place a score is computed, and so
      * this is testable without building a mix.
      */
-    fun sharedTags(profile: MoodProfile, taste: TasteQuiz.TasteProfile?, limit: Int = 4): List<String> {
+    fun sharedTags(profile: MoodProfile, taste: TasteProfile?, limit: Int = 4): List<String> {
         if (taste == null || taste.isEmpty) return emptyList()
         val wanted = taste.tags.toSet()
         return profile.tags.filter { wanted.contains(it.lowercase()) }.take(limit)
@@ -43,7 +44,7 @@ internal object TasteBias {
      * side of the energy and valence scales the listener leaned toward. Each term is independent
      * and each is capped, so no single answer can dominate the others.
      */
-    fun adjustment(taste: TasteQuiz.TasteProfile?, songTags: List<String>, valence: Double?, energy: Double?): Double {
+    fun adjustment(taste: TasteProfile?, songTags: List<String>, valence: Double?, energy: Double?): Double {
         if (taste == null || taste.isEmpty) return 0.0
         val wanted = taste.tags.toSet()
         val overlap = songTags.count { wanted.contains(it.lowercase()) }
@@ -76,7 +77,7 @@ internal object TasteBias {
      * Kept close to [MoodMixer]'s own ceiling: the taste term can move a song by at most the
      * profile's strength, and the result can never leave 0..1.
      */
-    fun score(base: Double, taste: TasteQuiz.TasteProfile?, songTags: List<String>, valence: Double?, energy: Double?): Double {
+    fun score(base: Double, taste: TasteProfile?, songTags: List<String>, valence: Double?, energy: Double?): Double {
         val strength = taste?.strength ?: return base.coerceIn(0.0, 1.0)
         val shift = adjustment(taste, songTags, valence, energy) * strength
         return (base + shift).coerceIn(0.0, 1.0)

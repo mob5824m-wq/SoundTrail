@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tech.egrie.soundtrail.integrations.MusicProvider
+import tech.egrie.soundtrail.taste.TasteAnswers
+import tech.egrie.soundtrail.taste.TasteProfile
 import tech.egrie.soundtrail.taste.TasteQuiz
 
 /**
@@ -27,7 +29,7 @@ class TasteBiasTest {
         tags: List<String> = emptyList(),
         valence: Double? = null,
         energy: Double? = null
-    ) = TasteQuiz.TasteProfile(
+    ) = TasteProfile(
         tags = tags, valenceBias = valence, energyBias = energy,
         genreIds = emptyList(), artists = emptyList(), likesDiscovery = false
     )

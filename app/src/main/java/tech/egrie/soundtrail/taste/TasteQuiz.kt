@@ -2,6 +2,60 @@ package tech.egrie.soundtrail.taste
 
 
 /**
+ * The taste profile, in the mood engine's own vocabulary.
+ *
+ * Deliberately not a mood profile: a mood is how you feel *now* and is a fixed point in
+ * feature space, while taste is a set of leanings that only tilt the score. Keeping them
+ * separate is what stops a quiz answer from silently overriding "I feel sad tonight".
+ */
+internal data class TasteProfile(
+    /** Mood tags the listener's genres map onto, most-supported first. */
+    val tags: List<String>,
+    /** −1..1, where positive means "happy" material suits them. Null when no answer said. */
+    val valenceBias: Double?,
+    /** −1..1, positive meaning louder and faster. Null when no answer said. */
+    val energyBias: Double?,
+    /** Explicit genre ids, for showing back what was understood. */
+    val genreIds: List<String>,
+    /** Artist names as typed. */
+    val artists: List<String>,
+    /** True when the listener said they want unfamiliar music. */
+    val likesDiscovery: Boolean
+) {
+    val isEmpty: Boolean get() = tags.isEmpty() && valenceBias == null && energyBias == null
+
+    /**
+     * How strongly taste is allowed to move a score. Small on purpose: the quiz is a hint,
+     * and a four-question quiz that outvoted the actual mix would be a worse app.
+     */
+    val strength: Double get() = 0.12
+}
+
+/**
+ * What the listener picked, by question id. A missing or empty set is a skip.
+ *
+ * Stored as ids only — never the labels, never free text — so the same answer survives a
+ * reworded question and reads as the same thing on the next upgrade.
+ */
+internal data class TasteAnswers(
+    val picked: Map<String, Set<String>> = emptyMap(),
+    /** Names the listener typed; trimmed and capped by [TasteQuiz.profile]. */
+    val artists: List<String> = emptyList()
+) {
+    fun ids(questionId: String): Set<String> = picked[questionId].orEmpty()
+
+    /** True when nothing at all was answered, so the quiz produced no profile. */
+    val isEmpty: Boolean get() = picked.values.all { it.isEmpty() } && artists.isEmpty()
+
+    /** Answers one question, respecting its limit. An empty set clears it (a skip). */
+    fun with(questionId: String, ids: Set<String>): TasteAnswers {
+        val question = TasteQuiz.questions.firstOrNull { it.id == questionId } ?: return this
+        val kept = ids.take(question.limit).toSet()
+        return copy(picked = picked + (questionId to kept))
+    }
+}
+
+/**
  * The entry quiz: a short, answerable-while-bored set of questions whose only purpose is to make
  * the first mood mix not-terrible.
  *
@@ -147,23 +201,6 @@ internal object TasteQuiz {
      * Stored as ids only — never the labels, never free text — so the same answer survives a
      * reworded question and reads as the same thing on the next upgrade.
      */
-    internal data class Answers(
-        val picked: Map<String, Set<String>> = emptyMap(),
-        /** Up to [MAX_ARTISTS]; names are the listener's own words and are trimmed and capped. */
-        val artists: List<String> = emptyList()
-    ) {
-        fun ids(questionId: String): Set<String> = picked[questionId].orEmpty()
-
-        /** True when nothing at all was answered, so the quiz produced no profile. */
-        val isEmpty: Boolean get() = picked.values.all { it.isEmpty() } && artists.isEmpty()
-
-        /** Answers one question, respecting its limit. Returning an empty set clears it (a skip). */
-        fun with(questionId: String, ids: Set<String>): Answers {
-            val question = questions.firstOrNull { it.id == questionId } ?: return this
-            val kept = ids.take(question.limit).toSet()
-            return copy(picked = picked + (questionId to kept))
-        }
-    }
 
     /** Nobody needs more than a few names, and a long list would only bloat the profile. */
     const val MAX_ARTISTS = 5
@@ -185,36 +222,6 @@ internal object TasteQuiz {
     // ----- the profile the answers become -----
 
     /**
-     * The taste profile, in the mood engine's own vocabulary.
-     *
-     * Deliberately not a mood profile: a mood is how you feel *now* and is a fixed point in
-     * feature space, while taste is a set of leanings that only tilt the score. Keeping them
-     * separate is what stops a quiz answer from silently overriding "I feel sad tonight".
-     */
-    internal data class TasteProfile(
-        /** Mood tags the listener's genres map onto, most-supported first. */
-        val tags: List<String>,
-        /** −1..1, where positive means "happy" material suits them. Null when no answer said. */
-        val valenceBias: Double?,
-        /** −1..1, positive meaning louder and faster. Null when no answer said. */
-        val energyBias: Double?,
-        /** Explicit genre ids, for showing back what was understood. */
-        val genreIds: List<String>,
-        /** Artist names as typed. */
-        val artists: List<String>,
-        /** True when the listener said they want unfamiliar music. */
-        val likesDiscovery: Boolean
-    ) {
-        val isEmpty: Boolean get() = tags.isEmpty() && valenceBias == null && energyBias == null
-
-        /**
-         * How strongly taste is allowed to move a score. Small on purpose: the quiz is a hint,
-         * and a four-question quiz that outvoted the actual mix would be a worse app.
-         */
-        val strength: Double get() = 0.12
-    }
-
-    /**
      * Turns answers into a profile.
      *
      * The biases are the *average of what was picked*, not a sum, so picking three genres does not
@@ -222,7 +229,7 @@ internal object TasteQuiz {
      * like "anything, really"), the bias is null rather than zero — zero would mean "exactly
      * mid-energy", which is a claim the listener never made.
      */
-    fun profile(answers: Answers): TasteProfile {
+    fun profile(answers: TasteAnswers): TasteProfile {
         val chosenGenres = genres.filter { option ->
             answers.ids("genres").contains(option.id)
         }

@@ -74,6 +74,7 @@ import tech.egrie.soundtrail.data.GeoPoint
 import tech.egrie.soundtrail.data.MusicPin
 import tech.egrie.soundtrail.integrations.MusicProvider
 import tech.egrie.soundtrail.integrations.TrackResult
+import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
 import tech.egrie.soundtrail.playback.NowPlaying
 import java.io.Serializable
 import java.util.Locale
@@ -156,7 +157,10 @@ internal fun SoundtrailApp(
     /** Starts a search result in the app's one player; every result is a song on the listener's server. */
     onPlayTrack: (TrackResult) -> Unit,
     onSavePin: (PinInput) -> Boolean,
-    onNotice: (String) -> Unit
+    onNotice: (String) -> Unit,
+    onSearchPlaylists: (String) -> Unit,
+    onImportPlaylist: (YouTubeMusicCollection) -> Unit,
+    onClearPlaylistSearch: () -> Unit
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     // Keep an unfinished pin editor intact across rotation and process recreation.
@@ -245,7 +249,10 @@ internal fun SoundtrailApp(
                     // TheAudioDB answers with words only, so a match starts a pin with the title
                     // and artist filled in; the song itself is then chosen from the server.
                     onSelectLookup = { draft = PinDraft(title = it.title, artist = it.artist) },
-                    onSelectProvider = onSelectSearchProvider
+                    onSelectProvider = onSelectSearchProvider,
+                    onSearchPlaylists = onSearchPlaylists,
+                    onImportPlaylist = onImportPlaylist,
+                    onClearPlaylistSearch = onClearPlaylistSearch
                 )
                 Tab.PINS -> PinsScreen(
                     state, onNewPin = { draft = PinDraft() }, onLocate = onLocate,

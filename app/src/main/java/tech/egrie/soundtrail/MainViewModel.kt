@@ -29,7 +29,9 @@ import tech.egrie.soundtrail.data.ManagedBackupStore
 import tech.egrie.soundtrail.data.ManagedBackupStatus
 import tech.egrie.soundtrail.data.MusicPin
 import tech.egrie.soundtrail.data.PinStore
+import tech.egrie.soundtrail.data.ImportTrack
 import tech.egrie.soundtrail.data.Playlist
+import tech.egrie.soundtrail.data.PlaylistImporter
 import tech.egrie.soundtrail.data.PlaylistItem
 import tech.egrie.soundtrail.data.PlaylistStore
 import tech.egrie.soundtrail.data.StoredAudioFile
@@ -37,6 +39,7 @@ import tech.egrie.soundtrail.integrations.AudioDbService
 import tech.egrie.soundtrail.integrations.DeviceApps
 import tech.egrie.soundtrail.integrations.JellyfinRef
 import tech.egrie.soundtrail.integrations.JellyfinService
+import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
 import tech.egrie.soundtrail.integrations.YouTubeMusicService
 import tech.egrie.soundtrail.integrations.MusicLink
 import tech.egrie.soundtrail.integrations.MusicLinkParser
@@ -96,6 +99,12 @@ internal data class AppState(
     val results: List<TrackResult> = emptyList(),
     val searchError: String? = null,
     val searchProvider: MusicProvider = MusicProvider.YOUTUBE_MUSIC,
+    /** YouTube Music playlists matching [playlistQuery], for import. */
+    val playlistResults: List<YouTubeMusicCollection> = emptyList(),
+    val playlistSearching: Boolean = false,
+    val playlistSearchError: String? = null,
+    /** The browse id currently being turned into songs, so its row can show progress. */
+    val playlistImporting: String? = null,
     val lookupSearching: Boolean = false,
     val lookupResults: List<SongInfo> = emptyList(),
     val lookupError: String? = null,
@@ -547,7 +556,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 jellyfinConnected = false,
                 jellyfinName = "",
                 results = emptyList(),
-                searchError = null
+                searchError = null,
+                playlistResults = emptyList(),
+                playlistSearchError = null
             )
         }
         notify("Jellyfin disconnected on this device.")
@@ -1727,6 +1738,121 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun setSearchProvider(provider: MusicProvider) {
         _state.update { it.copy(searchProvider = provider, results = emptyList(), searchError = null) }
+    }
+
+    // ----- YouTube Music playlists, and importing one into the app's own playlists -----
+
+    /**
+     * Finds YouTube Music playlists by name, so one can be imported.
+     *
+     * This searches a public catalogue only: the InnerTube layer sends no credentials, so a
+     * private or sign-in-only playlist never appears. Results are a citation, not an import —
+     * nothing is stored until [importYouTubePlaylist] runs.
+     */
+    fun searchYouTubePlaylists(query: String) {
+        if (_state.value.playlistSearching) return
+        val clean = query.trim()
+        if (clean.isEmpty()) {
+            _state.update { it.copy(playlistResults = emptyList(), playlistSearchError = null) }
+            return
+        }
+        _state.update {
+            it.copy(playlistSearching = true, playlistResults = emptyList(), playlistSearchError = null)
+        }
+        viewModelScope.launch {
+            try {
+                val playlists = youTubeMusic.searchPlaylists(clean)
+                _state.update { it.copy(playlistResults = playlists) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        playlistSearchError = e.message
+                            ?: "YouTube Music could not be searched for playlists."
+                    )
+                }
+            } finally {
+                _state.update { it.copy(playlistSearching = false) }
+            }
+        }
+    }
+
+    fun clearYouTubePlaylistSearch() {
+        _state.update {
+            it.copy(playlistResults = emptyList(), playlistSearchError = null, playlistImporting = null)
+        }
+    }
+
+    /**
+     * Imports the songs of one YouTube Music playlist into a playlist of the app's own.
+     *
+     * The import is additive and repeatable: [PlaylistImporter] derives each row's id from its
+     * link, so importing the same playlist twice adds only what is new, and songs the listener
+     * added by hand — including ones with attached audio — are never rewritten or removed.
+     *
+     * Every imported row is an ordinary `ytmusic:track:` reference, so it plays through the same
+     * resolver as a search result and syncs as an encrypted song link. The source playlist itself
+     * is not followed: later changes to it are not mirrored, which is why the app says so when the
+     * import finishes rather than implying a subscription.
+     */
+    fun importYouTubePlaylist(collection: YouTubeMusicCollection) {
+        if (rejectMutationWhileSyncing()) return
+        if (_state.value.playlistImporting != null) return
+        _state.update { it.copy(playlistImporting = collection.browseId) }
+        viewModelScope.launch {
+            try {
+                val sources = youTubeMusic.playlistTracks(collection.browseId).map {
+                    ImportTrack(
+                        title = it.title,
+                        artist = it.artist,
+                        link = "ytmusic:track:${it.videoId}",
+                        durationMs = it.durationMs
+                    )
+                }
+                if (PlaylistImporter.rows(sources).isEmpty) {
+                    notify("Nothing in \"${collection.title}\" can be played here.")
+                    return@launch
+                }
+                val current = _state.value.playlists
+                val existing = current.firstOrNull {
+                    it.name.equals(collection.title.trim(), ignoreCase = true)
+                }
+                val name = existing?.name ?: PlaylistImporter.importedName(
+                    collection.title, MusicProvider.YOUTUBE_MUSIC, current
+                )
+                val playlist = existing ?: Playlist(
+                    id = UUID.randomUUID().toString(),
+                    name = name,
+                    items = emptyList(),
+                    createdAt = System.currentTimeMillis()
+                )
+                // Merge against what the playlist already holds, so a second import of the same
+                // source adds only the songs that are new to it.
+                val merged = PlaylistImporter.rows(sources, existing = playlist.items)
+                val filled = playlist.copy(items = playlist.items + merged.items)
+                val updated = if (existing == null) current + filled
+                else current.map { if (it.id == filled.id) filled else it }
+                playlists.replaceAll(updated)
+                _state.update { it.copy(playlists = updated) }
+                recordCloudSyncChanges()
+                val added = merged.items.size
+                notify(
+                    when {
+                        added == 0 -> "\"$name\" already has every song in \"${collection.title}\"."
+                        added == 1 -> "Added 1 song from \"${collection.title}\" to $name."
+                        else -> "Added $added songs from \"${collection.title}\" to $name. " +
+                            "Later changes to the YouTube playlist are not mirrored."
+                    }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notify(e.message ?: "That YouTube Music playlist could not be imported.")
+            } finally {
+                _state.update { it.copy(playlistImporting = null) }
+            }
+        }
     }
 
     fun lookupSong(artist: String, title: String) {

@@ -345,7 +345,10 @@ class MainActivity : ComponentActivity() {
                         speakerAvailable = speakerReady
                     ),
                     onSavePin = model::addPin,
-                    onNotice = model::notify
+                    onNotice = model::notify,
+                    onSearchPlaylists = model::searchYouTubePlaylists,
+                    onImportPlaylist = model::importYouTubePlaylist,
+                    onClearPlaylistSearch = model::clearYouTubePlaylistSearch
                 )
             }
         }

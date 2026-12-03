@@ -145,6 +145,10 @@ Change these only if the user asks for a change; they were chosen deliberately a
 - **YouTube Music**: no account, no sign-in, no cookies, no audio downloaded for keeps. Streams are
   resolved on demand. Provider refusals (age, region, bot check) are surfaced as errors and **never
   bypassed** — do not add signature deciphering, cookie harvesting, or PO-token workarounds.
+- **A YouTube Music playlist import is a snapshot, not a subscription.** It writes ordinary
+  `ytmusic:track:` rows through `PlaylistImporter`, is additive and idempotent (ids derive from the
+  link), and never overwrites a playlist or a hand-added song. Do not add background re-syncing of a
+  remote playlist without saying so in the UI.
 - **Spotify and SoundCloud are gone.** Do not reintroduce their link shapes or app hand-offs.
   `LegacyServiceCleanup` strips dead rows once on upgrade.
 - **Mood reading is on-device by default.** External model providers are opt-in, and each new

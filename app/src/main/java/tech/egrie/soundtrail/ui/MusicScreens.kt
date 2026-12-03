@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -72,6 +73,7 @@ import tech.egrie.soundtrail.sync.SessionPolicy
 import tech.egrie.soundtrail.integrations.MusicProvider
 import tech.egrie.soundtrail.integrations.SongInfo
 import tech.egrie.soundtrail.integrations.TrackResult
+import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
 import tech.egrie.soundtrail.data.ManagedBackupStatus
 import tech.egrie.soundtrail.data.ManagedBackupStore
 import java.text.SimpleDateFormat
@@ -82,6 +84,8 @@ import java.util.Locale
 internal fun MusicSearchScreen(
     state: AppState, onSearch: (String) -> Unit,
     onConnect: () -> Unit, onSelectTrack: (TrackResult) -> Unit, onPlayTrack: (TrackResult) -> Unit,
+    onSearchPlaylists: (String) -> Unit, onImportPlaylist: (YouTubeMusicCollection) -> Unit,
+    onClearPlaylistSearch: () -> Unit,
     onLookup: (String, String) -> Unit, onSelectLookup: (SongInfo) -> Unit,
     onSelectProvider: (MusicProvider) -> Unit
 ) {
@@ -97,6 +101,9 @@ internal fun MusicSearchScreen(
         lookupExpanded = true
         onLookup(lookupArtist, lookupTitle)
     }
+
+    var playlistFinderOpen by rememberSaveable { mutableStateOf(false) }
+    var playlistQuery by rememberSaveable { mutableStateOf("") }
 
     val provider = state.searchProvider
     val accent = when (provider) {
@@ -269,6 +276,122 @@ internal fun MusicSearchScreen(
         }
         items(state.lookupResults, key = { "${it.title}|${it.artist}|${it.album}" }) { song ->
             LookupRow(song) { onSelectLookup(song) }
+        }
+        item {
+            SurfaceCard(Modifier.fillMaxWidth()) {
+                val summary = when {
+                    state.playlistSearching -> "Searching…"
+                    state.playlistResults.isNotEmpty() -> "${state.playlistResults.size} playlists"
+                    state.playlistSearchError != null -> "Couldn’t search playlists"
+                    else -> "Copy a YouTube Music playlist into yours"
+                }
+                DisclosureHeader(
+                    title = "YouTube Music playlists",
+                    subtitle = summary,
+                    icon = Icons.Rounded.QueueMusic,
+                    accent = Palette.youTubeMusic,
+                    expanded = playlistFinderOpen,
+                    onToggle = {
+                        playlistFinderOpen = !playlistFinderOpen
+                        if (!playlistFinderOpen) onClearPlaylistSearch()
+                    }
+                )
+                if (playlistFinderOpen) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Search public YouTube Music playlists and copy one into a playlist of " +
+                        "your own. Every song lands here as an ordinary track, so it plays in the " +
+                        "app and syncs like any other. The copy is a snapshot: later changes to " +
+                        "the YouTube playlist are not followed.",
+                        color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = playlistQuery, onValueChange = { playlistQuery = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        placeholder = { Text("Playlist name or artist") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = { onSearchPlaylists(playlistQuery) }
+                        )
+                    )
+                    Spacer(Modifier.height(9.dp))
+                    PrimaryButton(
+                        "Find playlists", { onSearchPlaylists(playlistQuery) },
+                        Modifier.fillMaxWidth(),
+                        enabled = !state.playlistSearching && playlistQuery.isNotBlank()
+                    )
+                    if (state.playlistSearching) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text("Searching playlists…", color = Palette.secondary)
+                        }
+                    }
+                    if (state.playlistSearchError != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(state.playlistSearchError, color = Palette.coral,
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (state.playlistResults.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        SectionHeading("Playlists")
+                    }
+                    state.playlistResults.forEach { collection ->
+                        Spacer(Modifier.height(8.dp))
+                        PlaylistResultRow(
+                            collection = collection,
+                            importing = state.playlistImporting == collection.browseId,
+                            busy = state.playlistImporting != null,
+                            onImport = { onImportPlaylist(collection) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One findable YouTube Music playlist, with the import action beside it.
+ *
+ * Importing is a network round trip that then writes to the playlist store, so the row shows its
+ * own progress and every other row is disabled meanwhile — two imports racing would interleave
+ * their writes into the same store.
+ */
+@Composable
+private fun PlaylistResultRow(
+    collection: YouTubeMusicCollection,
+    importing: Boolean,
+    busy: Boolean,
+    onImport: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.surface)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(40.dp).background(Palette.youTubeMusic.copy(alpha = .17f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.QueueMusic, null, tint = Palette.youTubeMusic,
+                modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(collection.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium)
+            if (collection.author.isNotBlank()) {
+                Text(collection.author, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = Palette.secondary, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        if (importing) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        } else {
+            TextButton(onClick = onImport, enabled = !busy) { Text("Import") }
         }
     }
 }

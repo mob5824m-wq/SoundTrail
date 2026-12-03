@@ -345,6 +345,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private val cloudSync = CloudSyncService(application, pins, playlists, automations, files)
     private val moodPrefs = MoodStore(application)
 
+    /**
+     * The entry quiz's answers. Shares `soundtrail_mood` with the mood settings on purpose: that
+     * file is already excluded from every backup and never synced, so the quiz inherits a rule
+     * that already exists instead of asking anyone to trust a new one.
+     */
+    private val tasteStore = TasteStore(application)
+
     // The optional AI reader, and the on-device engine that always backs it up.
     private val moodAi = MoodAiService(moodPrefs)
 

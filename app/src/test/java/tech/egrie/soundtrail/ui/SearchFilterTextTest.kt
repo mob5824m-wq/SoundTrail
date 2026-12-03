@@ -41,7 +41,7 @@ class SearchFilterTextTest {
 
     @Test fun `the jellyfin hint says a collection opens on the server`() {
         val hint = filterHint(MusicProvider.JELLYFIN, MusicSearchFilter.ARTIST)
-        assertTrue(hint.contains("find artists in your library"))
+        assertTrue(hint.contains("finds artists in your library"))
         assertTrue(hint.contains("server"))
         // It must not imply the app will play a collection.
         assertFalse(hint.contains("play"))

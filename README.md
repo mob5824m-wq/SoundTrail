@@ -254,6 +254,10 @@ Backups are separate from cloud sync: managed snapshots and the JSON export are 
 
 ## Build & install
 
+Contributing, or pointing a coding agent at this repository? Read [`AGENTS.md`](AGENTS.md) first: it
+records the build and test commands, the rules the code is held to (and which tests enforce them),
+and the release process.
+
 1. Install Android Studio with JDK 17 and Android SDK Platform 35. Open this directory as a Gradle project.
 2. Run the `app` configuration on an Android 8.0+ device/emulator, or run:
 

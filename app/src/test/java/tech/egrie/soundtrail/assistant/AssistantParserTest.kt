@@ -96,16 +96,28 @@ class AssistantParserTest {
     }
 
     @Test
-    fun `a service this app no longer has is not a place to look`() {
-        // The words stay in the query, which costs nothing: the search simply carries them. What
-        // must not happen is a row that claims to come from a service that was removed.
-        listOf("YouTube Music", "YouTube", "Spotify", "SoundCloud").forEach { named ->
+    fun `a service this app does not play is not a place to look`() {
+        // Spotify and SoundCloud were removed and nothing resolves them any more. The words stay
+        // in the query, which costs nothing: the search simply carries them. What must not happen
+        // is a row that claims to come from a service this app cannot play.
+        listOf("Spotify", "SoundCloud").forEach { named ->
             val request = AssistantParser.parse("Play Bohemian Rhapsody on $named")!!
             assertNull("on $named should name no provider", request.provider)
             assertTrue(
                 "on $named should stay in the query",
                 request.query.contains(named, ignoreCase = true)
             )
+        }
+        // YouTube Music was brought back as a real provider, so naming it is a place to look and
+        // the words come off the query instead of being searched for.
+        listOf("YouTube Music", "YouTube", "YT Music").forEach { named ->
+            val request = AssistantParser.parse("Play Bohemian Rhapsody on $named")!!
+            assertEquals(
+                "on $named should name YouTube Music",
+                MusicProvider.YOUTUBE_MUSIC,
+                request.provider
+            )
+            assertEquals("on $named is not part of the song", "Bohemian Rhapsody", request.query)
         }
     }
 
@@ -180,11 +192,16 @@ class AssistantParserTest {
     }
 
     @Test
-    fun `a find-my-music request naming a removed service is not claimed as a mood`() {
+    fun `a find-my-music request naming an unplayable service is not claimed as a mood`() {
         // With no joiner this reader can see and no place it recognises, the sentence is left to
         // the ordinary parser rather than being turned into a mood reading about "on Spotify".
         assertNull(AssistantParser.findMusic("find music on Spotify that fits: tired but warm"))
-        assertNull(AssistantParser.findMusic("find music on YouTube Music that fits driving at night"))
+        // YouTube Music is a place this app can look, so the same sentence is a mood reading
+        // there and the feeling survives without the service in it.
+        val onYouTube =
+            AssistantParser.findMusic("find music on YouTube Music that fits driving at night")!!
+        assertEquals("driving at night", onYouTube.text)
+        assertEquals(MusicProvider.YOUTUBE_MUSIC, onYouTube.provider)
         // A feeling is still a feeling without any place named at all.
         assertEquals(
             "tired but warm",

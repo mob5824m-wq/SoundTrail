@@ -51,7 +51,12 @@ jobs:
           # `gradlew assembleRelease` on the tag, signs the APK itself, and never builds
           # debug, so a release-only failure has to surface here rather than in an
           # fdroiddata merge request.
-          if ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace 2>&1 | tee android-build.log; then
+          #
+          # Through tools/gradle_retry.sh, because Maven Central answers 429 to shared CI
+          # addresses often enough that the same commit goes green on one event and red on
+          # another. The wrapper retries only registry and connection symptoms, so a compile
+          # error or a failing test still fails on the first attempt.
+          if tools/gradle_retry.sh android-build.log :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace; then
             echo "Build and unit tests passed."
           else
             # Expose useful diagnostics as a check annotation as well as in the runner log.
@@ -64,10 +69,19 @@ jobs:
           lines = Path('android-build.log').read_text(errors='replace').splitlines()
           # Android lint prints its findings as "<path>:<line>: Error: <message> [Issue]".
           lint_finding = re.compile(r'^\S+:\d+: (Error|Warning): ')
+          # javac prints "<path>.java:<line>: error: <message>" and then an indented
+          # "symbol:/location:" block naming what it could not resolve. Without this the step
+          # reports only "compileDebugJavaWithJavac FAILED" and the actual cause is lost
+          # whenever the log archive is unreachable.
+          javac_finding = re.compile(r'^\S+\.java:\d+: (error|warning): ')
           picked = []
           for i, line in enumerate(lines):
               if (line.startswith(('e: ', 'error: ', 'FAILURE:')) or ' FAILED' in line
-                      or lint_finding.match(line) or re.match(r'^\d+ errors?, \d+ warnings?', line)):
+                      or lint_finding.match(line) or javac_finding.match(line)
+                      or re.match(r'^\d+ errors?, \d+ warnings?', line)):
+                  picked.append(line)
+              elif line.startswith(('  symbol:', '  location:')):
+                  # indent + the line above it belong to a javac diagnostic picked just now.
                   picked.append(line)
               elif line.startswith('* What went wrong:'):
                   picked.extend(lines[i:i + 12])

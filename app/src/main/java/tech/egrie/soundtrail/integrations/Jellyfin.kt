@@ -31,6 +31,33 @@ data class JellyfinTrack(
     val durationMs: Long
 )
 
+/**
+ * An artist or album from the server's library, as a *collection* rather than audio.
+ *
+ * It cannot be played — there is no stream for a collection — so the only honest action is to open
+ * it, and [JellyfinRef.itemId] is what a link back to it would carry.
+ */
+data class JellyfinCollection(
+    val id: String,
+    val title: String,
+    /** The album's artist, or an artist's own name; blank when the server did not say. */
+    val subtitle: String,
+    /** How many tracks the collection holds, when the server reports it. */
+    val trackCount: Int
+)
+
+/**
+ * What a filtered Jellyfin search came back with.
+ *
+ * A song search fills [tracks]; an artist or album search fills [collections]. They are separate
+ * fields on purpose: a collection has no stream, and merging the two into one list would invite a
+ * caller to try to play one.
+ */
+data class JellyfinSearchResult(
+    val tracks: List<TrackResult> = emptyList(),
+    val collections: List<JellyfinCollection> = emptyList()
+)
+
 /** The stream URLs and header a player needs for one item. */
 data class JellyfinPlayback(val urls: List<String>, val authorization: String)
 
@@ -127,13 +154,39 @@ internal object JellyfinApi {
         )
     }.getOrNull()
 
-    /** Library search over the signed-in user's own items, audible items only. */
-    fun searchPath(userId: String, query: String, limit: Int = 25): String {
+    /**
+     * Library search over the signed-in user's own items, narrowed to one [MusicSearchFilter].
+     *
+     * A Jellyfin search can only be narrowed to item types the server will return, and only the
+     * types named here are asked for -- the server's own permissions still decide what is in the
+     * answer, so a filter never widens what an account can read. [MusicSearchFilter.SONG] is the
+     * original audible-only search and stays the default.
+     */
+    fun searchPath(
+        userId: String,
+        query: String,
+        limit: Int = 25,
+        filter: MusicSearchFilter = MusicSearchFilter.SONG
+    ): String {
         val encoded = URLEncoder.encode(query.trim().take(100), "UTF-8")
+        val types = filter.jellyfinTypes.joinToString(",")
+        // mediaTypes=Audio belonged to the original song search and must survive: the server will
+        // otherwise return video containers that happen to be typed as audio items.
+        val media = if (filter == MusicSearchFilter.SONG) "&mediaTypes=Audio" else ""
         return "/Users/${URLEncoder.encode(userId, "UTF-8")}/Items?recursive=true" +
-            "&includeItemTypes=Audio&mediaTypes=Audio&searchTerm=$encoded&limit=$limit" +
+            "&includeItemTypes=$types$media&searchTerm=$encoded&limit=$limit" +
             "&fields=Artists,AlbumArtist,Album,RunTimeTicks&enableTotalRecordCount=false"
     }
+
+    /**
+     * One library item by id — an album or an artist — for opening what a search turned up.
+     *
+     * Deliberately not an item list: what is inside a collection is a different question, and the
+     * server answers it with its own rules about what this account may read.
+     */
+    fun itemPath(userId: String, rawItemId: String): String? = rawItemId.trim()
+        .takeIf(JellyfinRef::isItemId)
+        ?.let { "/Users/${URLEncoder.encode(userId, "UTF-8")}/Items/$it" }
 
     fun items(body: String): List<JellyfinTrack> = runCatching {
         val items = JSONObject(body).optJSONArray("Items") ?: return emptyList()
@@ -151,6 +204,52 @@ internal object JellyfinApi {
             )
         }.distinctBy(JellyfinTrack::id)
     }.getOrDefault(emptyList())
+
+    /**
+     * A search's answer read as artist/album collections.
+     *
+     * Jellyfin calls the artist field differently depending on the item type, so the one that is
+     * present is used and a blank subtitle is left blank rather than filled with a guess.
+     */
+    fun collections(body: String): List<JellyfinCollection> = runCatching {
+        val items = JSONObject(body).optJSONArray("Items") ?: return emptyList()
+        (0 until items.length()).mapNotNull { index ->
+            val item = items.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.text("Id")?.takeIf(JellyfinRef::isItemId) ?: return@mapNotNull null
+            val title = item.text("Name") ?: return@mapNotNull null
+            JellyfinCollection(
+                id = id,
+                title = title.take(120),
+                subtitle = item.text("AlbumArtist")
+                    ?: item.text("Artists")
+                    ?: "",
+                trackCount = item.optInt("ChildCount", 0)
+                    .takeIf { it > 0 } ?: item.optInt("RecursiveItemCount", 0)
+            )
+        }.distinctBy(JellyfinCollection::id)
+    }.getOrDefault(emptyList())
+
+    /**
+     * One library item read back as a collection.
+     *
+     * Returns null when the response is not an item at all, or when the server did not give a
+     * usable id — the caller treats that as "not found" rather than inventing a row.
+     */
+    fun collection(body: String): JellyfinCollection? = runCatching {
+        val item = JSONObject(body)
+        val id = item.text("Id")?.takeIf(JellyfinRef::isItemId) ?: return null
+        val title = item.text("Name")?.take(120) ?: return null
+        JellyfinCollection(
+            id = id,
+            title = title,
+            subtitle = item.text("AlbumArtist")
+                ?: item.text("Album")
+                ?: "",
+            // ChildCount is what a Jellyfin album reports; RecursiveItemCount covers a folder.
+            trackCount = item.optInt("ChildCount", 0)
+                .takeIf { it > 0 } ?: item.optInt("RecursiveItemCount", 0)
+        )
+    }.getOrNull()
 
     /** Official, authenticated file-download endpoint for an item the user can already read. */
     fun downloadPath(rawItemId: String): String? = rawItemId.trim()

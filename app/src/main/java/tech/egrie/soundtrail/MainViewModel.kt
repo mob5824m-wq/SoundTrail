@@ -29,18 +29,23 @@ import tech.egrie.soundtrail.data.ManagedBackupStore
 import tech.egrie.soundtrail.data.ManagedBackupStatus
 import tech.egrie.soundtrail.data.MusicPin
 import tech.egrie.soundtrail.data.PinStore
+import tech.egrie.soundtrail.data.ImportTrack
 import tech.egrie.soundtrail.data.Playlist
+import tech.egrie.soundtrail.data.PlaylistImporter
 import tech.egrie.soundtrail.data.PlaylistItem
 import tech.egrie.soundtrail.data.PlaylistStore
 import tech.egrie.soundtrail.data.StoredAudioFile
 import tech.egrie.soundtrail.integrations.AudioDbService
 import tech.egrie.soundtrail.integrations.DeviceApps
+import tech.egrie.soundtrail.integrations.JellyfinCollection
 import tech.egrie.soundtrail.integrations.JellyfinRef
 import tech.egrie.soundtrail.integrations.JellyfinService
+import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
 import tech.egrie.soundtrail.integrations.YouTubeMusicService
 import tech.egrie.soundtrail.integrations.MusicLink
 import tech.egrie.soundtrail.integrations.MusicLinkParser
 import tech.egrie.soundtrail.integrations.MusicProvider
+import tech.egrie.soundtrail.integrations.MusicSearchFilter
 import tech.egrie.soundtrail.integrations.SongInfo
 import tech.egrie.soundtrail.assistant.AssistantAnswer
 import tech.egrie.soundtrail.assistant.AssistantHit
@@ -69,6 +74,10 @@ import tech.egrie.soundtrail.mood.MoodPickSearch
 import tech.egrie.soundtrail.mood.MoodStore
 import tech.egrie.soundtrail.mood.MoodSearchTarget
 import tech.egrie.soundtrail.mood.TrackMoodTags
+import tech.egrie.soundtrail.taste.TasteAnswers
+import tech.egrie.soundtrail.taste.TasteProfile
+import tech.egrie.soundtrail.taste.TasteQuiz
+import tech.egrie.soundtrail.taste.TasteStore
 import tech.egrie.soundtrail.playback.JellyfinPlayer
 import tech.egrie.soundtrail.scrobble.ScrobbleManager
 import tech.egrie.soundtrail.playback.LibraryMedia
@@ -96,6 +105,20 @@ internal data class AppState(
     val results: List<TrackResult> = emptyList(),
     val searchError: String? = null,
     val searchProvider: MusicProvider = MusicProvider.YOUTUBE_MUSIC,
+    /** Whether the search under way is asking for songs, artists or albums. */
+    val searchFilter: MusicSearchFilter = MusicSearchFilter.SONG,
+    /**
+     * Artists or albums a search turned up, when those are not playable.
+     *
+     * Separate from [results] because a collection is not a song: it opens rather than plays.
+     */
+    val searchCollections: List<JellyfinCollection> = emptyList(),
+    /** YouTube Music playlists matching [playlistQuery], for import. */
+    val playlistResults: List<YouTubeMusicCollection> = emptyList(),
+    val playlistSearching: Boolean = false,
+    val playlistSearchError: String? = null,
+    /** The browse id currently being turned into songs, so its row can show progress. */
+    val playlistImporting: String? = null,
     val lookupSearching: Boolean = false,
     val lookupResults: List<SongInfo> = emptyList(),
     val lookupError: String? = null,
@@ -143,6 +166,7 @@ internal data class AppState(
     val managedBackups: ManagedBackupStatus = ManagedBackupStatus(),
     /** The mood reader: what the listener typed, what it meant, and the mix it produced. */
     val mood: MoodUiState = MoodUiState(),
+    val taste: TasteUiState = TasteUiState(),
     /** The Ask tab: what was said or typed, and the answer to it. */
     val assistant: AssistantUiState = AssistantUiState(),
     // ListenBrainz scrobbling (opt-in, off by default)
@@ -178,6 +202,31 @@ internal data class AssistantUiState(
     /** True when the reply should be read out loud. */
     val speakReplies: Boolean = true
 )
+
+/**
+ * The entry quiz: whether it has been taken, and the profile its answers produced.
+ *
+ * The answers live in [tech.egrie.soundtrail.taste.TasteStore]; this is only what the screen
+ * needs to draw. [profile] being null is the ordinary state for anyone who skipped it, and it
+ * means mixes score exactly as they did before the quiz existed.
+ */
+internal data class TasteUiState(
+    val completed: Boolean = false,
+    val profile: tech.egrie.soundtrail.taste.TasteProfile? = null,
+    val summary: String = "",
+    /** The stored answers, so re-opening the quiz edits what was given instead of starting over. */
+    val answers: TasteAnswers = TasteAnswers(),
+    /** True while the quiz screen is open, whether from first run or from the Mood tab. */
+    val open: Boolean = false
+) {
+    /**
+     * Whether the quiz should stand in front of the app right now.
+     *
+     * True on a fresh install (never completed) and whenever it is opened deliberately. The entry
+     * gate and the Mood-tab edit are the same screen; this is the one place that decides.
+     */
+    val showing: Boolean get() = open || !completed
+}
 
 /**
  * Everything the Mood tab renders. Kept next to the screen's other state so the UI stays a pure
@@ -296,6 +345,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private val cloudSync = CloudSyncService(application, pins, playlists, automations, files)
     private val moodPrefs = MoodStore(application)
 
+    /**
+     * The entry quiz's answers. Shares `soundtrail_mood` with the mood settings on purpose: that
+     * file is already excluded from every backup and never synced, so the quiz inherits a rule
+     * that already exists instead of asking anyone to trust a new one.
+     */
+    private val tasteStore = TasteStore(application)
+
     // The optional AI reader, and the on-device engine that always backs it up.
     private val moodAi = MoodAiService(moodPrefs)
 
@@ -374,7 +430,16 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             listenBrainzConfigured = scrobbles.settings().isConfigured(),
             listenBrainzPending = scrobbles.pendingCount(),
             listenBrainzError = scrobbles.lastError,
-            listenBrainzStatus = scrobbles.currentTrackStatusMessage()
+            listenBrainzStatus = scrobbles.currentTrackStatusMessage(),
+            taste = tasteStore.profile().let { saved ->
+                TasteUiState(
+                    completed = tasteStore.completed,
+                    profile = saved,
+                    summary = saved?.let(TasteQuiz::summary).orEmpty(),
+                    answers = tasteStore.answers(),
+                    open = !tasteStore.completed
+                )
+            }
         )
     )
     val state = _state.asStateFlow()
@@ -547,7 +612,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 jellyfinConnected = false,
                 jellyfinName = "",
                 results = emptyList(),
-                searchError = null
+                searchError = null,
+                playlistResults = emptyList(),
+                playlistSearchError = null
             )
         }
         notify("Jellyfin disconnected on this device.")
@@ -691,8 +758,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         viewModelScope.launch {
             val snapshot = _state.value
             val mine = AssistantLibrary.search(request, snapshot.pins, snapshot.playlists)
-            // A request that named a place to look — "the xx on jellyfin" — is honoured; anything
-            // else searches the listener's own server too, since that is the only catalogue left.
+            // A request that named a place to look — "the xx on jellyfin" — is honoured and only
+            // that catalogue is searched. A request that named none searches both: YouTube Music
+            // always, and the listener's own server when it is connected.
             val wantJellyfin = request.provider == null || request.provider == MusicProvider.JELLYFIN
             val wantYouTube = request.provider == null || request.provider == MusicProvider.YOUTUBE_MUSIC
             val searchedJellyfin = jellyfin.connected && wantJellyfin
@@ -793,6 +861,82 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     // ----- Mood: how you feel in, music out -----
 
+    // ----- the entry quiz -----
+
+    /**
+     * Opens the quiz.
+     *
+     * Nothing is written and no network call is made by opening it; the screen collects answers
+     * locally and hands them over once, on Save. Opening it from the Mood tab is how someone who
+     * skipped it at first run changes their mind later.
+     */
+    fun openTasteQuiz() {
+        _state.update { it.copy(taste = it.taste.copy(open = true)) }
+    }
+
+    /**
+     * Leaves the quiz without saving, as Back or "Not now" does.
+     *
+     * On a fresh install this still marks the questions answered — with nothing — because a
+     * listener who declined has made a decision, and a quiz that reappears every launch until it
+     * is filled in is a nag, not a question. [clearTasteQuiz] is how they come back to it.
+     */
+    fun closeTasteQuiz() {
+        if (!tasteStore.completed) {
+            tasteStore.markSeen()
+        }
+        _state.update {
+            it.copy(
+                taste = it.taste.copy(
+                    completed = true,
+                    profile = tasteStore.profile(),
+                    answers = tasteStore.answers(),
+                    open = false
+                )
+            )
+        }
+    }
+
+
+    /**
+     * Saves the quiz's answers and applies them to what is on screen.
+     *
+     * Saving is the only thing that touches storage, and it touches exactly one key in the mood
+     * preferences file. The mix currently shown is not silently re-ranked — a list changing under
+     * someone's finger is worse than a list that is one reading behind — so the new profile takes
+     * effect on the next mix, and the message says so rather than leaving it to be noticed.
+     */
+    fun saveTasteQuiz(answers: TasteAnswers) {
+        tasteStore.save(answers)
+        val profile = tasteStore.profile()
+        val summary = profile?.let(TasteQuiz::summary).orEmpty()
+        _state.update {
+            it.copy(
+                taste = TasteUiState(
+                    completed = true,
+                    profile = profile,
+                    summary = summary,
+                    answers = answers,
+                    open = false
+                )
+            )
+        }
+        notify(
+            if (profile == null) {
+                "Saved. With nothing picked, your mixes stay exactly as they were."
+            } else {
+                "Saved. This tilts your next mix: $summary"
+            }
+        )
+    }
+
+    /** Forgets the answers, so the quiz asks again and mixes lose their tilt. */
+    fun clearTasteQuiz() {
+        tasteStore.clear()
+        _state.update { it.copy(taste = TasteUiState()) }
+        notify("Quiz answers cleared. Mixes are back to the mood reading alone.")
+    }
+
     fun setMoodText(text: String) {
         val trimmed = text.take(400)
         moodPrefs.lastText = trimmed
@@ -866,7 +1010,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             }
             val profile = outcome.profile
             val candidates = moodCandidates()
-            val mix = MoodMixer.build(profile, candidates)
+            val mix = MoodMixer.build(profile, candidates, taste = _state.value.taste.profile)
             val untagged = MoodMixer.untagged(candidates).size
             // The songs the answer came with are looked up for real before anything is offered:
             // a model's suggestion becomes a row only once a search has confirmed it exists. With
@@ -1032,7 +1176,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 _state.update {
                     it.copy(
                         mood = it.mood.copy(
-                            mix = MoodMixer.build(profile, refreshed),
+                            mix = MoodMixer.build(
+                                profile, refreshed, taste = _state.value.taste.profile
+                            ),
                             untaggedCount = MoodMixer.untagged(refreshed).size,
                             librarySize = refreshed.size
                         )
@@ -1686,12 +1832,23 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     /**
      * Searches the selected catalogue: YouTube Music (public, no sign-in) or the listener's own
-     * Jellyfin server. The chosen provider is kept in [AppState.searchProvider].
+     * Jellyfin server, asking for whatever filter is selected — songs, artists or albums.
+     *
+     * Both providers are asked for the same thing and answer differently, and the difference is
+     * kept instead of flattened:
+     *
+     * - **YouTube Music** answers every filter with songs. Its artist and album searches are
+     *   widened to the songs inside them, because this app has no signed-in session to open a
+     *   YouTube Music page with, and an unplayable row would be a dead end.
+     * - **Jellyfin** answers a song search with audio, and an artist or album search with the
+     *   library's own collection objects. Those land in [AppState.searchCollections] so the UI can
+     *   offer "open on the server" rather than a play button that would fail.
      */
     fun search(query: String) {
         if (_state.value.searching) return
+        val filter = _state.value.searchFilter
         if (query.isBlank()) {
-            _state.update { it.copy(results = emptyList(), searchError = null) }
+            _state.update { it.copy(results = emptyList(), searchCollections = emptyList(), searchError = null) }
             return
         }
         val provider = _state.value.searchProvider
@@ -1699,19 +1856,29 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             _state.update {
                 it.copy(
                     results = emptyList(),
+                    searchCollections = emptyList(),
                     searchError = "Connect your Jellyfin server on the Connect tab to search its library."
                 )
             }
             return
         }
-        _state.update { it.copy(searching = true, results = emptyList(), searchError = null) }
+        _state.update {
+            it.copy(searching = true, results = emptyList(), searchCollections = emptyList(), searchError = null)
+        }
         viewModelScope.launch {
             try {
-                val tracks = when (provider) {
-                    MusicProvider.JELLYFIN -> withContext(Dispatchers.IO) { jellyfin.searchTracks(query) }
-                    MusicProvider.YOUTUBE_MUSIC -> youTubeMusic.searchTracks(query)
+                when (provider) {
+                    MusicProvider.JELLYFIN -> {
+                        val found = withContext(Dispatchers.IO) { jellyfin.search(query, filter) }
+                        _state.update {
+                            it.copy(results = found.tracks, searchCollections = found.collections)
+                        }
+                    }
+                    MusicProvider.YOUTUBE_MUSIC -> {
+                        val tracks = youTubeMusic.search(query, filter)
+                        _state.update { it.copy(results = tracks) }
+                    }
                 }
-                _state.update { it.copy(results = tracks) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1725,7 +1892,158 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setSearchProvider(provider: MusicProvider) {
-        _state.update { it.copy(searchProvider = provider, results = emptyList(), searchError = null) }
+        _state.update {
+            it.copy(
+                searchProvider = provider,
+                results = emptyList(),
+                searchCollections = emptyList(),
+                searchError = null
+            )
+        }
+    }
+
+    /**
+     * Chooses what search is asking for. Clearing the old answer is deliberate: a list of songs
+     * left on screen under a chip that says "Albums" would be a lie about what was searched.
+     */
+    fun setSearchFilter(filter: MusicSearchFilter) {
+        _state.update {
+            it.copy(
+                searchFilter = filter,
+                results = emptyList(),
+                searchCollections = emptyList(),
+                searchError = null
+            )
+        }
+    }
+
+    /**
+     * Opens an artist or album a Jellyfin search turned up.
+     *
+     * The server's own view of the collection is opened in a browser, because that is where its
+     * contents can be browsed; the app does not invent a track list out of a search result.
+     */
+    fun openJellyfinCollection(collection: JellyfinCollection) {
+        val link = JellyfinRef.link(collection.id)
+        val url = link?.let { jellyfinWebUrl(it) }
+        if (url == null || !apps.openWeb(url)) {
+            notify("No browser found to open ${collection.title} on your server.")
+        }
+    }
+
+    // ----- YouTube Music playlists, and importing one into the app's own playlists -----
+
+    /**
+     * Finds YouTube Music playlists by name, so one can be imported.
+     *
+     * This searches a public catalogue only: the InnerTube layer sends no credentials, so a
+     * private or sign-in-only playlist never appears. Results are a citation, not an import —
+     * nothing is stored until [importYouTubePlaylist] runs.
+     */
+    fun searchYouTubePlaylists(query: String) {
+        if (_state.value.playlistSearching) return
+        val clean = query.trim()
+        if (clean.isEmpty()) {
+            _state.update { it.copy(playlistResults = emptyList(), playlistSearchError = null) }
+            return
+        }
+        _state.update {
+            it.copy(playlistSearching = true, playlistResults = emptyList(), playlistSearchError = null)
+        }
+        viewModelScope.launch {
+            try {
+                val playlists = youTubeMusic.searchPlaylists(clean)
+                _state.update { it.copy(playlistResults = playlists) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        playlistSearchError = e.message
+                            ?: "YouTube Music could not be searched for playlists."
+                    )
+                }
+            } finally {
+                _state.update { it.copy(playlistSearching = false) }
+            }
+        }
+    }
+
+    fun clearYouTubePlaylistSearch() {
+        _state.update {
+            it.copy(playlistResults = emptyList(), playlistSearchError = null, playlistImporting = null)
+        }
+    }
+
+    /**
+     * Imports the songs of one YouTube Music playlist into a playlist of the app's own.
+     *
+     * The import is additive and repeatable: [PlaylistImporter] derives each row's id from its
+     * link, so importing the same playlist twice adds only what is new, and songs the listener
+     * added by hand — including ones with attached audio — are never rewritten or removed.
+     *
+     * Every imported row is an ordinary `ytmusic:track:` reference, so it plays through the same
+     * resolver as a search result and syncs as an encrypted song link. The source playlist itself
+     * is not followed: later changes to it are not mirrored, which is why the app says so when the
+     * import finishes rather than implying a subscription.
+     */
+    fun importYouTubePlaylist(collection: YouTubeMusicCollection) {
+        if (rejectMutationWhileSyncing()) return
+        if (_state.value.playlistImporting != null) return
+        _state.update { it.copy(playlistImporting = collection.browseId) }
+        viewModelScope.launch {
+            try {
+                val sources = youTubeMusic.playlistTracks(collection.browseId).map {
+                    ImportTrack(
+                        title = it.title,
+                        artist = it.artist,
+                        link = "ytmusic:track:${it.videoId}",
+                        durationMs = it.durationMs
+                    )
+                }
+                if (PlaylistImporter.rows(sources).isEmpty) {
+                    notify("Nothing in \"${collection.title}\" can be played here.")
+                    return@launch
+                }
+                val current = _state.value.playlists
+                val existing = current.firstOrNull {
+                    it.name.equals(collection.title.trim(), ignoreCase = true)
+                }
+                val name = existing?.name ?: PlaylistImporter.importedName(
+                    collection.title, MusicProvider.YOUTUBE_MUSIC, current
+                )
+                val playlist = existing ?: Playlist(
+                    id = UUID.randomUUID().toString(),
+                    name = name,
+                    items = emptyList(),
+                    createdAt = System.currentTimeMillis()
+                )
+                // Merge against what the playlist already holds, so a second import of the same
+                // source adds only the songs that are new to it.
+                val merged = PlaylistImporter.rows(sources, existing = playlist.items)
+                val filled = playlist.copy(items = playlist.items + merged.items)
+                val updated = if (existing == null) current + filled
+                else current.map { if (it.id == filled.id) filled else it }
+                playlists.replaceAll(updated)
+                _state.update { it.copy(playlists = updated) }
+                recordCloudSyncChanges()
+                val added = merged.items.size
+                notify(
+                    when {
+                        added == 0 -> "\"$name\" already has every song in \"${collection.title}\"."
+                        added == 1 -> "Added 1 song from \"${collection.title}\" to $name."
+                        else -> "Added $added songs from \"${collection.title}\" to $name. " +
+                            "Later changes to the YouTube playlist are not mirrored."
+                    }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notify(e.message ?: "That YouTube Music playlist could not be imported.")
+            } finally {
+                _state.update { it.copy(playlistImporting = null) }
+            }
+        }
     }
 
     fun lookupSong(artist: String, title: String) {

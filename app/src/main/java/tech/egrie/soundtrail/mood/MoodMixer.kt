@@ -1,6 +1,8 @@
 package tech.egrie.soundtrail.mood
 
 import tech.egrie.soundtrail.integrations.MusicProvider
+import tech.egrie.soundtrail.taste.TasteProfile
+import tech.egrie.soundtrail.taste.TasteQuiz
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -58,15 +60,25 @@ internal object MoodMixer {
     private const val TEMPO_WEIGHT = 0.08
     private const val TAG_WEIGHT = 0.16
 
+    /**
+     * Ranks the local library against a mood reading.
+     *
+     * [taste] is the listener's entry-quiz profile, when they have one. It **tilts** the ranking
+     * rather than replacing it: a reading is about right now and a quiz answer about in general,
+     * so the mood decides the shape of the mix and taste only reorders songs near each other. With
+     * no profile — the default, and what a skipped quiz produces — every score is exactly what it
+     * was before the quiz existed.
+     */
     fun build(
         profile: MoodProfile,
         candidates: List<MoodCandidate>,
         limit: Int = 20,
-        perArtistCap: Int = 2
+        perArtistCap: Int = 2,
+        taste: TasteProfile? = null
     ): List<MoodMixTrack> {
         val scored = candidates
             .distinctBy { candidate -> candidate.url ?: "${candidate.title}|${candidate.artist}".lowercase() }
-            .map { candidate -> score(profile, candidate) }
+            .map { candidate -> score(profile, candidate, taste) }
             .sortedWith(
                 compareByDescending<MoodMixTrack> { it.score }
                     .thenByDescending { it.candidate.createdAt }
@@ -96,7 +108,11 @@ internal object MoodMixer {
             TrackMoodTags.fromText(candidate.title, candidate.artist, candidate.origin).isEmpty
     }
 
-    private fun score(profile: MoodProfile, candidate: MoodCandidate): MoodMixTrack {
+    private fun score(
+        profile: MoodProfile,
+        candidate: MoodCandidate,
+        taste: TasteProfile? = null
+    ): MoodMixTrack {
         val textTags = TrackMoodTags.fromText(candidate.title, candidate.artist, candidate.origin)
         val tags = (candidate.tags + textTags.tags).map { it.lowercase() }.distinct()
         val valence = candidate.valence ?: textTags.valence
@@ -127,13 +143,24 @@ internal object MoodMixer {
             reasons += overlap.take(3).joinToString(", ") + source?.let { " \u00b7 $it" }.orEmpty()
         }
 
-        val score = (
+        val base = (
             BASE +
                 VALENCE_WEIGHT * valenceFactor +
                 ENERGY_WEIGHT * energyFactor +
                 TEMPO_WEIGHT * tempoFactor +
                 TAG_WEIGHT * tagFactor
             ).coerceIn(0.0, 1.0)
+
+        // Taste only ever moves the ranking by a bounded amount, and an empty profile does
+        // nothing at all. The reasons stay attached to the song so a shifted row can still be
+        // explained — a preference is not a verdict.
+        val score = TasteBias.score(base, taste, tags, valence, energy)
+        if (taste != null && !taste.isEmpty) {
+            val shared = TasteBias.sharedTags(profile, taste)
+            if (shared.isNotEmpty() && tags.any { shared.contains(it) }) {
+                reasons += "taste: " + shared.take(2).joinToString(", ")
+            }
+        }
 
         if (reasons.isEmpty()) {
             reasons += if (valence == null && energy == null) {

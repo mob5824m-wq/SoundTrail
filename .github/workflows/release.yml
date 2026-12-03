@@ -5,11 +5,36 @@ name: Release on merge
 # versionName +0.0.1) and publishes a release with generated notes and the debug APK.
 # This cannot loop: version bumps are pushed by the workflow token, and pushes made
 # with that token do not start further workflow runs.
+#
+# A manual run (Actions -> Release on merge -> Run workflow) does the same checks and
+# publishes the same release, without waiting for a merge. Use it when a release is
+# needed now, or to publish from a branch whose build is known good before merging.
 on:
   pull_request:
     types: [closed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      version:
+        description: >-
+          Release exactly this version (X.Y.Z). Leave empty to publish the
+          configured version if it is untagged, or the next patch if it is not.
+        required: false
+        type: string
+      ref:
+        description: >-
+          Branch or tag to release from. Leave empty to release main; name a branch
+          to release a build that has already been tested without merging it first.
+        required: false
+        default: main
+        type: string
+      dry_run:
+        description: >-
+          Run every check and build, print the version that would be released, then
+          stop before committing, tagging or publishing.
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -27,7 +52,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          # A manual run may name another branch or tag; an event-driven run always
+          # releases main.
+          ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref || 'main') || 'main' }}
           fetch-depth: 0
           fetch-tags: true
       - uses: actions/setup-java@v6
@@ -43,9 +70,26 @@ jobs:
       - name: Run server API tests
         run: python -m unittest discover -s server -v
 
+      # The version this release publishes is chosen by these two scripts; a regression
+      # in either would tag and publish the wrong version, which tags cannot undo.
+      - name: Run release script tests
+        run: python -m unittest discover -s .github/scripts -p 'test_*.py' -v
+
       - name: Select the release version
         id: bump
-        run: python3 .github/scripts/bump_version.py
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -eu
+          args=""
+          if [ -n "${VERSION_INPUT:-}" ]; then
+            args="--version $VERSION_INPUT"
+          fi
+          if [ "${DRY_RUN:-false}" = "true" ]; then
+            args="$args --dry-run"
+          fi
+          python3 .github/scripts/bump_version.py $args
 
       # The step above moved versionCode and versionName, and the recipe in fdroid/ names
       # the version F-Droid builds from a tag. tools/fdroid_check.py requires the two to
@@ -99,14 +143,29 @@ jobs:
       - name: Test and build the release APK
         run: |
           set -eu
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest \
-            :app:assembleRelease --stacktrace
+          # Same wrapper as android.yml: a Maven Central 429 must not block a release. It
+          # retries registry and connection symptoms only, never a compile error or a test.
+          tools/gradle_retry.sh release-build.log :app:testDebugUnitTest :app:assembleDebug \
+            :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace
           test -f app/build/outputs/apk/release/app-release-unsigned.apk
           test ! -f app/build/outputs/apk/release/app-release.apk
 
-      - name: Commit, tag, and push the release version
+      # A dry run stops here: every check and both APKs have passed, and nothing has
+      # been pushed or published.
+      - name: Stop before publishing (dry run)
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
         env:
           VERSION: ${{ steps.bump.outputs.version }}
+          REF: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref || 'main') || 'main' }}
+        run: |
+          echo "Dry run: all checks and builds passed."
+          echo "A real run would tag v$VERSION on $REF and publish Soundtrail $VERSION."
+
+      - name: Commit, tag, and push the release version
+        if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+          REF: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref || 'main') || 'main' }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -121,8 +180,10 @@ jobs:
             echo "Using existing version $VERSION; no version bump commit is needed."
           else
             git commit -m "Bump version to $VERSION [skip ci]"
-            if ! git push origin HEAD:main; then
-              echo "::error title=Cannot push the version bump::Direct pushes to main were rejected. Allow GitHub Actions to bypass the branch protection rule for main (Settings, Branches), or push the version bump yourself."
+            # A manual run from a branch pushes the bump back to that branch, so the
+            # version the tag names exists in the branch it was released from.
+            if ! git push origin "HEAD:$REF"; then
+              echo "::error title=Cannot push the version bump::Direct pushes to $REF were rejected. Allow GitHub Actions to bypass the branch protection rule (Settings, Branches), or push the version bump yourself."
               exit 1
             fi
           fi
@@ -130,21 +191,28 @@ jobs:
           git push origin "v$VERSION"
 
       - name: Publish the release
+        if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.bump.outputs.version }}
           ASSET: ${{ steps.bump.outputs.asset }}
+          REF: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref || 'main') || 'main' }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           set -euo pipefail
           cp app/build/outputs/apk/debug/app-debug.apk "$ASSET"
-          notes="Soundtrail $VERSION — published automatically after the release checks. The first release uses the configured version; later releases increment the patch. Earlier releases (v1.0.1–v1.0.8) remain at https://github.com/egrie-tech/Geotagged-Music-App/releases. The attached APK is the debug build, signed with the shared debug key committed at keystore/soundtrail-debug.p12, so it installs as an update over earlier releases (an APK installed before that key existed needs one uninstall first — see the README)."
+          if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ]; then
+            how="published from a manual run after the same release checks"
+          else
+            how="published automatically after the release checks"
+          fi
+          notes="Soundtrail $VERSION — $how. The first release uses the configured version; later releases increment the patch. Earlier releases (v1.0.1–v1.0.8) remain at https://github.com/egrie-tech/Geotagged-Music-App/releases. The attached APK is the debug build, signed with the shared debug key committed at keystore/soundtrail-debug.p12, so it installs as an update over earlier releases (an APK installed before that key existed needs one uninstall first — see the README)."
           if [ -n "${PR_NUMBER:-}" ]; then
             notes="$notes"$'\n\n'"Merged: #$PR_NUMBER $PR_TITLE"
           fi
           gh release create "v$VERSION" "$ASSET" \
-            --target main \
+            --target "$REF" \
             --title "Soundtrail $VERSION" \
             --notes "$notes" \
             --generate-notes

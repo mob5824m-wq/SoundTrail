@@ -13,6 +13,7 @@ import android.os.PersistableBundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -39,6 +40,7 @@ import tech.egrie.soundtrail.ui.ListsActions
 import tech.egrie.soundtrail.ui.ManagedBackupControls
 import tech.egrie.soundtrail.ui.MoodActions
 import tech.egrie.soundtrail.ui.Palette
+import tech.egrie.soundtrail.ui.TasteQuizScreen
 import tech.egrie.soundtrail.ui.PinDraft
 import tech.egrie.soundtrail.ui.SoundtrailApp
 import tech.egrie.soundtrail.ui.SoundtrailTheme
@@ -208,6 +210,20 @@ class MainActivity : ComponentActivity() {
             }
 
             SoundtrailTheme {
+                // The entry quiz stands in front of the app on a fresh install, and only then.
+                // It is dismissible, it writes nothing until Save, and skipping it leaves every
+                // mix exactly as it would have been — so it is a door, not a toll gate.
+                val taste = state.taste
+                if (taste.showing) {
+                    BackHandler { model.closeTasteQuiz() }
+                    TasteQuizScreen(
+                        initial = state.taste.answers,
+                        entry = true,
+                        onSave = model::saveTasteQuiz,
+                        onDismiss = model::closeTasteQuiz
+                    )
+                    return@SoundtrailTheme
+                }
                 SoundtrailApp(
                     state = state,
                     messages = model.messages,
@@ -267,7 +283,9 @@ class MainActivity : ComponentActivity() {
                         onSaveAiKey = model::saveMoodAiKey,
                         onClearAiKey = model::clearMoodAiKey,
                         onPlayFound = model::playMoodFound,
-                        onPlayAllFound = model::playAllMoodFound
+                        onPlayAllFound = model::playAllMoodFound,
+                        onOpenQuiz = model::openTasteQuiz,
+                        onClearQuiz = model::clearTasteQuiz
                     ),
                     onLocate = onLocate,
                     onSearch = model::search,
@@ -345,7 +363,16 @@ class MainActivity : ComponentActivity() {
                         speakerAvailable = speakerReady
                     ),
                     onSavePin = model::addPin,
-                    onNotice = model::notify
+                    onNotice = model::notify,
+                    onSearchPlaylists = model::searchYouTubePlaylists,
+                    onImportPlaylist = model::importYouTubePlaylist,
+                    onClearPlaylistSearch = model::clearYouTubePlaylistSearch,
+                    onOpenTasteQuiz = model::openTasteQuiz,
+                    onClearTasteQuiz = model::clearTasteQuiz,
+                    onDismissTasteQuiz = model::closeTasteQuiz,
+                    onSaveTasteQuiz = model::saveTasteQuiz,
+                    onSelectFilter = model::setSearchFilter,
+                    onOpenCollection = model::openJellyfinCollection
                 )
             }
         }

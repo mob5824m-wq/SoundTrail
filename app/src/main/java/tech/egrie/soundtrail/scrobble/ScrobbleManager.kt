@@ -129,9 +129,12 @@ class ScrobbleManager private constructor(context: Context) {
                 if (listen == null) return
                 if (!store.isConfigured() || !store.announceNowPlaying) continue
                 if (!awaitApiRequestSlot()) return
-                synchronized(nowPlayingLock) {
-                    if (pendingNowPlaying != null || requestGeneration != nowPlayingGeneration) continue
+                // A jump out of a synchronized block's inline lambda is not allowed in Kotlin 2.0,
+                // so the decision is taken inside the lock and acted on after it is released.
+                val superseded = synchronized(nowPlayingLock) {
+                    pendingNowPlaying != null || requestGeneration != nowPlayingGeneration
                 }
+                if (superseded) continue
                 if (!store.isConfigured() || !store.announceNowPlaying) continue
                 val token = store.token
                 recordApiRequest()
@@ -261,18 +264,22 @@ class ScrobbleManager private constructor(context: Context) {
     private fun drain() {
         var rateLimitRetries = 0
         while (!Thread.currentThread().isInterrupted) {
-            val batch: List<Scrobble>
-            val single: Boolean
-            synchronized(lock) {
-                if (pending.isEmpty()) break
-                single = pending.size == 1
-                val count = minOf(pending.size, BATCH_SIZE)
-                batch = ArrayList(pending.subList(0, count))
+            // The same reason as in drainPlayingNow(): a jump out of synchronized's lambda is not
+            // allowed, so the empty queue ends the loop from here instead. Taking the batch out of
+            // the lock also means `batch` is a value this scope owns, not one assigned from inside
+            // the lambda.
+            val batch: List<Scrobble>? = synchronized(lock) {
+                if (pending.isEmpty()) {
+                    null
+                } else {
+                    ArrayList(pending.subList(0, minOf(pending.size, BATCH_SIZE)))
+                }
             }
+            if (batch == null) break
+            val single = batch.size == 1
             if (!store.isConfigured() || !awaitApiRequestSlot()) break
-            synchronized(lock) {
-                if (!pending.containsAll(batch)) continue
-            }
+            val batchChanged = synchronized(lock) { !pending.containsAll(batch) }
+            if (batchChanged) continue
             if (!store.isConfigured()) break
             val token = store.token
             recordApiRequest()

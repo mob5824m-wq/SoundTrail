@@ -1,0 +1,294 @@
+package tech.egrie.soundtrail.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import tech.egrie.soundtrail.taste.TasteAnswers
+import tech.egrie.soundtrail.taste.TasteQuiz
+
+/**
+ * The entry quiz: four optional questions, one Save.
+ *
+ * Everything here is local. The screen collects ids and names, hands them to
+ * [tech.egrie.soundtrail.MainViewModel.saveTasteQuiz] once, and that is the only write. There is
+ * no "continue with" button, no account, and nothing to agree to — which is the point: a quiz that
+ * asks for a taste profile should not also need an identity.
+ *
+ * Skipping is a first-class answer, not a failure. Every question can be left alone, Skip is on
+ * screen the whole time, and saving with nothing picked produces no profile at all rather than a
+ * default one. The screen says that plainly instead of implying the listener owes it an answer.
+ */
+@Composable
+internal fun TasteQuizScreen(
+    initial: TasteAnswers,
+    /** True when this is being shown before anything else, so it offers "Later" rather than Back. */
+    entry: Boolean,
+    onSave: (TasteAnswers) -> Unit,
+    onDismiss: () -> Unit,
+    onClear: (() -> Unit)? = null,
+    alreadyAnswered: Boolean = false
+) {
+    var answers by rememberSaveable(stateSaver = AnswersSaver) { mutableStateOf(initial) }
+    var artistDraft by rememberSaveable { mutableStateOf("") }
+
+    fun toggle(questionId: String, optionId: String) {
+        val question = TasteQuiz.questions.firstOrNull { it.id == questionId } ?: return
+        val current = answers.ids(questionId)
+        val next = when {
+            !question.multiple -> if (current.contains(optionId)) emptySet() else setOf(optionId)
+            current.contains(optionId) -> current - optionId
+            // At the limit, ignore rather than silently swapping something out: an answer the
+            // listener can see they chose must not disappear because they tapped a fourth time.
+            current.size >= question.limit -> current
+            else -> current + optionId
+        }
+        answers = answers.with(questionId, next)
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Spacer(Modifier.height(18.dp))
+            BrandHeader()
+            Spacer(Modifier.height(18.dp))
+            Eyebrow(if (entry) "BEFORE YOU START" else "YOUR TASTE")
+            Spacer(Modifier.height(5.dp))
+            Text(
+                if (entry) "A quick word about you" else "Your taste",
+                style = MaterialTheme.typography.headlineLarge
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Four questions, all optional. Answers stay on this phone — they are not synced, " +
+                    "not backed up, and never sent anywhere. What they do is tilt the mixes the " +
+                    "Mood tab builds toward the music you actually like.",
+                style = MaterialTheme.typography.bodyMedium, color = Palette.secondary
+            )
+            Spacer(Modifier.height(16.dp))
+        }
+
+        TasteQuiz.questions.forEach { question ->
+            item(key = question.id) {
+                SurfaceCard(Modifier.fillMaxWidth()) {
+                    Text(question.prompt, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(3.dp))
+                    Text(question.hint, color = Palette.muted,
+                        style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.height(11.dp))
+                    val selected = answers.ids(question.id)
+                    // A flowing two-per-row layout: these are short labels, and a long scroll of
+                    // full-width rows for eleven genres would be its own deterrent.
+                    question.options.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()) {
+                            pair.forEach { option ->
+                                ChoiceTile(
+                                    label = option.label,
+                                    selected = selected.contains(option.id),
+                                    modifier = Modifier.weight(1f)
+                                ) { toggle(question.id, option.id) }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    if (question.limit < question.options.size) {
+                        Text(
+                            "${selected.size} of ${question.limit} picked" +
+                                if (selected.isEmpty()) " · tap Skip below if you'd rather not say"
+                                else "",
+                            color = Palette.muted, style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+            }
+        }
+
+        // The one free-text answer, and the only place the listener types anything.
+        item(key = "artists") {
+            SurfaceCard(Modifier.fillMaxWidth()) {
+                Text("Name a few artists you love", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "Optional, up to ${TasteQuiz.MAX_ARTISTS}. These are saved as text you typed " +
+                        "and are only ever shown back to you.",
+                    color = Palette.muted, style = MaterialTheme.typography.labelMedium
+                )
+                Spacer(Modifier.height(11.dp))
+                if (answers.artists.isNotEmpty()) {
+                    answers.artists.forEach { name ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(name, modifier = Modifier.weight(1f), maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = {
+                                answers = answers.copy(artists = answers.artists - name)
+                            }) { Text("Remove") }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                OutlinedTextField(
+                    value = artistDraft,
+                    onValueChange = { artistDraft = it.take(TasteQuiz.MAX_ARTIST_LENGTH) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = answers.artists.size < TasteQuiz.MAX_ARTISTS,
+                    placeholder = { Text("Artist name") },
+                    leadingIcon = { Icon(Icons.Rounded.Add, null) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        TasteQuiz.cleanArtist(artistDraft)?.let { name ->
+                            if (answers.artists.size < TasteQuiz.MAX_ARTISTS) {
+                                answers = answers.copy(artists = answers.artists + name)
+                                artistDraft = ""
+                            }
+                        }
+                    })
+                )
+                if (artistDraft.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = {
+                        TasteQuiz.cleanArtist(artistDraft)?.let { name ->
+                            if (answers.artists.size < TasteQuiz.MAX_ARTISTS) {
+                                answers = answers.copy(artists = answers.artists + name)
+                                artistDraft = ""
+                            }
+                        }
+                    }) { Text("Add") }
+                }
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            PrimaryButton("Save and continue", { onSave(answers) }, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = { onSave(TasteAnswers()) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Skip everything for now")
+            }
+            if (alreadyAnswered && onClear != null) {
+                TextButton(onClick = onClear, modifier = Modifier.fillMaxWidth()) {
+                    Text("Clear my answers", color = Palette.coral)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "You can change or clear all of this later from the Mood tab.",
+                color = Palette.muted, style = MaterialTheme.typography.labelMedium
+            )
+            if (entry) {
+                // On a fresh install there is nothing to go "back" to, so leaving is its own
+                // action rather than the system Back gesture — which is easy to trigger by
+                // accident and would look like the app had crashed out of setup.
+                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                    Text("Go to the app", color = Palette.secondary)
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+        }
+    }
+}
+
+/**
+ * One tappable answer.
+ *
+ * Selection is shown three ways — fill, border and a tick — so it does not rely on colour alone,
+ * which the palette's low-contrast greys would otherwise make easy to miss.
+ */
+@Composable
+private fun ChoiceTile(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(13.dp)
+    Row(
+        modifier.clip(shape)
+            .background(if (selected) Palette.primary.copy(alpha = .16f) else Palette.elevated)
+            .border(1.dp, if (selected) Palette.primary.copy(alpha = .55f) else Palette.border, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (selected) Palette.primary else Palette.text
+        )
+        if (selected) {
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Rounded.Check, null, tint = Palette.primary, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+/**
+ * Keeps the in-progress answers across rotation and process death.
+ *
+ * The ids are plain strings, so the saver is a short encoding rather than a parcelable: one
+ * question per line, options comma-separated, artists after a marker.
+ */
+internal val AnswersSaver = androidx.compose.runtime.saveable.Saver<TasteAnswers, String>(
+    save = { answers ->
+        buildString {
+            answers.picked.forEach { (questionId, values) ->
+                append(questionId).append('=').append(values.joinToString(",")).append('\n')
+            }
+            append("\u0001").append(answers.artists.joinToString("\u0002"))
+        }
+    },
+    restore = { packed ->
+        val (pickedPart, artistsPart) = packed.split("\u0001", limit = 2)
+            .let { it[0] to it.getOrElse(1) { "" } }
+        val picked = pickedPart.lines()
+            .filter { it.contains('=') }
+            .associate { line ->
+                val (questionId, values) = line.split("=", limit = 2)
+                questionId to values.split(",").filter { it.isNotBlank() }.toSet()
+            }
+        val artists = artistsPart.split("\u0002").filter { it.isNotBlank() }
+        TasteAnswers(picked = picked, artists = artists)
+    }
+)

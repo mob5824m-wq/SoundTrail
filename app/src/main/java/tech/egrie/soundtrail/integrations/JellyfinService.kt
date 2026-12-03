@@ -107,7 +107,8 @@ class JellyfinService(context: Context) {
     }
 
     /** Songs matching a query. The default filter, and the original behaviour. */
-    suspend fun searchTracks(query: String): List<TrackResult> = search(query, MusicSearchFilter.SONG)
+    suspend fun searchTracks(query: String): List<TrackResult> =
+        search(query, MusicSearchFilter.SONG).tracks
 
     /**
      * Searches the user's library with their filter.

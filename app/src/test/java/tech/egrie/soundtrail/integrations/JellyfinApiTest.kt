@@ -3,6 +3,7 @@ package tech.egrie.soundtrail.integrations
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -198,7 +199,7 @@ class JellyfinApiTest {
     @Test fun `one collection is read back with its track count`() {
         val body = """{"Id":"$itemId","Name":"Station to Station","ChildCount":6}"""
         val collection = JellyfinApi.collection(body)
-        assertTrue(collection != null)
+        assertNotNull(collection)
         assertEquals(6, collection!!.trackCount)
         assertNull(JellyfinApi.collection("""{"Name":"No id"}"""))
         assertNull(JellyfinApi.collection("not json"))

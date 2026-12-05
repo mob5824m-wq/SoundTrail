@@ -154,11 +154,12 @@ produces no diff for a reviewer to undo.
   uses it: it builds the release variant and signs with its own key. `tools/fdroid_check.py`
   reports it as a warning, with that reasoning, and the recipe explains it in
   `MaintainerNotes`.
-- **Anti-features.** Only `NonFreeNet` remains, covering the three optional services that
-  are not free software and cannot be self-hosted: map tiles, TheAudioDB song lookup, and
-  whichever AI provider the listener points the mood engine at. Each is off until an
-  address or key is entered, and Jellyfin, a local Ollama server and the sync server are
-  all free software the listener hosts. `NonFreeAdd` was removed with the proprietary
+- **Anti-features.** Only `NonFreeNet` remains, covering the optional services that are not
+  free software and cannot be self-hosted: YouTube Music's public endpoints, TheAudioDB song
+  lookup, and whichever hosted AI provider the listener points the mood engine at. The in-app
+  map draws OpenStreetMap vector data from the free-software Overpass API
+  (`https://overpass-api.de/api/interpreter`), and Jellyfin, a local Ollama server and the sync
+  server are all free software the listener hosts. `NonFreeAdd` was removed with the proprietary
   player hand-offs it described - there is no patched-player package name anywhere in the
   tree now, and the `<queries>` element declares an intent rather than a package, which is
   what `MaintainerNotes` explains.

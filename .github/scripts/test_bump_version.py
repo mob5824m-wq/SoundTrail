@@ -79,6 +79,56 @@ class SelectVersionTest(unittest.TestCase):
         )
         self.assertTrue(bump_needed)
 
+    def test_update_release_bumps_minor_and_resets_patch(self):
+        self.assertEqual(
+            bump_version.select_version(19, "1.0.18", {"v1.0.18"}, release_type="update"),
+            (20, "1.1.0", True),
+        )
+        # Even if the current configured version is untagged, asking for an update release
+        # explicitly moves to the next minor version.
+        self.assertEqual(
+            bump_version.select_version(19, "1.0.18", set(), release_type="update"),
+            (20, "1.1.0", True),
+        )
+
+    def test_update_release_skips_taken_minor_tags(self):
+        self.assertEqual(
+            bump_version.select_version(
+                19, "1.0.18", {"v1.0.18", "v1.1.0", "v1.2.0"}, release_type="update"
+            ),
+            (20, "1.3.0", True),
+        )
+
+    def test_main_release_bumps_major_and_resets_minor_and_patch(self):
+        self.assertEqual(
+            bump_version.select_version(19, "1.4.18", {"v1.4.18"}, release_type="main"),
+            (20, "2.0.0", True),
+        )
+        self.assertEqual(
+            bump_version.select_version(19, "1.4.18", set(), release_type="main"),
+            (20, "2.0.0", True),
+        )
+
+    def test_main_release_skips_taken_major_tags(self):
+        self.assertEqual(
+            bump_version.select_version(
+                19, "1.4.18", {"v1.4.18", "v2.0.0", "v3.0.0"}, release_type="main"
+            ),
+            (20, "4.0.0", True),
+        )
+
+    def test_requested_version_overrides_release_type(self):
+        self.assertEqual(
+            bump_version.select_version(
+                19, "1.0.18", {"v1.0.18"}, requested="1.5.2", release_type="main"
+            ),
+            (20, "1.5.2", True),
+        )
+
+    def test_unknown_release_type_is_refused(self):
+        with self.assertRaises(ValueError):
+            bump_version.select_version(19, "1.0.18", {"v1.0.18"}, release_type="nightly")
+
 
 class MainTest(unittest.TestCase):
     def setUp(self):
@@ -114,6 +164,26 @@ class MainTest(unittest.TestCase):
             sys.argv = original
         text = self.gradle.read_text(encoding="utf-8")
         self.assertIn("versionCode = 20", text)
+        self.assertIn('versionName = "2.0.0"', text)
+
+    def test_cli_update_and_main_release_types(self):
+        original = sys.argv
+        sys.argv = ["bump_version.py", str(self.root), "--type", "update"]
+        try:
+            self.assertEqual(bump_version.main(), 0)
+        finally:
+            sys.argv = original
+        text = self.gradle.read_text(encoding="utf-8")
+        self.assertIn("versionCode = 20", text)
+        self.assertIn('versionName = "1.1.0"', text)
+
+        sys.argv = ["bump_version.py", str(self.root), "--type", "main"]
+        try:
+            self.assertEqual(bump_version.main(), 0)
+        finally:
+            sys.argv = original
+        text = self.gradle.read_text(encoding="utf-8")
+        self.assertIn("versionCode = 21", text)
         self.assertIn('versionName = "2.0.0"', text)
 
 

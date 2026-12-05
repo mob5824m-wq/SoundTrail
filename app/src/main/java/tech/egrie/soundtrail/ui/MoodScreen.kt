@@ -110,6 +110,7 @@ private fun TasteCard(state: AppState, actions: MoodActions) {
 internal data class MoodActions(
     val onTextChange: (String) -> Unit,
     val onEnergyHint: (Int?) -> Unit,
+    val onSearchTarget: (MoodSearchTarget) -> Unit,
     val onAnalyze: () -> Unit,
     val onQuickMood: (String) -> Unit,
     val onPlayMix: () -> Unit,
@@ -580,7 +581,7 @@ private fun MoodFoundCard(mood: MoodUiState, actions: MoodActions) {
         if (mood.found.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Found ${MoodSearchTarget.JELLYFIN.phrase}",
+                    "Found ${mood.searchTarget.phrase}",
                     style = MaterialTheme.typography.labelMedium, color = Palette.secondary,
                     modifier = Modifier.weight(1f)
                 )
@@ -697,9 +698,7 @@ private fun KeyField(
 
 @Composable
 private fun MoodInputCard(mood: MoodUiState, actions: MoodActions, jellyfinConnected: Boolean) {
-    // A reading always looks on the listener's Jellyfin server, so the one thing worth saying
-    // before they type is that there is no server to search yet.
-    val noServer = MoodSearchTarget.JELLYFIN.missingConnection(jellyfin = jellyfinConnected)
+    val noServer = mood.searchTarget.missingConnection(jellyfin = jellyfinConnected)
     SurfaceCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(43.dp).background(Palette.primary.copy(alpha = .14f), CircleShape),
@@ -749,9 +748,26 @@ private fun MoodInputCard(mood: MoodUiState, actions: MoodActions, jellyfinConne
             MoodPill("Medium", mood.energyHint == 55) { actions.onEnergyHint(55) }
             MoodPill("High", mood.energyHint == 85) { actions.onEnergyHint(85) }
         }
+        Spacer(Modifier.height(12.dp))
+        Text("Search source", style = MaterialTheme.typography.labelMedium, color = Palette.muted)
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MoodSearchTarget.entries.forEach { target ->
+                MoodPill(target.short, mood.searchTarget == target) {
+                    actions.onSearchTarget(target)
+                }
+            }
+        }
         Spacer(Modifier.height(10.dp))
         Text(
-            noServer ?: "Readings search your Jellyfin server and play what it finds.",
+            noServer ?: when (mood.searchTarget) {
+                MoodSearchTarget.YOUTUBE_MUSIC -> "Readings search YouTube Music and play what they find."
+                MoodSearchTarget.JELLYFIN -> "Readings search your Jellyfin server and play what it finds."
+                MoodSearchTarget.LIBRARY -> "Readings build a mix strictly from your local pins and playlists."
+            },
             color = if (noServer != null) Palette.lilac else Palette.muted,
             style = MaterialTheme.typography.labelMedium
         )

@@ -19,12 +19,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonDefaults
@@ -49,6 +51,9 @@ import tech.egrie.soundtrail.data.MusicPin
 import tech.egrie.soundtrail.integrations.MusicProvider
 import tech.egrie.soundtrail.integrations.TrackResult
 import tech.egrie.soundtrail.playback.NowPlaying
+import tech.egrie.soundtrail.playback.SleepTimerMath
+import tech.egrie.soundtrail.playback.SleepTimerMode
+import tech.egrie.soundtrail.playback.SleepTimerState
 import java.util.Locale
 
 internal val cardShape = RoundedCornerShape(18.dp)
@@ -244,7 +249,13 @@ internal fun formatDistance(meters: Double): String = if (meters < 1_000) {
  * notification shade always act on one player.
  */
 @Composable
-internal fun NowPlayingBar(nowPlaying: NowPlaying, onToggle: () -> Unit, onStop: () -> Unit) {
+internal fun NowPlayingBar(
+    nowPlaying: NowPlaying,
+    onToggle: () -> Unit,
+    onStop: () -> Unit,
+    sleepTimer: SleepTimerState = SleepTimerState(),
+    onOpenSleepTimer: (() -> Unit)? = null
+) {
     val fraction = if (nowPlaying.durationMs > 0L) {
         (nowPlaying.positionMs.toFloat() / nowPlaying.durationMs).coerceIn(0f, 1f)
     } else {
@@ -257,6 +268,7 @@ internal fun NowPlayingBar(nowPlaying: NowPlaying, onToggle: () -> Unit, onStop:
         tech.egrie.soundtrail.integrations.MusicProvider.YOUTUBE_MUSIC -> Palette.youTubeMusic
         null -> Palette.lilac
     }
+    val sleepBadge = SleepTimerMath.badgeLabel(sleepTimer)
     Column(
         Modifier.fillMaxWidth().background(Palette.surface)
             .border(1.dp, Palette.border.copy(alpha = .7f))
@@ -281,11 +293,22 @@ internal fun NowPlayingBar(nowPlaying: NowPlaying, onToggle: () -> Unit, onStop:
                     style = MaterialTheme.typography.titleMedium)
                 val detail = nowPlaying.error ?: listOfNotNull(
                     nowPlaying.artist.takeIf(String::isNotBlank),
-                    if (nowPlaying.buffering) "Buffering…" else playbackTime(nowPlaying)
+                    if (nowPlaying.buffering) "Buffering…" else playbackTime(nowPlaying),
+                    if (sleepTimer.fading) "Fading out" else sleepBadge?.let { "Sleep $it" }
                 ).joinToString(" · ")
                 Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = if (nowPlaying.error != null) Palette.coral else Palette.secondary,
                     style = MaterialTheme.typography.labelMedium)
+            }
+            if (onOpenSleepTimer != null) {
+                IconButton(onClick = onOpenSleepTimer, Modifier.size(38.dp)) {
+                    Icon(
+                        Icons.Rounded.Bedtime,
+                        contentDescription = "Sleep timer",
+                        tint = if (sleepTimer.active) Palette.lilac else Palette.muted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             if (nowPlaying.buffering) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -304,6 +327,95 @@ internal fun NowPlayingBar(nowPlaying: NowPlaying, onToggle: () -> Unit, onStop:
             }
         }
     }
+}
+
+@Composable
+internal fun SleepTimerDialog(
+    state: SleepTimerState,
+    onSelectMinutes: (Int) -> Unit,
+    onEndOfTrack: () -> Unit,
+    onCancelTimer: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Palette.surface,
+        title = { Text("Sleep timer") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    SleepTimerMath.statusText(state),
+                    color = if (state.active) Palette.lilac else Palette.secondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(4.dp))
+                SleepTimerMath.presetMinutes.chunked(2).forEach { pair ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { minutes ->
+                            val shape = RoundedCornerShape(12.dp)
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(shape)
+                                    .background(Palette.elevated)
+                                    .border(1.dp, Palette.border, shape)
+                                    .clickable {
+                                        onSelectMinutes(minutes)
+                                        onDismiss()
+                                    }
+                                    .padding(vertical = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("$minutes min", style = MaterialTheme.typography.titleSmall)
+                            }
+                        }
+                    }
+                }
+                val endSelected = state.mode == SleepTimerMode.END_OF_TRACK
+                val endShape = RoundedCornerShape(12.dp)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(endShape)
+                        .background(if (endSelected) Palette.lilac.copy(alpha = 0.18f) else Palette.elevated)
+                        .border(
+                            1.dp,
+                            if (endSelected) Palette.lilac.copy(alpha = 0.6f) else Palette.border,
+                            endShape
+                        )
+                        .clickable {
+                            onEndOfTrack()
+                            onDismiss()
+                        }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "End of current track",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (endSelected) Palette.lilac else Palette.text
+                    )
+                }
+                if (state.active) {
+                    TextButton(
+                        onClick = {
+                            onCancelTimer()
+                            onDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Turn off sleep timer", color = Palette.coral)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
 }
 
 private fun playbackTime(nowPlaying: NowPlaying): String = if (nowPlaying.durationMs <= 0L) {

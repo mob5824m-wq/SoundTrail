@@ -24,17 +24,23 @@ import tech.egrie.soundtrail.data.BackupFormat
 import tech.egrie.soundtrail.data.FileStore
 import tech.egrie.soundtrail.data.GeoPoint
 import tech.egrie.soundtrail.data.LegacyServiceCleanup
+import tech.egrie.soundtrail.data.ListeningInsights
+import tech.egrie.soundtrail.data.ListeningRecap
 import tech.egrie.soundtrail.data.ManagedBackup
 import tech.egrie.soundtrail.data.ManagedBackupStore
 import tech.egrie.soundtrail.data.ManagedBackupStatus
 import tech.egrie.soundtrail.data.MusicPin
 import tech.egrie.soundtrail.data.PinStore
+import tech.egrie.soundtrail.data.PlayHistoryStore
 import tech.egrie.soundtrail.data.ImportTrack
 import tech.egrie.soundtrail.data.Playlist
 import tech.egrie.soundtrail.data.PlaylistImporter
 import tech.egrie.soundtrail.data.PlaylistItem
 import tech.egrie.soundtrail.data.PlaylistStore
+import tech.egrie.soundtrail.data.SoundTrail
+import tech.egrie.soundtrail.data.SoundTrailLogic
 import tech.egrie.soundtrail.data.StoredAudioFile
+import tech.egrie.soundtrail.data.TrailStore
 import tech.egrie.soundtrail.integrations.AudioDbService
 import tech.egrie.soundtrail.integrations.DeviceApps
 import tech.egrie.soundtrail.integrations.JellyfinCollection
@@ -83,6 +89,7 @@ import tech.egrie.soundtrail.scrobble.ScrobbleManager
 import tech.egrie.soundtrail.playback.LibraryMedia
 import tech.egrie.soundtrail.playback.PlaybackHub
 import tech.egrie.soundtrail.playback.QueueEntry
+import tech.egrie.soundtrail.playback.SleepTimerState
 import tech.egrie.soundtrail.playback.toQueueEntry
 import tech.egrie.soundtrail.sync.CloudSyncException
 import tech.egrie.soundtrail.sync.CloudSyncService
@@ -123,6 +130,9 @@ internal data class AppState(
     val lookupResults: List<SongInfo> = emptyList(),
     val lookupError: String? = null,
     val playlists: List<tech.egrie.soundtrail.data.Playlist> = emptyList(),
+    val trails: List<SoundTrail> = emptyList(),
+    val activeTrailId: String? = null,
+    val walkModeTrailId: String? = null,
     val automations: List<AutomationRule> = emptyList(),
     val backupBusy: Boolean = false,
     val syncServer: String = "",
@@ -236,6 +246,8 @@ internal data class MoodUiState(
     val text: String = "",
     /** 0–100 "how much energy do you want", or null for "let the words decide". */
     val energyHint: Int? = null,
+    /** Where mood readings search for playable tracks (YouTube Music, Jellyfin, or local library). */
+    val searchTarget: MoodSearchTarget = MoodSearchTarget.default,
     val analyzing: Boolean = false,
     val profile: MoodProfile? = null,
     val mix: List<MoodMixTrack> = emptyList(),
@@ -333,6 +345,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private val pins = PinStore(application) { scheduleManagedBackup() }
     private val playlists = PlaylistStore(application) { scheduleManagedBackup() }
     private val automations = AutomationStore(application) { scheduleManagedBackup() }
+    private val trailStore = TrailStore(application)
+    private val playHistory = PlayHistoryStore(application)
+    private var walkModeStopIndex = -1
 
     private var managedBackupJob: Job? = null
     private val files = FileStore(application)
@@ -362,13 +377,14 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
      * different song.
      */
     private val hub = PlaybackHub.shared(application)
-    private val moodPicks = MoodPickResolver(jellyfin)
+    private val moodPicks = MoodPickResolver(jellyfin, youTubeMusic)
 
     /**
      * The app's one player, shared with [tech.egrie.soundtrail.playback.PlaybackService] so
      * the in-app bar and the playback notification always drive the same stream.
      */
     val player: JellyfinPlayer = hub.player
+    val sleepTimer: StateFlow<SleepTimerState> = hub.sleepTimer
 
     /** The media ids of the mix that is playing, so the Mood tab's rows light up as it goes. */
     private var moodQueueKeys: List<String> = emptyList()
@@ -389,6 +405,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         AppState(
             pins = pins.all(),
             playlists = playlists.all(),
+            trails = trailStore.all(),
             automations = automations.all(),
             offlineAudioFiles = buildOfflineAudioItems(playlists.all()),
             audioStorageBytes = files.totalBytes(),
@@ -555,6 +572,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             try {
                 val point = locationReader.locate()
                 _state.update { it.copy(location = point) }
+                advanceWalkModeIfArrived(point)
                 notify("Location ready. Coordinates are used only for your saved pins and opt-in automations.")
             } catch (e: Exception) {
                 notify(e.message ?: "Couldn't find your location.")
@@ -676,6 +694,125 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     /** Ends playback and clears the queue behind every surface: bar, notification and car. */
     fun stopPlayback() = hub.stopPlayback()
+
+    // ----- Sleep timer (with gentle fade-out) -----
+
+    fun setSleepTimerMinutes(minutes: Int) = hub.setSleepTimerMinutes(minutes)
+
+    fun setSleepTimerEndOfTrack() = hub.setSleepTimerEndOfTrack()
+
+    fun cancelSleepTimer() = hub.cancelSleepTimer()
+
+    // ----- Quick-Pin snapshot for home-screen widget & launcher shortcut -----
+
+    /** Returns the currently playing track's (title, artist, url) if one is active. */
+    fun currentTrackForQuickPin(): Triple<String, String, String>? {
+        val entry = hub.currentEntry()
+        val playing = player.state.value
+        val title = entry?.title?.takeIf { it.isNotBlank() } ?: playing?.title?.takeIf { it.isNotBlank() } ?: return null
+        val artist = entry?.artist ?: playing?.artist.orEmpty()
+        val url = entry?.url.orEmpty()
+        return Triple(title, artist, url)
+    }
+
+    // ----- Sound Trails (multi-pin route stories + walk mode) -----
+
+    fun createTrail(name: String, note: String, pinIds: List<String>): Boolean {
+        val cleanName = name.trim().take(60)
+        val uniqueIds = pinIds.distinct()
+        if (cleanName.isBlank() || uniqueIds.size < 2) {
+            notify("Give the trail a name and pick at least two soundspots.")
+            return false
+        }
+        val trail = SoundTrail(
+            id = SoundTrailLogic.newId(),
+            name = cleanName,
+            note = note.trim().take(200),
+            pinIds = uniqueIds,
+            createdAt = System.currentTimeMillis()
+        )
+        val updated = trailStore.save(trail)
+        _state.update { it.copy(trails = updated, activeTrailId = trail.id) }
+        notify("Saved Sound Trail \u201C${trail.name}\u201D.")
+        return true
+    }
+
+    fun deleteTrail(id: String) {
+        val updated = trailStore.delete(id)
+        _state.update { current ->
+            current.copy(
+                trails = updated,
+                activeTrailId = if (current.activeTrailId == id) null else current.activeTrailId,
+                walkModeTrailId = if (current.walkModeTrailId == id) null else current.walkModeTrailId
+            )
+        }
+        notify("Sound Trail removed.")
+    }
+
+    fun selectTrail(id: String?) {
+        _state.update { it.copy(activeTrailId = id) }
+    }
+
+    fun playTrail(id: String) {
+        val trail = _state.value.trails.firstOrNull { it.id == id } ?: return
+        val stops = SoundTrailLogic.orderedPins(trail, _state.value.pins)
+        if (stops.isEmpty()) {
+            notify("None of the soundspots in that trail are still saved.")
+            return
+        }
+        walkModeStopIndex = 0
+        hub.playPins(stops, 0)
+        notify("Playing \u201C${trail.name}\u201D (${stops.size} stops).")
+    }
+
+    fun toggleTrailWalkMode(id: String) {
+        val current = _state.value.walkModeTrailId
+        if (current == id) {
+            walkModeStopIndex = -1
+            _state.update { it.copy(walkModeTrailId = null) }
+            notify("Trail Walk Mode turned off.")
+            return
+        }
+        val trail = _state.value.trails.firstOrNull { it.id == id } ?: return
+        walkModeStopIndex = -1
+        _state.update { it.copy(walkModeTrailId = trail.id, activeTrailId = trail.id) }
+        _state.value.location?.let { advanceWalkModeIfArrived(it) }
+        notify("Walk Mode active for \u201C${trail.name}\u201D — tap Locate along the route to advance stops.")
+    }
+
+    private fun advanceWalkModeIfArrived(point: GeoPoint) {
+        val trailId = _state.value.walkModeTrailId ?: return
+        val trail = _state.value.trails.firstOrNull { it.id == trailId } ?: return
+        val stops = SoundTrailLogic.orderedPins(trail, _state.value.pins)
+        val next = SoundTrailLogic.nextStopForLocation(stops, point, walkModeStopIndex) ?: return
+        walkModeStopIndex = next
+        hub.playPins(stops, next)
+        val stop = stops[next]
+        notify("Arrived at stop ${next + 1}: ${stop.title}")
+    }
+
+    // ----- On-device Listening Insights (Your Sound Map & Recap) -----
+
+    fun buildListeningRecap(): ListeningRecap {
+        val current = _state.value
+        return ListeningInsights.build(
+            pins = current.pins,
+            playlists = current.playlists,
+            trails = current.trails,
+            plays = playHistory.all()
+        )
+    }
+
+    fun clearPlayHistory() {
+        playHistory.clear()
+        notify("Local play history cleared.")
+    }
+
+    // ----- Mood search source -----
+
+    fun setMoodSearchTarget(target: MoodSearchTarget) {
+        _state.update { it.copy(mood = it.mood.copy(searchTarget = target)) }
+    }
 
     // ----- Ask: talking to the app, and the answer coming back -----
 
@@ -987,9 +1124,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             }
         }
         _state.update { it.copy(mood = it.mood.copy(analyzing = true, error = null, savedPlaylistName = null)) }
-        // Every reading looks on the listener's Jellyfin server. That is the catalogue they can
-        // actually play from here, so there is nothing else to choose between.
-        val target = MoodSearchTarget.JELLYFIN
+        val target = mood.searchTarget
         viewModelScope.launch {
             val outcome = try {
                 when {
@@ -1014,12 +1149,12 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             val untagged = MoodMixer.untagged(candidates).size
             // The songs the answer came with are looked up for real before anything is offered:
             // a model's suggestion becomes a row only once a search has confirmed it exists. With
-            // no model in the loop, the reading's own phrases are what the server is asked for.
+            // no model in the loop, the reading's own phrases are what the selected source is asked for.
             val search = try {
                 if (outcome.picks.isNotEmpty()) {
-                    withContext(Dispatchers.IO) { moodPicks.fromPicks(outcome.picks) }
+                    withContext(Dispatchers.IO) { moodPicks.fromPicks(outcome.picks, target) }
                 } else {
-                    withContext(Dispatchers.IO) { moodPicks.fromTerms(profile.searchTerms) }
+                    withContext(Dispatchers.IO) { moodPicks.fromTerms(profile.searchTerms, target) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1033,7 +1168,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                         profile = profile,
                         mix = mix,
                         found = search.hits,
-                        foundNote = foundNote(search, fromModel = outcome.picks.isNotEmpty()),
+                        foundNote = foundNote(search, target, fromModel = outcome.picks.isNotEmpty()),
                         librarySize = candidates.size,
                         untaggedCount = untagged,
                         error = if (mix.isEmpty() && search.hits.isEmpty()) {
@@ -1602,8 +1737,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
      * named songs were found, what could not be matched, and — when nothing came back at all —
      * whether that was the server's complaint, a missing connection, or simply no match.
      */
-    private fun foundNote(search: MoodPickSearch, fromModel: Boolean): String? {
-        val target = MoodSearchTarget.JELLYFIN
+    private fun foundNote(search: MoodPickSearch, target: MoodSearchTarget, fromModel: Boolean): String? {
+        if (target == MoodSearchTarget.LIBRARY) return null
         return when {
             search.hits.isNotEmpty() && search.unmatched > 0 ->
                 "${search.hits.size} of the songs named were found ${target.phrase}; " +

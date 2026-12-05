@@ -71,6 +71,7 @@ internal class JellyfinPlayer private constructor(context: Context) {
     private var ticker: Job? = null
     private var focusRequest: AudioFocusRequest? = null
     private var pausedForFocus = false
+    private var currentVolume = 1f
 
     private data class Source(
         val uri: String? = null,
@@ -160,6 +161,22 @@ internal class JellyfinPlayer private constructor(context: Context) {
         PlaybackService.ensureStarted(appContext)
     }
 
+    /** Sets linear playback gain in 0f..1f (used by the sleep timer's gentle fade-out). */
+    fun setVolume(gain: Float) {
+        currentVolume = gain.coerceIn(0f, 1f)
+        runCatching { player?.setVolume(currentVolume, currentVolume) }
+    }
+
+    /** Pauses active playback without clearing the now-playing bar. */
+    fun pause() {
+        val media = player ?: return
+        val current = _state.value ?: return
+        if (!current.playing) return
+        media.pause()
+        ticker?.cancel()
+        _state.update { it?.copy(playing = false, positionMs = media.currentPosition.toLong()) }
+    }
+
     fun toggle() {
         val media = player ?: return
         val current = _state.value ?: return
@@ -169,6 +186,7 @@ internal class JellyfinPlayer private constructor(context: Context) {
             ticker?.cancel()
             _state.update { it?.copy(playing = false, positionMs = media.currentPosition.toLong()) }
         } else {
+            if (currentVolume < 0.05f) setVolume(1f)
             requestFocus()
             if (current.completed) media.seekTo(0)
             media.start()
@@ -232,6 +250,7 @@ internal class JellyfinPlayer private constructor(context: Context) {
                 }
             }
             media.setOnPreparedListener { prepared ->
+                runCatching { prepared.setVolume(currentVolume, currentVolume) }
                 prepared.start()
                 requestFocus()
                 _state.update {

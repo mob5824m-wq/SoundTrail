@@ -3,6 +3,7 @@ package tech.egrie.soundtrail.mood
 import tech.egrie.soundtrail.assistant.AssistantHit
 import tech.egrie.soundtrail.integrations.JellyfinService
 import tech.egrie.soundtrail.integrations.TrackResult
+import tech.egrie.soundtrail.integrations.YouTubeMusicService
 
 /** What one search for a mood produced: rows, and an honest note about the rest. */
 internal data class MoodPickSearch(
@@ -17,35 +18,35 @@ internal data class MoodPickSearch(
  * Turns what a model said into what the app can play.
  *
  * A model's answer is a suggestion, never a source. Every song it names is searched for on the
- * listener's own Jellyfin server, and only what that search really returns becomes a row. That is
- * what makes "find music on Jellyfin that fits this" honest: the app is holding a real result with
- * a real link, not repeating a model's guess. A song that cannot be matched is counted and reported
- * rather than quietly played as something else.
- *
- * The same path answers a request with no model at all: when the on-device reading supplies only
- * search phrases, those phrases are looked up on that server instead.
+ * selected source (YouTube Music or the listener's own Jellyfin server), and only what that search
+ * really returns becomes a row. A song that cannot be matched is counted and reported rather than
+ * quietly played as something else.
  */
 internal class MoodPickResolver(
-    private val jellyfin: JellyfinService
+    private val jellyfin: JellyfinService,
+    private val youTubeMusic: YouTubeMusicService? = null
 ) {
 
-    /**
-     * Where every search goes: the listener's own Jellyfin server, which is the only catalogue
-     * this app can play from. The words are taken from [MoodSearchTarget] so a row's detail reads
-     * the same as the sentence the reading was asked with.
-     */
-    private val target = MoodSearchTarget.JELLYFIN
+    private suspend fun searchProvider(target: MoodSearchTarget, phrase: String): List<TrackResult> =
+        when (target) {
+            MoodSearchTarget.YOUTUBE_MUSIC -> youTubeMusic?.searchTracks(phrase) ?: emptyList()
+            MoodSearchTarget.JELLYFIN -> jellyfin.searchTracks(phrase)
+            MoodSearchTarget.LIBRARY -> emptyList()
+        }
 
-    /** Resolves the songs a model named, on the listener's Jellyfin server. */
-    suspend fun fromPicks(picks: List<MoodAiPick>): MoodPickSearch {
-        if (picks.isEmpty()) return MoodPickSearch()
+    /** Resolves the songs a model named against the selected source. */
+    suspend fun fromPicks(
+        picks: List<MoodAiPick>,
+        target: MoodSearchTarget = MoodSearchTarget.default
+    ): MoodPickSearch {
+        if (picks.isEmpty() || target == MoodSearchTarget.LIBRARY) return MoodPickSearch()
         var failure: String? = null
         var unmatched = 0
         val hits = mutableListOf<AssistantHit>()
         picks.forEach { pick ->
             val phrase = MoodPickMatch.phrase(pick.title, pick.artist)
             val results = try {
-                jellyfin.searchTracks(phrase)
+                searchProvider(target, phrase)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -57,24 +58,27 @@ internal class MoodPickResolver(
             if (match == null) {
                 unmatched++
             } else {
-                hits += providerHit(match, pick)
+                hits += providerHit(match, pick, target)
             }
         }
         return MoodPickSearch(hits = hits, error = failure, unmatched = unmatched)
     }
 
     /**
-     * The no-model path: the reading's own search phrases, looked up on the Jellyfin server. What
-     * comes back is what that server really has for that phrase, which is as close as this app can
-     * honestly get to "find music on Jellyfin that fits this" without a model in the loop.
+     * The no-model path: the reading's own search phrases, looked up on the selected source.
      */
-    suspend fun fromTerms(terms: List<String>, limit: Int = 6): MoodPickSearch {
+    suspend fun fromTerms(
+        terms: List<String>,
+        target: MoodSearchTarget = MoodSearchTarget.default,
+        limit: Int = 6
+    ): MoodPickSearch {
+        if (target == MoodSearchTarget.LIBRARY) return MoodPickSearch()
         var failure: String? = null
         val hits = mutableListOf<AssistantHit>()
         terms.map { it.trim() }.filter { it.isNotBlank() }.take(2).forEach { term ->
             if (hits.size >= limit) return@forEach
             val results = try {
-                jellyfin.searchTracks(term)
+                searchProvider(target, term)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -94,11 +98,15 @@ internal class MoodPickResolver(
         return MoodPickSearch(hits = hits, error = failure)
     }
 
-    private fun providerHit(track: TrackResult, pick: MoodAiPick): AssistantHit = AssistantHit(
+    private fun providerHit(
+        track: TrackResult,
+        pick: MoodAiPick,
+        target: MoodSearchTarget
+    ): AssistantHit = AssistantHit(
         title = track.title,
         artist = track.artist,
         provider = track.provider,
-        detail = listOfNotNull(MoodSearchTarget.JELLYFIN.short, pick.why).joinToString(" \u00b7 "),
+        detail = listOfNotNull(target.short, pick.why).joinToString(" \u00b7 "),
         url = track.url
     )
 }

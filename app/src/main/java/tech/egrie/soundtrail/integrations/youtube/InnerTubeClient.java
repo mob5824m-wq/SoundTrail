@@ -76,16 +76,41 @@ public final class InnerTubeClient {
             "https://www.youtube.com",
             "1");
 
-    /** Native music client: returns clean audio/mp4 and audio/webm tracks. */
+    /**
+     * visionOS client: returns direct, cipher-free audio streams anonymously without a
+     * PO token or JavaScript signature deciphering.
+     */
+    public static final Client VISIONOS = new Client(
+            "VISIONOS",
+            "VISIONOS",
+            "1.02",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 "
+                    + "(KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+            "https://youtubei.googleapis.com",
+            "101");
+
+    /**
+     * iOS Producer client: returns direct H.264/AAC streams anonymously without a PO token
+     * and covers tracks VISIONOS declines (such as "Made for kids" videos).
+     */
+    public static final Client IOS_PRODUCER = new Client(
+            "IOS_PRODUCER",
+            "IOS_PRODUCER",
+            "0.147.945",
+            "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            "https://youtubei.googleapis.com",
+            "92");
+
+    /** Native music client: fallback when primary unauthenticated clients are refused. */
     public static final Client ANDROID_MUSIC = new Client(
             "ANDROID_MUSIC",
             "ANDROID_MUSIC",
             "7.12.52",
             "com.google.android.apps.youtube.music/7.12.52 (Linux; U; Android 14) gzip",
-            "https://music.youtube.com",
+            "https://youtubei.googleapis.com",
             "21");
 
-    /** iOS client: broad format coverage, used when the native client is refused. */
+    /** iOS client: broad format coverage, used as a later fallback. */
     public static final Client IOS = new Client(
             "IOS",
             "IOS",
@@ -104,10 +129,17 @@ public final class InnerTubeClient {
             "https://youtubei.googleapis.com",
             "75");
 
-    /** Player attempt order. The native music client is the most reliable source of AAC. */
-    public static final Client[] PLAYER_ORDER = {ANDROID_MUSIC, IOS, TV_SIMPLY};
+    /**
+     * Player attempt order. VISIONOS and IOS_PRODUCER return direct audio streams without a
+     * PO token or JS signature deciphering; older mobile/TV clients remain as fallbacks.
+     */
+    public static final Client[] PLAYER_ORDER = {
+            VISIONOS, IOS_PRODUCER, ANDROID_MUSIC, IOS, TV_SIMPLY
+    };
 
-    public static final Client[] ALL_CLIENTS = {WEB_REMIX, ANDROID_MUSIC, IOS, TV_SIMPLY, WEB};
+    public static final Client[] ALL_CLIENTS = {
+            WEB_REMIX, VISIONOS, IOS_PRODUCER, ANDROID_MUSIC, IOS, TV_SIMPLY, WEB
+    };
 
     private static final int MAX_RESPONSE_BYTES = 12 * 1024 * 1024;
     private static final long MIN_YOUTUBE_INTERVAL_MS = 1200L;
@@ -300,18 +332,40 @@ public final class InnerTubeClient {
 
     /* --------------------------------------------------------- client context */
 
+    private static final long VISITOR_TTL_MS = 6L * 3600L * 1000L;
+
+    /** Returns true when a fresh cached visitor id is already stored for {@code client}. */
+    public boolean hasCachedVisitorData(Client client) {
+        if (client == null) {
+            return false;
+        }
+        String cacheKey = "visitor_" + client.key;
+        String cached = prefs.getString(cacheKey, "");
+        long cachedAt = prefs.getLong(cacheKey + "_at", 0L);
+        return cached.length() > 8 && System.currentTimeMillis() - cachedAt < VISITOR_TTL_MS;
+    }
+
+    /** Clears a client's cached visitor id so a stale token does not keep triggering bot checks. */
+    public void clearVisitorData(Client client) {
+        if (client == null) {
+            return;
+        }
+        String cacheKey = "visitor_" + client.key;
+        prefs.edit().remove(cacheKey).remove(cacheKey + "_at").apply();
+    }
+
     /** Caches one visitor id per client; sharing a web visitor id raises bot scores. */
     public String visitorData(Client client) {
         String cacheKey = "visitor_" + client.key;
         String cached = prefs.getString(cacheKey, "");
         long cachedAt = prefs.getLong(cacheKey + "_at", 0L);
-        if (cached.length() > 8 && System.currentTimeMillis() - cachedAt < 6L * 3600L * 1000L) {
+        if (cached.length() > 8 && System.currentTimeMillis() - cachedAt < VISITOR_TTL_MS) {
             return cached;
         }
-        String endpoint = "https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false";
-        if ("TVHTML5_SIMPLY".equals(client.name) || "TVHTML5".equals(client.name)) {
-            endpoint = "https://www.youtube.com/youtubei/v1/guide?prettyPrint=false";
-        }
+        String path = ("TVHTML5_SIMPLY".equals(client.name) || "TVHTML5".equals(client.name))
+                ? "/youtubei/v1/guide?prettyPrint=false"
+                : "/youtubei/v1/visitor_id?prettyPrint=false";
+        String endpoint = "https://" + hostFor(client) + path;
         try {
             JSONObject payload = new JSONObject();
             payload.put("context", buildContext(client, null));
@@ -333,7 +387,7 @@ public final class InnerTubeClient {
         }
     }
 
-    public JSONObject buildContext(Client client, String visitorData) {
+    public static JSONObject buildContext(Client client, String visitorData) {
         JSONObject context = new JSONObject();
         try {
             JSONObject clientObject = new JSONObject();
@@ -343,16 +397,21 @@ public final class InnerTubeClient {
             clientObject.put("hl", "en");
             clientObject.put("gl", "US");
             clientObject.put("utcOffsetMinutes", 0);
-            if ("ANDROID_MUSIC".equals(client.key)) {
-                clientObject.put("androidSdkVersion", 34);
-                clientObject.put("osName", "Android");
-                clientObject.put("osVersion", "14");
-                clientObject.put("platform", "MOBILE");
-            } else if ("IOS".equals(client.key)) {
+            if ("VISIONOS".equals(client.key)) {
+                clientObject.put("deviceMake", "Apple");
+                clientObject.put("deviceModel", "RealityDevice17,1");
+                clientObject.put("osName", "visionOS");
+                clientObject.put("osVersion", "26.5.23O471");
+            } else if ("IOS_PRODUCER".equals(client.key) || "IOS".equals(client.key)) {
                 clientObject.put("deviceMake", "Apple");
                 clientObject.put("deviceModel", "iPhone16,2");
                 clientObject.put("osName", "iPhone");
                 clientObject.put("osVersion", "18.3.2.22D82");
+                clientObject.put("platform", "MOBILE");
+            } else if ("ANDROID_MUSIC".equals(client.key)) {
+                clientObject.put("androidSdkVersion", 34);
+                clientObject.put("osName", "Android");
+                clientObject.put("osVersion", "14");
                 clientObject.put("platform", "MOBILE");
             } else if ("WEB_REMIX".equals(client.key)) {
                 clientObject.put("platform", "DESKTOP");
@@ -374,7 +433,7 @@ public final class InnerTubeClient {
         return context;
     }
 
-    public Map<String, String> headers(Client client, String visitorData) {
+    public static Map<String, String> headers(Client client, String visitorData) {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("User-Agent", client.userAgent);
         headers.put("X-YouTube-Client-Name", client.numericId);

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
@@ -71,7 +72,9 @@ import kotlinx.coroutines.flow.collectLatest
 import tech.egrie.soundtrail.AppState
 import tech.egrie.soundtrail.PinInput
 import tech.egrie.soundtrail.data.GeoPoint
+import tech.egrie.soundtrail.data.ListeningRecap
 import tech.egrie.soundtrail.data.MusicPin
+import tech.egrie.soundtrail.data.SoundTrailLogic
 import tech.egrie.soundtrail.integrations.MusicProvider
 import tech.egrie.soundtrail.integrations.JellyfinCollection
 import tech.egrie.soundtrail.integrations.MusicSearchFilter
@@ -80,6 +83,7 @@ import tech.egrie.soundtrail.taste.TasteAnswers
 import tech.egrie.soundtrail.taste.TasteQuiz
 import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
 import tech.egrie.soundtrail.playback.NowPlaying
+import tech.egrie.soundtrail.playback.SleepTimerState
 import java.io.Serializable
 import java.util.Locale
 
@@ -112,6 +116,26 @@ private fun orderPins(pins: List<MusicPin>, location: GeoPoint?): List<PinWithDi
     }
 }
 
+internal data class TrailActions(
+    val onCreateTrail: (name: String, note: String, pinIds: List<String>) -> Boolean,
+    val onDeleteTrail: (String) -> Unit,
+    val onSelectTrail: (String?) -> Unit,
+    val onPlayTrail: (String) -> Unit,
+    val onToggleWalkMode: (String) -> Unit
+)
+
+internal data class SleepTimerActions(
+    val state: StateFlow<SleepTimerState>,
+    val onSelectMinutes: (Int) -> Unit,
+    val onEndOfTrack: () -> Unit,
+    val onCancel: () -> Unit
+)
+
+internal data class InsightsActions(
+    val buildRecap: () -> ListeningRecap,
+    val onClearPlayHistory: () -> Unit
+)
+
 @Composable
 internal fun SoundtrailApp(
     state: AppState,
@@ -123,6 +147,9 @@ internal fun SoundtrailApp(
     lists: ListsActions,
     mood: MoodActions,
     assistant: AssistantActions,
+    trails: TrailActions,
+    sleepTimer: SleepTimerActions,
+    insights: InsightsActions,
     onLocate: () -> Unit,
     onSearch: (String) -> Unit,
     onSelectSearchProvider: (MusicProvider) -> Unit,
@@ -175,6 +202,10 @@ internal fun SoundtrailApp(
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     // Keep an unfinished pin editor intact across rotation and process recreation.
     var draft by rememberSaveable { mutableStateOf<PinDraft?>(null) }
+    var showTrailCreator by rememberSaveable { mutableStateOf(false) }
+    var showInsights by rememberSaveable { mutableStateOf(false) }
+    var showSleepTimer by rememberSaveable { mutableStateOf(false) }
+    var insightsVersion by remember { mutableStateOf(0) }
     var pendingDelete by remember { mutableStateOf<MusicPin?>(null) }
     val snackbars = remember { SnackbarHostState() }
     LaunchedEffect(messages) { messages.collectLatest { snackbars.showSnackbar(it) } }
@@ -186,6 +217,19 @@ internal fun SoundtrailApp(
     }
     LaunchedEffect(openListsSignal) { if (openListsSignal > 0) tab = Tab.LISTS }
     BackHandler(draft != null) { draft = null }
+    BackHandler(showTrailCreator) { showTrailCreator = false }
+    BackHandler(showInsights) { showInsights = false }
+
+    if (showSleepTimer) {
+        val timerState by sleepTimer.state.collectAsState()
+        SleepTimerDialog(
+            state = timerState,
+            onSelectMinutes = sleepTimer.onSelectMinutes,
+            onEndOfTrack = sleepTimer.onEndOfTrack,
+            onCancelTimer = sleepTimer.onCancel,
+            onDismiss = { showSleepTimer = false }
+        )
+    }
 
     pendingDelete?.let { pin ->
         AlertDialog(
@@ -224,9 +268,14 @@ internal fun SoundtrailApp(
         },
         bottomBar = {
             Column {
-                // Streaming from the user's own Jellyfin server keeps its controls in the app.
-                NowPlayingDock(nowPlaying, onTogglePlayback, onStopPlayback)
-                if (draft == null) BottomTabs(tab) { tab = it }
+                NowPlayingDock(
+                    state = nowPlaying,
+                    sleepTimer = sleepTimer.state,
+                    onToggle = onTogglePlayback,
+                    onStop = onStopPlayback,
+                    onOpenSleepTimer = { showSleepTimer = true }
+                )
+                if (draft == null && !showTrailCreator && !showInsights) BottomTabs(tab) { tab = it }
             }
         }
     ) { padding ->
@@ -235,6 +284,11 @@ internal fun SoundtrailApp(
             // it is a short, self-contained flow, and answering it should not be interrupted by
             // tapping to another tab halfway through.
             if (state.taste.open) {
+                val libraryArtists = remember(state.pins, state.playlists) {
+                    (state.pins.map { it.artist } +
+                        state.playlists.flatMap { list -> list.items.map { it.artist } })
+                        .filter { it.isNotBlank() }
+                }
                 BackHandler { onDismissTasteQuiz() }
                 TasteQuizScreen(
                     // Re-open with what was already given, so editing is editing.
@@ -243,7 +297,8 @@ internal fun SoundtrailApp(
                     onSave = onSaveTasteQuiz,
                     onDismiss = onDismissTasteQuiz,
                     onClear = onClearTasteQuiz,
-                    alreadyAnswered = state.taste.completed
+                    alreadyAnswered = state.taste.completed,
+                    libraryArtists = libraryArtists
                 )
                 return@Box
             }
@@ -257,6 +312,24 @@ internal fun SoundtrailApp(
                     onLocate = onLocate,
                     onSave = { input ->
                         if (onSavePin(input)) { draft = null; tab = Tab.PINS; true } else false
+                    }
+                )
+            } else if (showTrailCreator) {
+                TrailCreatorScreen(
+                    pins = state.pins,
+                    onBack = { showTrailCreator = false },
+                    onSave = trails.onCreateTrail
+                )
+            } else if (showInsights) {
+                val recap = remember(state.pins, state.playlists, state.trails, insightsVersion) {
+                    insights.buildRecap()
+                }
+                InsightsScreen(
+                    recap = recap,
+                    onBack = { showInsights = false },
+                    onClearPlayHistory = {
+                        insights.onClearPlayHistory()
+                        insightsVersion += 1
                     }
                 )
             } else when (tab) {
@@ -287,6 +360,12 @@ internal fun SoundtrailApp(
                     onPlay = onPlay, onMap = onMap, onDelete = { pendingDelete = it },
                     onDropPin = { point ->
                         draft = PinDraft(lat = point.latitude, lon = point.longitude)
+                    },
+                    trails = trails,
+                    onNewTrail = { showTrailCreator = true },
+                    onOpenInsights = {
+                        insightsVersion += 1
+                        showInsights = true
                     }
                 )
                 // The shell knows which tab is showing, so it is the one that can open the Mood
@@ -301,6 +380,10 @@ internal fun SoundtrailApp(
                 Tab.CONNECT -> ConnectionsScreen(
                     state,
                     onConnectJellyfin, onDisconnectJellyfin, onOpenJellyfin,
+                    onOpenYouTubeMusicSearch = {
+                        onSelectSearchProvider(MusicProvider.YOUTUBE_MUSIC)
+                        tab = Tab.SEARCH
+                    },
                     backupBusy, onExportBackup, onImportBackup,
                     managedBackups,
                     state.syncBusy, onCreateCloudSyncAccount, onSignInCloudSync,
@@ -321,11 +404,22 @@ internal fun SoundtrailApp(
 @Composable
 private fun NowPlayingDock(
     state: StateFlow<NowPlaying?>,
+    sleepTimer: StateFlow<SleepTimerState>,
     onToggle: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    onOpenSleepTimer: () -> Unit
 ) {
     val current by state.collectAsState()
-    current?.let { NowPlayingBar(it, onToggle = onToggle, onStop = onStop) }
+    val timer by sleepTimer.collectAsState()
+    current?.let {
+        NowPlayingBar(
+            nowPlaying = it,
+            onToggle = onToggle,
+            onStop = onStop,
+            sleepTimer = timer,
+            onOpenSleepTimer = onOpenSleepTimer
+        )
+    }
 }
 
 @Composable
@@ -519,19 +613,38 @@ private fun LocationBanner(point: GeoPoint?, locating: Boolean, onLocate: () -> 
 private fun PinsScreen(
     state: AppState, onNewPin: () -> Unit, onLocate: () -> Unit,
     onPlay: (MusicPin) -> Unit, onMap: (GeoPoint) -> Unit, onDelete: (MusicPin) -> Unit,
-    onDropPin: (GeoPoint) -> Unit
+    onDropPin: (GeoPoint) -> Unit,
+    trails: TrailActions,
+    onNewTrail: () -> Unit,
+    onOpenInsights: () -> Unit
 ) {
     var showingMap by rememberSaveable { mutableStateOf(false) }
     var findQuery by rememberSaveable { mutableStateOf("") }
     var focusedPin by rememberSaveable { mutableStateOf<String?>(null) }
     val ordered = remember(state.pins, state.location) { orderPins(state.pins, state.location) }
     val found = remember(state.pins, findQuery) { PinSearch.matches(state.pins, findQuery) }
+    val activeTrail = state.trails.firstOrNull { it.id == state.activeTrailId }
+    val activeTrailPinIds = remember(activeTrail, state.pins) {
+        if (activeTrail == null) emptyList()
+        else SoundTrailLogic.orderedPins(activeTrail, state.pins).map { it.id }
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(18.dp))
         BrandHeader()
         Spacer(Modifier.height(20.dp))
-        Eyebrow("YOUR COLLECTION")
-        Spacer(Modifier.height(5.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Eyebrow("YOUR COLLECTION")
+            TextButton(onClick = onOpenInsights) {
+                Icon(Icons.Rounded.Insights, null, tint = Palette.primary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Recap", color = Palette.primary)
+            }
+        }
+        Spacer(Modifier.height(2.dp))
         Text("Your soundspots", style = MaterialTheme.typography.headlineLarge)
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -548,7 +661,22 @@ private fun PinsScreen(
         if (state.location == null && state.pins.isNotEmpty() && !showingMap) {
             TextButton(onClick = onLocate) { Text("Locate me to sort by distance", color = Palette.primary) }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+        TrailsPanel(
+            trails = state.trails,
+            pins = state.pins,
+            activeTrailId = state.activeTrailId,
+            walkModeTrailId = state.walkModeTrailId,
+            onSelectTrail = { id ->
+                trails.onSelectTrail(id)
+                if (id != null) showingMap = true
+            },
+            onPlayTrail = trails.onPlayTrail,
+            onToggleWalkMode = trails.onToggleWalkMode,
+            onDeleteTrail = trails.onDeleteTrail,
+            onNewTrail = onNewTrail
+        )
+        Spacer(Modifier.height(10.dp))
         if (showingMap) {
             // Finding a soundspot works the same either way round: type a name and the map
             // itself goes to it, so the list and the map are two views of one collection.
@@ -594,6 +722,7 @@ private fun PinsScreen(
                 pins = state.pins,
                 userLocation = state.location,
                 focusPin = state.pins.firstOrNull { it.id == focusedPin },
+                trailPinIds = activeTrailPinIds,
                 onPlay = onPlay,
                 onMap = onMap,
                 onDelete = onDelete,
@@ -613,7 +742,7 @@ private fun PinsScreen(
                             Spacer(Modifier.height(10.dp))
                             Text("Your collection starts here", style = MaterialTheme.typography.titleLarge)
                             Spacer(Modifier.height(6.dp))
-                            Text("Save a song from your Jellyfin server at your current location — or enter a place yourself.",
+                            Text("Save a song from YouTube Music or your Jellyfin server at your current location — or enter a place yourself.",
                                 color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
                         }
                     }

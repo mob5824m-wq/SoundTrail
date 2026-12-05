@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_pin_here"
+        android:enabled="true"
+        android:icon="@mipmap/ic_soundtrail"
+        android:shortcutShortLabel="@string/shortcut_quick_pin_short"
+        android:shortcutLongLabel="@string/shortcut_quick_pin_long">
+        <intent
+            android:action="tech.egrie.soundtrail.action.QUICK_PIN"
+            android:targetPackage="tech.egrie.soundtrail"
+            android:targetClass="tech.egrie.soundtrail.MainActivity" />
+    </shortcut>
+</shortcuts>

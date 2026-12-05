@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -30,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,7 +61,9 @@ internal fun TasteQuizScreen(
     onSave: (TasteAnswers) -> Unit,
     onDismiss: () -> Unit,
     onClear: (() -> Unit)? = null,
-    alreadyAnswered: Boolean = false
+    alreadyAnswered: Boolean = false,
+    /** Artists already in this phone's pins and playlists, merged into the local dropdown. */
+    libraryArtists: List<String> = emptyList()
 ) {
     var answers by rememberSaveable(stateSaver = AnswersSaver) { mutableStateOf(initial) }
     var artistDraft by rememberSaveable { mutableStateOf("") }
@@ -78,6 +80,17 @@ internal fun TasteQuizScreen(
             else -> current + optionId
         }
         answers = answers.with(questionId, next)
+    }
+
+    fun addArtist(raw: String) {
+        val name = TasteQuiz.cleanArtist(raw) ?: return
+        if (answers.artists.size >= TasteQuiz.MAX_ARTISTS) return
+        if (answers.artists.any { it.equals(name, ignoreCase = true) }) {
+            artistDraft = ""
+            return
+        }
+        answers = answers.copy(artists = answers.artists + name)
+        artistDraft = ""
     }
 
     LazyColumn(
@@ -113,8 +126,7 @@ internal fun TasteQuizScreen(
                         style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(11.dp))
                     val selected = answers.ids(question.id)
-                    // A flowing two-per-row layout: these are short labels, and a long scroll of
-                    // full-width rows for eleven genres would be its own deterrent.
+                    // A flowing two-per-row layout keeps even a wide genre list quick to scan.
                     question.options.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()) {
@@ -127,9 +139,10 @@ internal fun TasteQuizScreen(
                             }
                             if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                     }
                     if (question.limit < question.options.size) {
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             "${selected.size} of ${question.limit} picked" +
                                 if (selected.isEmpty()) " · tap Skip below if you'd rather not say"
@@ -141,14 +154,24 @@ internal fun TasteQuizScreen(
             }
         }
 
-        // The one free-text answer, and the only place the listener types anything.
+        // The one free-text answer, paired with an on-device autocomplete dropdown as you type.
         item(key = "artists") {
+            val canAddMore = answers.artists.size < TasteQuiz.MAX_ARTISTS
+            val suggestions = remember(artistDraft, answers.artists, libraryArtists) {
+                if (!canAddMore) emptyList()
+                else TasteQuiz.suggestArtists(artistDraft, answers.artists, libraryArtists)
+            }
+            val cleanedDraft = TasteQuiz.cleanArtist(artistDraft)
+            val showCustomAdd = canAddMore && cleanedDraft != null &&
+                suggestions.none { it.equals(cleanedDraft, ignoreCase = true) } &&
+                answers.artists.none { it.equals(cleanedDraft, ignoreCase = true) }
+
             SurfaceCard(Modifier.fillMaxWidth()) {
                 Text("Name a few artists you love", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "Optional, up to ${TasteQuiz.MAX_ARTISTS}. These are saved as text you typed " +
-                        "and are only ever shown back to you.",
+                    "Optional, up to ${TasteQuiz.MAX_ARTISTS}. Start typing to pick from the " +
+                        "list or add your own — suggestions stay on this phone.",
                     color = Palette.muted, style = MaterialTheme.typography.labelMedium
                 )
                 Spacer(Modifier.height(11.dp))
@@ -170,29 +193,81 @@ internal fun TasteQuizScreen(
                     onValueChange = { artistDraft = it.take(TasteQuiz.MAX_ARTIST_LENGTH) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    enabled = answers.artists.size < TasteQuiz.MAX_ARTISTS,
-                    placeholder = { Text("Artist name") },
+                    enabled = canAddMore,
+                    placeholder = {
+                        Text(
+                            if (canAddMore) "Start typing an artist name"
+                            else "Up to ${TasteQuiz.MAX_ARTISTS} artists added"
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Rounded.Add, null) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = {
-                        TasteQuiz.cleanArtist(artistDraft)?.let { name ->
-                            if (answers.artists.size < TasteQuiz.MAX_ARTISTS) {
-                                answers = answers.copy(artists = answers.artists + name)
-                                artistDraft = ""
-                            }
-                        }
-                    })
+                    keyboardActions = KeyboardActions(onDone = { addArtist(artistDraft) })
                 )
-                if (artistDraft.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = {
-                        TasteQuiz.cleanArtist(artistDraft)?.let { name ->
-                            if (answers.artists.size < TasteQuiz.MAX_ARTISTS) {
-                                answers = answers.copy(artists = answers.artists + name)
-                                artistDraft = ""
+                // Anchored inline dropdown so picking a suggestion never steals keyboard focus
+                // or gets clipped behind the soft keyboard inside the scrollable list.
+                if (canAddMore && (suggestions.isNotEmpty() || showCustomAdd)) {
+                    Spacer(Modifier.height(6.dp))
+                    val dropdownShape = RoundedCornerShape(12.dp)
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(dropdownShape)
+                            .background(Palette.elevated)
+                            .border(1.dp, Palette.border, dropdownShape)
+                    ) {
+                        suggestions.forEachIndexed { index, suggestion ->
+                            if (index > 0) {
+                                HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
+                            }
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable { addArtist(suggestion) }
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = Palette.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    suggestion,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Palette.text
+                                )
                             }
                         }
-                    }) { Text("Add") }
+                        if (showCustomAdd && cleanedDraft != null) {
+                            if (suggestions.isNotEmpty()) {
+                                HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
+                            }
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable { addArtist(cleanedDraft) }
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = Palette.secondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "Add \"$cleanedDraft\"",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Palette.secondary
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -246,7 +321,7 @@ private fun ChoiceTile(
             .background(if (selected) Palette.primary.copy(alpha = .16f) else Palette.elevated)
             .border(1.dp, if (selected) Palette.primary.copy(alpha = .55f) else Palette.border, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

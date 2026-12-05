@@ -197,4 +197,64 @@ class TasteQuizTest {
         val profile = TasteQuiz.profile(answers("discovery" to setOf("discover-new")))
         assertTrue(TasteQuiz.summary(profile).isNotEmpty())
     }
+
+    // ----- expanded genres and local artist dropdown -----
+
+    @Test fun `the genre list covers a wide range of subgenres`() {
+        val ids = TasteQuiz.genres.map { it.id }.toSet()
+        assertTrue(TasteQuiz.genres.size >= 30)
+        listOf(
+            "indie", "kpop", "house", "dnb", "latin", "afrobeats",
+            "funk", "blues", "bossanova", "folk", "gospel", "soundtrack"
+        ).forEach { expected ->
+            assertTrue("expected genre '$expected' in TasteQuiz.genres", expected in ids)
+        }
+    }
+
+    @Test fun `the local artist catalog is clean and deduplicated`() {
+        assertTrue(TasteQuiz.artistCatalog.size >= 150)
+        assertTrue(TasteQuiz.artistCatalog.all { it.isNotBlank() && it == it.trim() })
+        val folded = TasteQuiz.artistCatalog.map { it.lowercase() }
+        assertEquals(folded.size, folded.toSet().size)
+    }
+
+    @Test fun `artist suggestions stay empty until the listener starts typing`() {
+        assertTrue(TasteQuiz.suggestArtists("").isEmpty())
+        assertTrue(TasteQuiz.suggestArtists("   ").isEmpty())
+    }
+
+    @Test fun `artist suggestions rank prefix before word-start before substring`() {
+        val hits = TasteQuiz.suggestArtists("da", limit = 10)
+        assertTrue(hits.isNotEmpty())
+        assertTrue("expected Daft Punk in suggestions: $hits", "Daft Punk" in hits)
+        val firstPrefixIdx = hits.indexOf("Daft Punk")
+        assertTrue(firstPrefixIdx >= 0)
+        // Word-start match ("Swift" -> "Taylor Swift") finds artists by last name too.
+        val lastNameHits = TasteQuiz.suggestArtists("swift")
+        assertEquals("Taylor Swift", lastNameHits.firstOrNull())
+        // Substring match still finds names when neither prefix nor word start applies.
+        val subHits = TasteQuiz.suggestArtists("diohead")
+        assertTrue("Radiohead" in subHits)
+    }
+
+    @Test fun `artist suggestions ignore accents and exclude already picked artists`() {
+        assertTrue("Björk" in TasteQuiz.suggestArtists("bjork"))
+        assertTrue("Beyoncé" in TasteQuiz.suggestArtists("beyonce"))
+
+        val filtered = TasteQuiz.suggestArtists("radio", alreadyPicked = listOf("radiohead"))
+        assertFalse("Radiohead" in filtered)
+    }
+
+    @Test fun `artist suggestions merge local library artists and respect the cap`() {
+        val local = listOf("The Midnight Echoes", "Daft Punk")
+        val hits = TasteQuiz.suggestArtists("midnight echo", extraArtists = local)
+        assertEquals(listOf("The Midnight Echoes"), hits)
+
+        // Duplicate between local library and catalog appears only once.
+        val deduped = TasteQuiz.suggestArtists("daft", extraArtists = local)
+        assertEquals(1, deduped.count { it.equals("Daft Punk", ignoreCase = true) })
+
+        val capped = TasteQuiz.suggestArtists("a", limit = 4)
+        assertTrue(capped.size <= 4)
+    }
 }

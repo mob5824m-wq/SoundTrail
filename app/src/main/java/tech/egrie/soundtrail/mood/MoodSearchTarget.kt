@@ -5,15 +5,8 @@ import tech.egrie.soundtrail.integrations.MusicProvider
 /**
  * Where a mood reading goes looking for music.
  *
- * A reading always looks on the listener's own Jellyfin server: the place the music they can
- * actually play lives, searched by name and played here. Nothing is left to choose, so nothing on
- * the Mood tab asks — a request that says where to look is read for its words, not its choice of
- * service. [LIBRARY] stays because "find music in your own library" is still a sentence the parser
- * understands, but no reading is sent there any more.
- *
- * The streaming-service choices this list used to carry were removed with those services — a
- * reading that could only answer "here is a row that opens someone else's app" was never really an
- * answer, and nothing that plays here depended on it.
+ * Listeners can choose YouTube Music (built-in, no account needed), their own Jellyfin server,
+ * or only their on-device library (pins and playlists).
  */
 internal enum class MoodSearchTarget(
     val id: String,
@@ -21,26 +14,24 @@ internal enum class MoodSearchTarget(
     val short: String,
     /** The name the model is given, and the name shown back to the listener. */
     val label: String,
-    /** How the request reads: "find music **in your own library** that fits …". */
+    /** How the request reads: "find music **on YouTube Music** that fits …". */
     val phrase: String,
     /** The provider its results come from; null for the listener's own pins and playlists. */
     val provider: MusicProvider?,
     val blurb: String,
     /**
      * What this choice is searching: the thing that has to be connected before it can find
-     * anything. Null for the choice that needs no connection of its own.
+     * anything. Null for choices that need no connection of their own.
      */
     val needs: String? = null
 ) {
-    LIBRARY(
-        id = "library",
-        short = "My library",
-        label = "your own library",
-        phrase = "in your own library",
-        provider = null,
-        blurb = "The songs you have already pinned or put in a playlist, offline copies included, " +
-            "picked by name instead of by score. This is the one choice that needs no network, no " +
-            "account, and no key."
+    YOUTUBE_MUSIC(
+        id = "youtube_music",
+        short = "YouTube Music",
+        label = "YouTube Music",
+        phrase = "on YouTube Music",
+        provider = MusicProvider.YOUTUBE_MUSIC,
+        blurb = "Search and stream directly from YouTube Music with no account required."
     ),
 
     JELLYFIN(
@@ -52,19 +43,29 @@ internal enum class MoodSearchTarget(
         needs = "a connected Jellyfin server",
         blurb = "Your own Jellyfin server's library, searched by name and played here. The " +
             "server's permissions stay in charge of what comes back."
+    ),
+
+    LIBRARY(
+        id = "library",
+        short = "My library",
+        label = "your own library",
+        phrase = "in your own library",
+        provider = null,
+        blurb = "The songs you have already pinned or put in a playlist, offline copies included, " +
+            "picked by name instead of by score. This is the one choice that needs no network, no " +
+            "account, and no key."
     );
 
     companion object {
         /**
-         * Where every reading looks: the listener's Jellyfin server. There is no setting behind
-         * this, so an install that has never connected a server still asks one for its library
-         * rather than quietly answering from a shorter shelf.
+         * Default mood search source: YouTube Music works out of the box with no setup, while
+         * listeners can switch to Jellyfin or My library at any time.
          */
-        val default: MoodSearchTarget = JELLYFIN
+        val default: MoodSearchTarget = YOUTUBE_MUSIC
 
         /**
-         * The request itself, in the words the reading asked for: "find music on your Jellyfin
-         * server that fits: …". This is the first line the model reads.
+         * The request itself, in the words the reading asked for: "find music on YouTube Music
+         * that fits: …". This is the first line the model reads.
          */
         fun request(text: String, target: MoodSearchTarget): String =
             "find music ${target.phrase} that fits: \"" + text.trim() + "\""
@@ -73,12 +74,9 @@ internal enum class MoodSearchTarget(
     /**
      * The sentence to show while the connection this choice searches has not been made yet — or
      * null when it is ready, or needs no connection at all.
-     *
-     * Readings always look on Jellyfin, so this is not about a choice being picked: it is what the
-     * Mood tab says up front, so the listener never spends a mood description finding out that
-     * there is no server to search.
      */
     fun missingConnection(jellyfin: Boolean): String? = when (this) {
+        YOUTUBE_MUSIC -> null
         JELLYFIN -> if (jellyfin) null else "No Jellyfin server is connected yet — connect one " +
             "under Connections so its library can be searched."
         LIBRARY -> null

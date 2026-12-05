@@ -1,0 +1,67 @@
+package tech.egrie.soundtrail.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import tech.egrie.soundtrail.integrations.MusicProvider
+
+class SoundTrailTest {
+
+    private fun pin(id: String, lat: Double, lon: Double) = MusicPin(
+        id = id,
+        title = "Song $id",
+        artist = "Artist $id",
+        place = "Stop $id",
+        note = "",
+        url = "https://music.youtube.com/watch?v=dQw4w9WgXcQ",
+        provider = MusicProvider.YOUTUBE_MUSIC,
+        point = GeoPoint(lat, lon),
+        createdAt = 1_700_000_000_000L
+    )
+
+    @Test fun `orderedPins keeps route order, deduplicates, and drops missing pins`() {
+        val p1 = pin("a", 43.650, -79.380)
+        val p2 = pin("b", 43.655, -79.380)
+        val p3 = pin("c", 43.660, -79.380)
+        val trail = SoundTrail("t1", "Harbour walk", "", listOf("c", "missing", "a", "c", "b"), 1L)
+
+        val ordered = SoundTrailLogic.orderedPins(trail, listOf(p1, p2, p3))
+        assertEquals(listOf("c", "a", "b"), ordered.map { it.id })
+    }
+
+    @Test fun `totalDistanceMeters sums consecutive segments along the route`() {
+        val stops = listOf(
+            pin("a", 43.6500, -79.3800),
+            pin("b", 43.6550, -79.3800),
+            pin("c", 43.6600, -79.3800)
+        )
+        val dist = SoundTrailLogic.totalDistanceMeters(stops)
+        // ~0.01 deg latitude is roughly 1.11 km.
+        assertTrue("expected ~1110m, got $dist", dist in 1050.0..1180.0)
+        assertEquals(0.0, SoundTrailLogic.totalDistanceMeters(stops.take(1)), 0.001)
+    }
+
+    @Test fun `formatTrailDistance renders meters and kilometers cleanly`() {
+        assertEquals("420 m", SoundTrailLogic.formatTrailDistance(420.4))
+        assertEquals("2.4 km", SoundTrailLogic.formatTrailDistance(2410.0))
+    }
+
+    @Test fun `nextStopForLocation advances when listener arrives at an upcoming stop`() {
+        val stops = listOf(
+            pin("a", 43.6500, -79.3800),
+            pin("b", 43.6550, -79.3800),
+            pin("c", 43.6600, -79.3800)
+        )
+        // Standing right on stop 0 before starting -> advances to 0
+        assertEquals(0, SoundTrailLogic.nextStopForLocation(stops, GeoPoint(43.6500, -79.3800), -1))
+        // Still at stop 0 -> does not re-trigger stop 0
+        assertNull(SoundTrailLogic.nextStopForLocation(stops, GeoPoint(43.6500, -79.3800), 0))
+        // Walked close to stop 1 (~11m away) -> advances to 1
+        assertEquals(1, SoundTrailLogic.nextStopForLocation(stops, GeoPoint(43.6551, -79.3800), 0))
+        // Far away from all upcoming stops -> null
+        assertNull(SoundTrailLogic.nextStopForLocation(stops, GeoPoint(43.7000, -79.4000), 1))
+        // Already at final stop -> null
+        assertNull(SoundTrailLogic.nextStopForLocation(stops, GeoPoint(43.6600, -79.3800), 2))
+    }
+}

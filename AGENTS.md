@@ -162,14 +162,16 @@ Change these only if the user asks for a change; they were chosen deliberately a
 
 ## Releases
 
-The workflow is `.github/workflows/release.yml` ("Release on merge"). It triggers on a merged PR to
-`main`, or manually via *Actions → Release on merge → Run workflow* with three inputs: `ref` (branch
-or tag), `version` (an exact `X.Y.Z`), and `dry_run`.
+The workflow is `.github/workflows/release.yml` ("Release"). It is **manual-only**, triggered via
+*Actions → Release → Run workflow* with four inputs: `release_type` (`patch`, `update`, or `main`),
+`version` (an optional exact `X.Y.Z` override), `ref` (branch or tag), and `dry_run`.
 
 Version selection lives in `.github/scripts/bump_version.py` and is unit-tested in
-`.github/scripts/test_bump_version.py`. The configured version is released if untagged; otherwise
-the next patch is chosen. `versionCode` only ever moves forward, and **a tag is never moved** — a
-version whose tag exists is refused.
+`.github/scripts/test_bump_version.py`. For `patch` (default), the configured version is released if
+untagged and otherwise the next patch (`+0.0.1`) is chosen; `update` bumps the minor version
+(`X.Y+1.0`); `main` bumps the major version (`X+1.0.0`); an explicit `version` overrides
+`release_type`. `versionCode` only ever moves forward, and **a tag is never moved** — a version
+whose tag exists is refused.
 
 Order of operations, which matters: version selection → `tools/fdroid_recipe_sync.py` →
 `tools/fdroid_check.py --write-missing-changelog` → `tools/fdroid_lint.py` → build and test
@@ -191,7 +193,7 @@ Things that will bite you:
 ## GitHub Actions
 
 Three workflows: `Android build` (build + tests + F-Droid gates), `Server tests` (Python, 3.10 and
-3.14), `Release on merge`. `android.yml` deliberately surfaces failures as **check annotations**,
+3.14), `Release` (manual `workflow_dispatch`). `android.yml` deliberately surfaces failures as **check annotations**,
 because Actions log archives are not always retrievable. If you add a failure path, make sure the
 annotation names the file, line and cause — a bare "`Something FAILED`" is not diagnosable.
 

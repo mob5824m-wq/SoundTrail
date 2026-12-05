@@ -86,7 +86,7 @@ internal fun PinEditor(
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 url, { url = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("Jellyfin song link *") },
+                label = { Text("YouTube Music or Jellyfin link *") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
             )
             if (provider != null) {

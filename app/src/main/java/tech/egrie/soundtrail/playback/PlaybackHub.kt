@@ -4,19 +4,23 @@ import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import tech.egrie.soundtrail.automation.AutomationStore
 import tech.egrie.soundtrail.auto.AutoTree
 import tech.egrie.soundtrail.data.FileStore
 import tech.egrie.soundtrail.data.MusicPin
 import tech.egrie.soundtrail.data.PinStore
+import tech.egrie.soundtrail.data.PlayHistoryStore
 import tech.egrie.soundtrail.data.PlaylistItem
 import tech.egrie.soundtrail.data.PlaylistStore
 import tech.egrie.soundtrail.integrations.JellyfinRef
@@ -29,6 +33,7 @@ import tech.egrie.soundtrail.integrations.YouTubeMusicService
 import tech.egrie.soundtrail.scrobble.ScrobbleManager
 import tech.egrie.soundtrail.scrobble.ScrobbleTrack
 import tech.egrie.soundtrail.sync.CloudSyncService
+import tech.egrie.soundtrail.widget.SoundtrailWidgetProvider
 
 /**
  * The one place playback is decided, for every surface the app has.
@@ -96,12 +101,21 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
     private var scrobbleKey: String? = null
     private var scrobbleTickAtMs: Long = 0L
 
+    private val playHistory = PlayHistoryStore(appContext)
+    private var lastRecordedPlayKey: String? = null
+
+    private val _sleepTimer = MutableStateFlow(SleepTimerState())
+    val sleepTimer: StateFlow<SleepTimerState> = _sleepTimer.asStateFlow()
+    private var sleepTimerJob: Job? = null
+
     init {
         scrobbles.flush()
         scope.launch {
             player.state.collect { state ->
                 session.publish(state, _queueState.value)
+                SoundtrailWidgetProvider.refresh(appContext, state)
                 handleScrobble(state)
+                recordLocalPlayIfNew(state)
                 val current = queue.current
                 if (state?.completed != true) {
                     advancedPast = null
@@ -111,10 +125,86 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
                 if (current == null || state.itemId != current.mediaId) return@collect
                 if (advancedPast == current.mediaId) return@collect
                 advancedPast = current.mediaId
+                if (_sleepTimer.value.mode == SleepTimerMode.END_OF_TRACK) {
+                    cancelSleepTimer(silent = true)
+                    message("Sleep timer paused at end of track.")
+                    return@collect
+                }
                 if (queue.hasNext()) startAt(queue.index + 1)
             }
         }
     }
+
+    private fun recordLocalPlayIfNew(state: NowPlaying?) {
+        if (state == null || !state.playing || state.buffering || state.error != null) return
+        val key = "${state.itemId}:${state.title}"
+        if (lastRecordedPlayKey == key) return
+        lastRecordedPlayKey = key
+        playHistory.record(state.title, state.artist, state.provider)
+    }
+
+    /** Starts a countdown sleep timer with a smooth volume fade-out over the last 15 seconds. */
+    fun setSleepTimerMinutes(minutes: Int) {
+        if (minutes <= 0) {
+            cancelSleepTimer()
+            return
+        }
+        sleepTimerJob?.cancel()
+        player.setVolume(1f)
+        val totalMs = minutes * 60_000L
+        val endsAtMs = System.currentTimeMillis() + totalMs
+        _sleepTimer.value = SleepTimerState(
+            mode = SleepTimerMode.DURATION,
+            remainingMs = totalMs,
+            totalMs = totalMs,
+            fading = false
+        )
+        sleepTimerJob = scope.launch {
+            while (isActive) {
+                val remaining = (endsAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                val gain = SleepTimerMath.volumeForRemaining(remaining)
+                val fading = remaining in 1L..SleepTimerMath.FADE_WINDOW_MS
+                player.setVolume(gain)
+                if (remaining <= 0L) {
+                    player.pause()
+                    player.setVolume(1f)
+                    _sleepTimer.value = SleepTimerState()
+                    message("Sleep timer finished — playback paused.")
+                    break
+                }
+                _sleepTimer.value = SleepTimerState(
+                    mode = SleepTimerMode.DURATION,
+                    remainingMs = remaining,
+                    totalMs = totalMs,
+                    fading = fading
+                )
+                delay(if (fading) 250L else 500L)
+            }
+        }
+        message("Sleep timer set for $minutes min.")
+    }
+
+    /** Configures the sleep timer to pause cleanly when the current song finishes. */
+    fun setSleepTimerEndOfTrack() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        player.setVolume(1f)
+        _sleepTimer.value = SleepTimerState(mode = SleepTimerMode.END_OF_TRACK)
+        message("Sleep timer will pause at end of track.")
+    }
+
+    /** Turns off any active sleep timer and restores full volume. */
+    fun cancelSleepTimer(silent: Boolean = false) {
+        val wasActive = _sleepTimer.value.active
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        player.setVolume(1f)
+        _sleepTimer.value = SleepTimerState()
+        if (wasActive && !silent) message("Sleep timer turned off.")
+    }
+
+    /** Returns the currently active queue entry (if any) so Quick Pin can pre-fill its details. */
+    fun currentEntry(): QueueEntry? = queue.current
 
     private fun handleScrobble(state: NowPlaying?) {
         if (state == null) {
@@ -199,6 +289,11 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
     fun playEntry(entry: QueueEntry) = play(listOf(entry), 0)
 
     fun playPin(pin: MusicPin) = playEntry(pin.toQueueEntry())
+
+    /** Plays an ordered list of Sound Trail stops from [startIndex]. */
+    fun playPins(pins: List<MusicPin>, startIndex: Int = 0) {
+        play(pins.map { it.toQueueEntry() }, startIndex)
+    }
 
     /** A playlist song plays in the context of its playlist, so next/previous have somewhere to go. */
     fun playPlaylistItem(item: PlaylistItem, playlist: List<PlaylistItem>, playlistName: String = "") {

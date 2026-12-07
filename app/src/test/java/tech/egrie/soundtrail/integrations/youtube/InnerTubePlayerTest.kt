@@ -69,6 +69,7 @@ class InnerTubePlayerTest {
         assertTrue(YouTubeMusicApi.isBotCheckReason("ERROR", "YouTube is requiring a captcha challenge"))
         assertFalse(YouTubeMusicApi.isBotCheckReason("UNPLAYABLE", "Video unavailable in your country"))
         assertFalse(YouTubeMusicApi.isBotCheckReason("AGE_CHECK_REQUIRED", "Sign in to confirm your age"))
+        assertFalse(YouTubeMusicApi.isBotCheckReason("AGE_CHECK_REQUIRED", "Verify your age"))
     }
 
     @Test fun `parsePlayer prefers 128k AAC-LC itag 140 over 48k HE-AAC itag 139`() {

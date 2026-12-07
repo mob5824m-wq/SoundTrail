@@ -354,8 +354,6 @@ public final class YouTubeMusicApi {
         }
         String lower = reason.toLowerCase(Locale.US);
         return lower.contains("not a bot")
-                || lower.contains("confirm you")
-                || lower.contains("verify")
                 || lower.contains("captcha")
                 || lower.contains("human");
     }

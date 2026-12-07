@@ -177,7 +177,7 @@ internal object TasteQuiz {
         "Prince", "Rihanna", "Robyn", "Sabrina Carpenter", "Sia",
         "Taylor Swift", "The Weeknd", "Troye Sivan",
         // Hip-hop / Trap / Rap
-        "21 Savage", "2Pac", "A$AP Rocky", "Central Cee", "Childish Gambino",
+        "21 Savage", "2Pac", "A\$AP Rocky", "Central Cee", "Childish Gambino",
         "Denzel Curry", "Drake", "Eminem", "Future", "J. Cole",
         "JAY-Z", "JID", "Kanye West", "Kendrick Lamar", "Kid Cudi",
         "Lauryn Hill", "Lil Wayne", "Little Simz", "Mac Miller", "Megan Thee Stallion",

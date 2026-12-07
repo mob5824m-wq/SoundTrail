@@ -128,7 +128,7 @@ internal fun PinMapView(
         val byId = pins.associateBy { it.id }
         val points = trailPinIds.mapNotNull { byId[it]?.point }
         if (points.size >= 2) {
-            val (c, z) = MapMath.fit(points, viewSize.width.toDouble(), viewSize.height.toDouble())
+            val (c, z) = MapMath.fitTo(points, viewSize.width.toDouble(), viewSize.height.toDouble())
             center = c
             zoom = z
             userMoved = true

@@ -37,7 +37,7 @@ class SoundtrailWidgetProvider : AppWidgetProvider() {
             }
             ACTION_NEXT -> {
                 val hub = PlaybackHub.shared(context)
-                hub.onSkipToNext()
+                hub.skipToNext()
                 refresh(context, hub.player.state.value)
             }
         }

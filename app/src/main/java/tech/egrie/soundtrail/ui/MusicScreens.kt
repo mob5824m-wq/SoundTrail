@@ -594,6 +594,7 @@ internal fun ConnectionsScreen(
     state: AppState,
     onConnectJellyfin: (String, String, String) -> Unit, onDisconnectJellyfin: () -> Unit,
     onOpenJellyfin: () -> Unit,
+    onOpenYouTubeMusicSearch: () -> Unit = {},
     backupBusy: Boolean, onExportBackup: () -> Unit, onImportBackup: () -> Unit,
     managedBackups: ManagedBackupControls,
     syncBusy: Boolean,
@@ -661,10 +662,53 @@ internal fun ConnectionsScreen(
         Spacer(Modifier.height(5.dp))
         Text("Connections", style = MaterialTheme.typography.headlineLarge)
         Spacer(Modifier.height(4.dp))
-        Text("Connect the Jellyfin server you run yourself. Pins and playlists stay on this " +
-            "device unless you enable optional, end-to-end encrypted sync to a server you control.",
+        Text("YouTube Music works out of the box with no account. Connect a Jellyfin server you " +
+            "run yourself for your own library. Pins and playlists stay on this device unless " +
+            "you enable optional, end-to-end encrypted sync.",
             color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(16.dp))
+
+        // Built-in YouTube Music source card — always ready without sign-in.
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                    expandedService = if (expandedService == "ytmusic") null else "ytmusic"
+                }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(43.dp).background(Palette.youTubeMusic.copy(alpha = .18f), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.MusicNote, null, tint = Palette.youTubeMusic)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("YouTube Music", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "Built-in · Ready without an account",
+                        color = Palette.youTubeMusic,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                Icon(Icons.Rounded.Check, "Ready", tint = Palette.youTubeMusic)
+                Icon(
+                    if (expandedService == "ytmusic") Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (expandedService == "ytmusic") "Collapse YouTube Music" else "About YouTube Music",
+                    tint = Palette.muted
+                )
+            }
+            if (expandedService == "ytmusic") {
+                Spacer(Modifier.height(13.dp))
+                Text(
+                    "Search, stream, import public playlists, and pin songs directly from YouTube " +
+                        "Music without signing in or installing another app. Playback stays inside " +
+                        "Soundtrail.",
+                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(13.dp))
+                PrimaryButton("Search YouTube Music", onOpenYouTubeMusicSearch, Modifier.fillMaxWidth())
+            }
+        }
+        Spacer(Modifier.height(13.dp))
 
         SurfaceCard(Modifier.fillMaxWidth()) {
             Row(

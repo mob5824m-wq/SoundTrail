@@ -53,25 +53,25 @@ class MoodRequestTest {
         assertTrue(instruction.contains("the app searches for each title and artist"))
     }
 
-    @Test fun `every target keeps its words in the request, and readings point at the server`() {
+    @Test fun `every target keeps its words in the request, and YouTube Music is ready by default`() {
         // Whatever the phrase is, it has to be the same words in the request and in the app.
         MoodSearchTarget.values().forEach { target ->
             assertTrue(MoodSearchTarget.request("x", target).contains(target.phrase))
         }
-        // A reading is never pointed anywhere else: Jellyfin is the target, and there is no
-        // setting left that could select another one.
-        assertEquals(MoodSearchTarget.JELLYFIN, MoodSearchTarget.default)
+        assertEquals(MoodSearchTarget.YOUTUBE_MUSIC, MoodSearchTarget.default)
         assertEquals(
-            "find music on your Jellyfin server that fits: \"quiet focus\"",
+            "find music on YouTube Music that fits: \"quiet focus\"",
             MoodSearchTarget.request("quiet focus", MoodSearchTarget.default)
         )
     }
 
-    @Test fun `an unconnected server says so, and the library stays quiet`() {
+    @Test fun `an unconnected server says so, while YouTube Music and the library stay quiet`() {
         val warned = MoodSearchTarget.JELLYFIN.missingConnection(jellyfin = false)
         assertTrue("Jellyfin should warn without a connection", !warned.isNullOrBlank())
         assertTrue(warned!!.contains(MoodSearchTarget.JELLYFIN.short))
-        // The library needs no connection, so it never has anything to warn about.
+        // YouTube Music and the local library need no server connection.
+        assertNull(MoodSearchTarget.YOUTUBE_MUSIC.missingConnection(jellyfin = false))
+        assertNull(MoodSearchTarget.YOUTUBE_MUSIC.missingConnection(jellyfin = true))
         assertNull(MoodSearchTarget.LIBRARY.missingConnection(jellyfin = false))
         assertNull(MoodSearchTarget.LIBRARY.missingConnection(jellyfin = true))
         MoodSearchTarget.entries.forEach { target ->

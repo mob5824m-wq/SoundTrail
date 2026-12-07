@@ -36,16 +36,20 @@ import tech.egrie.soundtrail.integrations.DeviceApps
 import tech.egrie.soundtrail.integrations.MusicLinkParser
 import tech.egrie.soundtrail.location.DeviceLocation
 import tech.egrie.soundtrail.ui.AssistantActions
+import tech.egrie.soundtrail.ui.InsightsActions
 import tech.egrie.soundtrail.ui.ListsActions
 import tech.egrie.soundtrail.ui.ManagedBackupControls
 import tech.egrie.soundtrail.ui.MoodActions
 import tech.egrie.soundtrail.ui.Palette
+import tech.egrie.soundtrail.ui.SleepTimerActions
 import tech.egrie.soundtrail.ui.TasteQuizScreen
 import tech.egrie.soundtrail.ui.PinDraft
 import tech.egrie.soundtrail.ui.SoundtrailApp
 import tech.egrie.soundtrail.ui.SoundtrailTheme
+import tech.egrie.soundtrail.ui.TrailActions
 import tech.egrie.soundtrail.voice.VoiceInput
 import tech.egrie.soundtrail.voice.VoiceSpeaker
+import tech.egrie.soundtrail.widget.SoundtrailWidgetProvider
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -215,12 +219,18 @@ class MainActivity : ComponentActivity() {
                 // mix exactly as it would have been — so it is a door, not a toll gate.
                 val taste = state.taste
                 if (taste.showing) {
+                    val libraryArtists = remember(state.pins, state.playlists) {
+                        (state.pins.map { it.artist } +
+                            state.playlists.flatMap { list -> list.items.map { it.artist } })
+                            .filter { it.isNotBlank() }
+                    }
                     BackHandler { model.closeTasteQuiz() }
                     TasteQuizScreen(
                         initial = state.taste.answers,
                         entry = true,
                         onSave = model::saveTasteQuiz,
-                        onDismiss = model::closeTasteQuiz
+                        onDismiss = model::closeTasteQuiz,
+                        libraryArtists = libraryArtists
                     )
                     return@SoundtrailTheme
                 }
@@ -259,6 +269,7 @@ class MainActivity : ComponentActivity() {
                     mood = MoodActions(
                         onTextChange = model::setMoodText,
                         onEnergyHint = model::setMoodEnergyHint,
+                        onSearchTarget = model::setMoodSearchTarget,
                         onAnalyze = { model.analyzeMood() },
                         onQuickMood = { moodId -> model.analyzeMood(moodId) },
                         onPlayMix = model::playMoodMix,
@@ -362,6 +373,23 @@ class MainActivity : ComponentActivity() {
                         micAvailable = voiceIn.available,
                         speakerAvailable = speakerReady
                     ),
+                    trails = TrailActions(
+                        onCreateTrail = model::createTrail,
+                        onDeleteTrail = model::deleteTrail,
+                        onSelectTrail = model::selectTrail,
+                        onPlayTrail = model::playTrail,
+                        onToggleWalkMode = model::toggleTrailWalkMode
+                    ),
+                    sleepTimer = SleepTimerActions(
+                        state = model.sleepTimer,
+                        onSelectMinutes = model::setSleepTimerMinutes,
+                        onEndOfTrack = model::setSleepTimerEndOfTrack,
+                        onCancel = model::cancelSleepTimer
+                    ),
+                    insights = InsightsActions(
+                        buildRecap = model::buildListeningRecap,
+                        onClearPlayHistory = model::clearPlayHistory
+                    ),
                     onSavePin = model::addPin,
                     onNotice = model::notify,
                     onSearchPlaylists = model::searchYouTubePlaylists,
@@ -404,6 +432,20 @@ class MainActivity : ComponentActivity() {
             val first = model.state.value.playlists.find { it.id == playlistId }?.items?.firstOrNull()
             if (first == null) model.notify("That playlist is empty or missing.")
             else playPlaylistItem(first)
+        }
+        if (intent?.action == SoundtrailWidgetProvider.ACTION_QUICK_PIN) {
+            val currentTrack = model.currentTrackForQuickPin()
+            val loc = model.state.value.location
+            incomingDraft = PinDraft(
+                title = currentTrack?.first.orEmpty(),
+                artist = currentTrack?.second.orEmpty(),
+                url = currentTrack?.third.orEmpty(),
+                lat = loc?.latitude,
+                lon = loc?.longitude
+            )
+            if (DeviceLocation(this).hasPermission()) model.locate()
+            clearHandledIntent()
+            return
         }
         // No authorization redirect is caught here any more: the browser sign-in flows that
         // needed an app.soundtrail:// deep link belonged to the removed streaming services.

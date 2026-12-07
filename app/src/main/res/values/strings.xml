@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Soundtrail</string>
+    <string name="widget_description">Now playing controls and 1-tap Pin Here shortcut</string>
+    <string name="shortcut_quick_pin_short">Pin here</string>
+    <string name="shortcut_quick_pin_long">Pin current song here</string>
 </resources>

@@ -1,24 +1,31 @@
-name: Release on merge
+name: Release
 
-# The first release uses the version already configured in Gradle (v1.0.9 here).
-# After that tag exists, each merged pull request bumps the patch (versionCode +1,
-# versionName +0.0.1) and publishes a release with generated notes and the debug APK.
-# This cannot loop: version bumps are pushed by the workflow token, and pushes made
-# with that token do not start further workflow runs.
+# Releases are triggered manually (Actions -> Release -> Run workflow) rather than
+# automatically on merge.
 #
-# A manual run (Actions -> Release on merge -> Run workflow) does the same checks and
-# publishes the same release, without waiting for a merge. Use it when a release is
-# needed now, or to publish from a branch whose build is known good before merging.
+# By default (`release_type: patch` with `version` left empty), normal versioning applies:
+# the version configured in Gradle is published if its tag does not exist yet, otherwise
+# `versionCode` increments by 1 and `versionName` moves to the next patch (+0.0.1).
+# Choosing `update` bumps the minor version (X.Y+1.0), choosing `main` bumps the major
+# version (X+1.0.0), and filling in `version` overrides the release type with an exact
+# X.Y.Z version.
 on:
-  pull_request:
-    types: [closed]
-    branches: [main]
   workflow_dispatch:
     inputs:
+      release_type:
+        description: >-
+          Release type when version is left empty: patch (normal versioning: configured
+          version if untagged, otherwise X.Y.Z+1), update (X.Y+1.0), or main (X+1.0.0).
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - update
+          - main
       version:
         description: >-
-          Release exactly this version (X.Y.Z). Leave empty to publish the
-          configured version if it is untagged, or the next patch if it is not.
+          Optional exact version override (X.Y.Z). Leave empty to use release_type above.
         required: false
         type: string
       ref:
@@ -39,22 +46,18 @@ on:
 permissions:
   contents: write
 
-# Two merges in a row must not race for the same version number.
+# Two manual runs in a row must not race for the same version number.
 concurrency:
-  group: release-on-merge
+  group: release
   cancel-in-progress: false
 
 jobs:
   release:
-    # Closing a pull request without merging must not release anything.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
-          # A manual run may name another branch or tag; an event-driven run always
-          # releases main.
-          ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref || 'main') || 'main' }}
+          ref: ${{ inputs.ref || 'main' }}
           fetch-depth: 0
           fetch-tags: true
       - uses: actions/setup-java@v6
@@ -78,18 +81,19 @@ jobs:
       - name: Select the release version
         id: bump
         env:
+          RELEASE_TYPE: ${{ inputs.release_type }}
           VERSION_INPUT: ${{ inputs.version }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          set -eu
-          args=""
+          set -euo pipefail
+          args=(--type "${RELEASE_TYPE:-patch}")
           if [ -n "${VERSION_INPUT:-}" ]; then
-            args="--version $VERSION_INPUT"
+            args+=(--version "$VERSION_INPUT")
           fi
           if [ "${DRY_RUN:-false}" = "true" ]; then
-            args="$args --dry-run"
+            args+=(--dry-run)
           fi
-          python3 .github/scripts/bump_version.py $args
+          python3 .github/scripts/bump_version.py "${args[@]}"
 
       # The step above moved versionCode and versionName, and the recipe in fdroid/ names
       # the version F-Droid builds from a tag. tools/fdroid_check.py requires the two to
@@ -104,16 +108,15 @@ jobs:
       # tagged. F-Droid publishes "What's new" per versionCode and truncates anything over
       # its 500 character limit without failing, so a tag with no changelog (or a too-long
       # one) would put a broken listing on f-droid.org and nothing there would report it.
-      # --write-missing-changelog fills the gap from the merged pull request title; a
-      # changelog committed by hand always wins, because an existing file is left alone.
+      # --write-missing-changelog fills the gap when no changelog was committed by hand;
+      # an existing file always wins because it is left alone.
       - name: Check the F-Droid requirements for this version
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
           VERSION: ${{ steps.bump.outputs.version }}
         run: |
           set -eu
           python3 tools/fdroid_check.py --write-missing-changelog \
-            --text "${PR_TITLE:-Soundtrail $VERSION}"
+            --text "Soundtrail $VERSION"
 
       - name: Run F-Droid's own tools on the recipe and the source tree
         run: |
@@ -137,9 +140,10 @@ jobs:
           fi
           "$venv/bin/python" tools/fdroid_lint.py --require
 
-      # Tests and APK build finish before anything is pushed, so a failure leaves main untouched.
-      # assembleRelease is the variant F-Droid builds from the tag, so it has to work here
-      # and it has to stay unsigned - F-Droid signs what it publishes with its own key.
+      # Tests and APK build finish before anything is pushed, so a failure leaves the
+      # target branch untouched. assembleRelease is the variant F-Droid builds from the
+      # tag, so it has to work here and it has to stay unsigned - F-Droid signs what it
+      # publishes with its own key.
       - name: Test and build the release APK
         run: |
           set -eu
@@ -153,19 +157,20 @@ jobs:
       # A dry run stops here: every check and both APKs have passed, and nothing has
       # been pushed or published.
       - name: Stop before publishing (dry run)
-        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        if: ${{ inputs.dry_run }}
         env:
           VERSION: ${{ steps.bump.outputs.version }}
-          REF: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref || 'main') || 'main' }}
+          RELEASE_KIND: ${{ steps.bump.outputs.release_kind }}
+          REF: ${{ inputs.ref || 'main' }}
         run: |
           echo "Dry run: all checks and builds passed."
-          echo "A real run would tag v$VERSION on $REF and publish Soundtrail $VERSION."
+          echo "A real run ($RELEASE_KIND release) would tag v$VERSION on $REF and publish Soundtrail $VERSION."
 
       - name: Commit, tag, and push the release version
-        if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
+        if: ${{ !inputs.dry_run }}
         env:
           VERSION: ${{ steps.bump.outputs.version }}
-          REF: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref || 'main') || 'main' }}
+          REF: ${{ inputs.ref || 'main' }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -180,8 +185,8 @@ jobs:
             echo "Using existing version $VERSION; no version bump commit is needed."
           else
             git commit -m "Bump version to $VERSION [skip ci]"
-            # A manual run from a branch pushes the bump back to that branch, so the
-            # version the tag names exists in the branch it was released from.
+            # Push the bump back to the branch being released, so the version the tag
+            # names exists in the branch it was released from.
             if ! git push origin "HEAD:$REF"; then
               echo "::error title=Cannot push the version bump::Direct pushes to $REF were rejected. Allow GitHub Actions to bypass the branch protection rule (Settings, Branches), or push the version bump yourself."
               exit 1
@@ -191,26 +196,17 @@ jobs:
           git push origin "v$VERSION"
 
       - name: Publish the release
-        if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.bump.outputs.version }}
           ASSET: ${{ steps.bump.outputs.asset }}
-          REF: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref || 'main') || 'main' }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          RELEASE_KIND: ${{ steps.bump.outputs.release_kind }}
+          REF: ${{ inputs.ref || 'main' }}
         run: |
           set -euo pipefail
           cp app/build/outputs/apk/debug/app-debug.apk "$ASSET"
-          if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ]; then
-            how="published from a manual run after the same release checks"
-          else
-            how="published automatically after the release checks"
-          fi
-          notes="Soundtrail $VERSION — $how. The first release uses the configured version; later releases increment the patch. Earlier releases (v1.0.1–v1.0.8) remain at https://github.com/egrie-tech/Geotagged-Music-App/releases. The attached APK is the debug build, signed with the shared debug key committed at keystore/soundtrail-debug.p12, so it installs as an update over earlier releases (an APK installed before that key existed needs one uninstall first — see the README)."
-          if [ -n "${PR_NUMBER:-}" ]; then
-            notes="$notes"$'\n\n'"Merged: #$PR_NUMBER $PR_TITLE"
-          fi
+          notes="Soundtrail $VERSION ($RELEASE_KIND release) — published from a manual run after the release checks. Earlier releases (v1.0.1–v1.0.8) remain at https://github.com/egrie-tech/Geotagged-Music-App/releases. The attached APK is the debug build, signed with the shared debug key committed at keystore/soundtrail-debug.p12, so it installs as an update over earlier releases (an APK installed before that key existed needs one uninstall first — see the README)."
           gh release create "v$VERSION" "$ASSET" \
             --target "$REF" \
             --title "Soundtrail $VERSION" \

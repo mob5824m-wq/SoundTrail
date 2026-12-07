@@ -1,0 +1,413 @@
+package tech.egrie.soundtrail.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import tech.egrie.soundtrail.data.MusicPin
+import tech.egrie.soundtrail.data.SoundTrail
+import tech.egrie.soundtrail.data.SoundTrailLogic
+
+/**
+ * Horizontal strip of saved Sound Trails shown inside the Pins tab so listeners can preview a
+ * route on the map, play its stops in order, toggle Walk Mode, or build a new trail.
+ */
+@Composable
+internal fun TrailsPanel(
+    trails: List<SoundTrail>,
+    pins: List<MusicPin>,
+    activeTrailId: String?,
+    walkModeTrailId: String?,
+    onSelectTrail: (String?) -> Unit,
+    onPlayTrail: (String) -> Unit,
+    onToggleWalkMode: (String) -> Unit,
+    onDeleteTrail: (String) -> Unit,
+    onNewTrail: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Route, null, tint = Palette.primary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Sound Trails", style = MaterialTheme.typography.titleMedium)
+            }
+            TextButton(
+                onClick = onNewTrail,
+                enabled = pins.size >= 2
+            ) {
+                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (pins.size >= 2) "New trail" else "Need 2+ pins")
+            }
+        }
+
+        if (trails.isEmpty()) {
+            Text(
+                if (pins.size >= 2) {
+                    "Group 2 or more soundspots into a route to draw the walk on your map and play it in order."
+                } else {
+                    "Save at least two soundspots to connect them into a Sound Trail."
+                },
+                color = Palette.muted,
+                style = MaterialTheme.typography.labelMedium
+            )
+            return
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            trails.forEach { trail ->
+                val selected = trail.id == activeTrailId
+                val walking = trail.id == walkModeTrailId
+                val stops = SoundTrailLogic.orderedPins(trail, pins)
+                val distLabel = SoundTrailLogic.formatTrailDistance(SoundTrailLogic.totalDistanceMeters(stops))
+                val shape = RoundedCornerShape(14.dp)
+                Column(
+                    Modifier
+                        .clip(shape)
+                        .background(if (selected) Palette.primary.copy(alpha = 0.14f) else Palette.surface)
+                        .border(
+                            1.dp,
+                            if (selected) Palette.primary.copy(alpha = 0.6f) else Palette.border,
+                            shape
+                        )
+                        .clickable { onSelectTrail(if (selected) null else trail.id) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        trail.name,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (selected) Palette.primary else Palette.text
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "${stops.size} stops · $distLabel" + if (walking) " · Walk on" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (walking) Palette.primary else Palette.secondary
+                    )
+                }
+            }
+        }
+
+        val activeTrail = trails.firstOrNull { it.id == activeTrailId }
+        if (activeTrail != null) {
+            val stops = SoundTrailLogic.orderedPins(activeTrail, pins)
+            val walking = activeTrail.id == walkModeTrailId
+            Spacer(Modifier.height(10.dp))
+            SurfaceCard(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(activeTrail.name, style = MaterialTheme.typography.titleMedium)
+                        val distLabel = SoundTrailLogic.formatTrailDistance(
+                            SoundTrailLogic.totalDistanceMeters(stops)
+                        )
+                        Text(
+                            "${stops.size} stops · $distLabel",
+                            color = Palette.secondary,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    IconButton(onClick = { onDeleteTrail(activeTrail.id) }) {
+                        Icon(Icons.Rounded.Delete, "Delete trail", tint = Palette.muted)
+                    }
+                }
+                if (activeTrail.note.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        activeTrail.note,
+                        color = Palette.secondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                stops.forEachIndexed { idx, pin ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(20.dp).background(Palette.primary, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "${idx + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Palette.background
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            listOfNotNull(
+                                pin.title,
+                                pin.place.takeIf { it.isNotBlank() }
+                            ).joinToString(" · "),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Palette.text
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PrimaryButton(
+                        "Play trail",
+                        { onPlayTrail(activeTrail.id) },
+                        Modifier.weight(1f),
+                        enabled = stops.isNotEmpty()
+                    )
+                    TextButton(
+                        onClick = { onToggleWalkMode(activeTrail.id) },
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    ) {
+                        Icon(
+                            Icons.Rounded.DirectionsWalk,
+                            null,
+                            tint = if (walking) Palette.primary else Palette.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (walking) "Walk mode on" else "Walk mode",
+                            color = if (walking) Palette.primary else Palette.secondary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Full-screen editor to build a new Sound Trail from existing soundspots. */
+@Composable
+internal fun TrailCreatorScreen(
+    pins: List<MusicPin>,
+    onBack: () -> Unit,
+    onSave: (name: String, note: String, pinIds: List<String>) -> Boolean
+) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    var chosenIds by rememberSaveable { mutableStateOf(listOf<String>()) }
+
+    val byId = pins.associateBy { it.id }
+    val chosenPins = chosenIds.mapNotNull { byId[it] }
+    val distance = SoundTrailLogic.formatTrailDistance(SoundTrailLogic.totalDistanceMeters(chosenPins))
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+    ) {
+        Spacer(Modifier.height(8.dp))
+        IconButton(onClick = onBack) {
+            Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = Palette.text)
+        }
+        Spacer(Modifier.height(8.dp))
+        Eyebrow("SOUND TRAIL")
+        Spacer(Modifier.height(4.dp))
+        Text("New route story", style = MaterialTheme.typography.headlineLarge)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Pick two or more pins in the order you walk or drive them.",
+            color = Palette.secondary,
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Spacer(Modifier.height(14.dp))
+
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(60) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Trail name *") },
+                placeholder = { Text("Rainy Evening Walk") }
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it.take(200) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Story note (optional)") },
+                placeholder = { Text("Songs along the waterfront after sunset") }
+            )
+        }
+
+        if (chosenPins.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            SurfaceCard(Modifier.fillMaxWidth()) {
+                Text(
+                    "Route order · ${chosenPins.size} stops ($distance)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Palette.primary
+                )
+                Spacer(Modifier.height(8.dp))
+                chosenPins.forEachIndexed { idx, pin ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(22.dp).background(Palette.primary, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "${idx + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Palette.background
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(pin.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium)
+                            if (pin.place.isNotBlank()) {
+                                Text(pin.place, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = Palette.muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                if (idx > 0) {
+                                    val mutable = chosenIds.toMutableList()
+                                    val moved = mutable.removeAt(idx)
+                                    mutable.add(idx - 1, moved)
+                                    chosenIds = mutable
+                                }
+                            },
+                            enabled = idx > 0
+                        ) {
+                            Icon(Icons.Rounded.KeyboardArrowUp, "Move up", tint = Palette.secondary)
+                        }
+                        IconButton(
+                            onClick = {
+                                if (idx < chosenIds.lastIndex) {
+                                    val mutable = chosenIds.toMutableList()
+                                    val moved = mutable.removeAt(idx)
+                                    mutable.add(idx + 1, moved)
+                                    chosenIds = mutable
+                                }
+                            },
+                            enabled = idx < chosenIds.lastIndex
+                        ) {
+                            Icon(Icons.Rounded.KeyboardArrowDown, "Move down", tint = Palette.secondary)
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Text("Tap soundspots to include", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            pins.forEach { pin ->
+                val included = pin.id in chosenIds
+                val shape = RoundedCornerShape(12.dp)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                        .clip(shape)
+                        .background(if (included) Palette.primary.copy(alpha = 0.14f) else Palette.elevated)
+                        .border(
+                            1.dp,
+                            if (included) Palette.primary.copy(alpha = 0.55f) else Palette.border,
+                            shape
+                        )
+                        .clickable {
+                            chosenIds = if (included) chosenIds - pin.id else chosenIds + pin.id
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            pin.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (included) Palette.primary else Palette.text
+                        )
+                        val detail = listOfNotNull(
+                            pin.artist.takeIf { it.isNotBlank() },
+                            pin.place.takeIf { it.isNotBlank() }
+                        ).joinToString(" · ")
+                        if (detail.isNotBlank()) {
+                            Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = Palette.muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    if (included) {
+                        Icon(Icons.Rounded.Check, null, tint = Palette.primary, modifier = Modifier.size(18.dp))
+                    } else {
+                        Icon(Icons.Rounded.Add, null, tint = Palette.muted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        PrimaryButton(
+            "Save Sound Trail",
+            { if (onSave(name.trim(), note.trim(), chosenIds)) onBack() },
+            Modifier.fillMaxWidth(),
+            enabled = name.isNotBlank() && chosenIds.size >= 2
+        )
+        Spacer(Modifier.height(24.dp))
+    }
+}

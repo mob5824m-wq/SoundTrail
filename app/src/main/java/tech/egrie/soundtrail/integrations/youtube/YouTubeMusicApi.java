@@ -43,18 +43,24 @@ public final class YouTubeMusicApi {
 
     private static final String KEY_PREFERRED_CLIENT = "preferred_client";
 
+    /**
+     * Default audio target bitrate (160 kbps): leaves enough headroom above YouTube's
+     * ~129–131 kbps itag 140 (AAC-LC) so it is chosen instead of 48 kbps itag 139 (HE-AAC).
+     */
+    static final int DEFAULT_TARGET_BITRATE = 160000;
+
     private final InnerTubeClient client;
     private final int targetBitrate;
     /** Example-owned setting: which InnerTube client to try first for /player. */
     private final SharedPreferences prefs;
 
     public YouTubeMusicApi(Context context) {
-        this(context, 128000);
+        this(context, DEFAULT_TARGET_BITRATE);
     }
 
     public YouTubeMusicApi(Context context, int targetBitrate) {
         this.client = new InnerTubeClient(context);
-        this.targetBitrate = targetBitrate > 0 ? targetBitrate : 128000;
+        this.targetBitrate = targetBitrate > 0 ? targetBitrate : DEFAULT_TARGET_BITRATE;
         this.prefs = context.getApplicationContext()
                 .getSharedPreferences("soundtrail_youtube_settings", Context.MODE_PRIVATE);
     }
@@ -287,6 +293,7 @@ public final class YouTubeMusicApi {
 
         StringBuilder failures = new StringBuilder();
         IOException last = null;
+        boolean sawBotCheck = false;
         for (InnerTubeClient.Client candidate : order) {
             try {
                 YtStream track = resolveWith(candidate, videoId);
@@ -294,30 +301,84 @@ public final class YouTubeMusicApi {
                     return track;
                 }
                 failures.append(candidate.key).append(":no-stream ");
+            } catch (PlayabilityException error) {
+                last = error;
+                if (error.botCheck) {
+                    sawBotCheck = true;
+                }
+                failures.append(candidate.key).append(':')
+                        .append(shortMessage(error)).append(' ');
             } catch (IOException error) {
                 last = error;
                 failures.append(candidate.key).append(':')
                         .append(shortMessage(error)).append(' ');
             }
         }
-        String message = "No playable audio stream for " + videoId
-                + " (" + failures.toString().trim() + "). If YouTube asks for sign-in, "
-                + "this app cannot bypass it.";
+        String summary = failures.toString().trim();
+        String message = sawBotCheck
+                ? "YouTube asked to verify you are human (" + summary
+                        + "). Soundtrail never signs in or bypasses bot checks — try another "
+                        + "network or disable a VPN, or play from Jellyfin or local audio."
+                : "No playable audio stream for " + videoId
+                        + " (" + summary + "). If YouTube asks for sign-in, "
+                        + "this app cannot bypass it.";
         throw last == null ? new IOException(message) : new IOException(message, last);
     }
 
     private YtStream resolveWith(InnerTubeClient.Client candidate, String videoId)
             throws IOException {
-        return parsePlayer(client.player(candidate, videoId), videoId, candidate);
+        boolean hadCachedVisitor = client.hasCachedVisitorData(candidate);
+        try {
+            return parsePlayer(client.player(candidate, videoId), videoId, candidate, targetBitrate);
+        } catch (PlayabilityException error) {
+            if (error.botCheck) {
+                client.clearVisitorData(candidate);
+                if (hadCachedVisitor) {
+                    // A stale visitorData token can trigger LOGIN_REQUIRED; retry once with a
+                    // fresh anonymous visitor id before falling back to the next client.
+                    return parsePlayer(
+                            client.player(candidate, videoId), videoId, candidate, targetBitrate);
+                }
+            }
+            throw error;
+        }
     }
 
-    private YtStream parsePlayer(JSONObject response, String expectedVideoId,
-                                      InnerTubeClient.Client source) throws IOException {
+    /** True when YouTube's playability refusal is a sign-in or human-verification bot check. */
+    static boolean isBotCheckReason(String status, String reason) {
+        if ("LOGIN_REQUIRED".equalsIgnoreCase(status)) {
+            return true;
+        }
+        if (reason == null || reason.length() == 0) {
+            return false;
+        }
+        String lower = reason.toLowerCase(Locale.US);
+        return lower.contains("not a bot")
+                || lower.contains("captcha")
+                || lower.contains("human");
+    }
+
+    static final class PlayabilityException extends IOException {
+        final String status;
+        final String reason;
+        final boolean botCheck;
+
+        PlayabilityException(String status, String reason) {
+            super("Playback refused (" + status + "): " + reason);
+            this.status = status;
+            this.reason = reason;
+            this.botCheck = isBotCheckReason(status, reason);
+        }
+    }
+
+    static YtStream parsePlayer(JSONObject response, String expectedVideoId,
+                                InnerTubeClient.Client source, int targetBitrate)
+            throws IOException {
         JSONObject playability = response.optJSONObject("playabilityStatus");
         String status = playability == null ? "OK" : playability.optString("status", "OK");
         if (!"OK".equalsIgnoreCase(status)) {
             String reason = playability == null ? "" : playability.optString("reason", "");
-            throw new IOException("Playback refused (" + status + "): " + reason);
+            throw new PlayabilityException(status, reason);
         }
         JSONObject details = response.optJSONObject("videoDetails");
         JSONObject streaming = response.optJSONObject("streamingData");

@@ -1,5 +1,7 @@
 package tech.egrie.soundtrail.taste
 
+import java.text.Normalizer
+
 
 /**
  * The taste profile, in the mood engine's own vocabulary.
@@ -115,20 +117,39 @@ internal object TasteQuiz {
     val genres: List<GenreOption> = listOf(
         GenreOption("pop", "Pop", listOf("pop"), 0.68 to 0.86),
         GenreOption("hiphop", "Hip-hop", listOf("hiphop"), 0.72 to 0.70),
+        GenreOption("trap", "Trap / drill", listOf("hiphop"), 0.84 to 0.52),
         GenreOption("rnb", "R&B / soul", listOf("rnb", "soul"), 0.50 to 0.74),
+        GenreOption("neosoul", "Neo-soul", listOf("rnb", "soul"), 0.42 to 0.70),
         GenreOption("rock", "Rock", listOf("rock"), 0.72 to 0.60),
+        GenreOption("indie", "Indie / alternative", listOf("rock"), 0.56 to 0.58),
+        GenreOption("grunge", "Grunge / emo", listOf("rock", "punk"), 0.76 to 0.34),
         GenreOption("metal", "Metal", listOf("metal"), 0.92 to 0.32),
         GenreOption("punk", "Punk", listOf("punk"), 0.86 to 0.48),
+        GenreOption("ska", "Ska / pop-punk", listOf("punk", "rock"), 0.84 to 0.72),
         GenreOption("edm", "Electronic / EDM", listOf("edm"), 0.90 to 0.76),
+        GenreOption("house", "House / techno", listOf("edm", "dance"), 0.88 to 0.76),
+        GenreOption("dnb", "Drum & bass", listOf("edm"), 0.94 to 0.70),
+        GenreOption("dubstep", "Dubstep / bass", listOf("edm"), 0.92 to 0.58),
+        GenreOption("trance", "Trance / synthwave", listOf("edm", "ambient"), 0.76 to 0.72),
         GenreOption("dance", "Dance / Latin", listOf("dance"), 0.85 to 0.86),
+        GenreOption("latin", "Latin / reggaeton", listOf("dance"), 0.84 to 0.88),
+        GenreOption("afrobeats", "Afrobeats / amapiano", listOf("dance"), 0.78 to 0.84),
+        GenreOption("funk", "Funk / disco", listOf("soul", "dance"), 0.80 to 0.88),
         GenreOption("jazz", "Jazz / blues", listOf("jazz"), 0.42 to 0.65),
+        GenreOption("blues", "Blues", listOf("jazz"), 0.44 to 0.45),
+        GenreOption("bossanova", "Bossa nova", listOf("jazz", "chill"), 0.32 to 0.74),
         GenreOption("classical", "Classical", listOf("classical"), 0.30 to 0.55),
         GenreOption("acoustic", "Acoustic / folk", listOf("acoustic", "country"), 0.35 to 0.60),
+        GenreOption("folk", "Folk / americana", listOf("country", "acoustic"), 0.36 to 0.58),
         GenreOption("lofi", "Lo-fi / chill", listOf("lofi", "chill"), 0.26 to 0.62),
         GenreOption("ambient", "Ambient", listOf("ambient"), 0.14 to 0.55),
         GenreOption("country", "Country", listOf("country"), 0.45 to 0.60),
         GenreOption("reggae", "Reggae", listOf("reggae"), 0.50 to 0.75),
+        GenreOption("dancehall", "Dancehall / dub", listOf("reggae", "dance"), 0.74 to 0.80),
+        GenreOption("gospel", "Gospel / choir", listOf("soul"), 0.62 to 0.86),
+        GenreOption("kpop", "K-pop", listOf("anime", "pop"), 0.80 to 0.84),
         GenreOption("anime", "Anime / J-pop", listOf("anime"), 0.60 to 0.70),
+        GenreOption("soundtrack", "Video game / OST", listOf("anime", "epic"), 0.66 to 0.68),
         GenreOption("epic", "Cinematic / scores", listOf("epic"), 0.78 to 0.70)
     )
 
@@ -140,6 +161,90 @@ internal object TasteQuiz {
         ArtistOption("rock", "Rock & metal"),
         ArtistOption("electronic", "Electronic")
     )
+
+    /**
+     * Local on-device artist catalog for the onboarding autocomplete dropdown.
+     *
+     * Kept entirely on-device so typing an artist name during onboarding never sends a keystroke
+     * over the network; callers may also pass artists already in the listener's local library.
+     */
+    val artistCatalog: List<String> = listOf(
+        // Pop
+        "Adele", "Ariana Grande", "Billie Eilish", "Bruno Mars", "Carly Rae Jepsen",
+        "Chappell Roan", "Charli xcx", "Coldplay", "Doja Cat", "Dua Lipa",
+        "Ed Sheeran", "Harry Styles", "Katy Perry", "Lady Gaga", "Lana Del Rey",
+        "Lorde", "Madonna", "Michael Jackson", "Miley Cyrus", "Olivia Rodrigo",
+        "Prince", "Rihanna", "Robyn", "Sabrina Carpenter", "Sia",
+        "Taylor Swift", "The Weeknd", "Troye Sivan",
+        // Hip-hop / Trap / Rap
+        "21 Savage", "2Pac", "A\$AP Rocky", "Central Cee", "Childish Gambino",
+        "Denzel Curry", "Drake", "Eminem", "Future", "J. Cole",
+        "JAY-Z", "JID", "Kanye West", "Kendrick Lamar", "Kid Cudi",
+        "Lauryn Hill", "Lil Wayne", "Little Simz", "Mac Miller", "Megan Thee Stallion",
+        "MF DOOM", "Nas", "Nicki Minaj", "OutKast", "Playboi Carti",
+        "Pop Smoke", "Run The Jewels", "Skepta", "Stormzy", "Travis Scott",
+        "Tyler, The Creator", "Wu-Tang Clan",
+        // R&B / Soul / Neo-soul / Funk / Gospel
+        "Alicia Keys", "Amy Winehouse", "Anderson .Paak", "Aretha Franklin", "Beyoncé",
+        "Daniel Caesar", "D'Angelo", "Earth, Wind & Fire", "Erykah Badu", "Frank Ocean",
+        "H.E.R.", "James Brown", "Janelle Monáe", "Kali Uchis", "Kaytranada",
+        "Khruangbin", "Kirk Franklin", "Marvin Gaye", "Maverick City Music", "Miguel",
+        "Nile Rodgers & Chic", "Otis Redding", "Parcels", "Sampha", "Solange",
+        "Stevie Wonder", "Summer Walker", "SZA", "Thundercat", "Usher",
+        "Victoria Monét", "Vulfpeck",
+        // Rock / Indie / Alternative / Grunge / Punk / Ska
+        "AC/DC", "Arctic Monkeys", "blink-182", "Blur", "David Bowie",
+        "Fall Out Boy", "Fleetwood Mac", "Foo Fighters", "Gorillaz", "Green Day",
+        "Guns N' Roses", "Japanese Breakfast", "Jimmy Eat World", "Joy Division", "Led Zeppelin",
+        "Linkin Park", "Mac DeMarco", "Mitski", "My Chemical Romance", "Nirvana",
+        "No Doubt", "Oasis", "Paramore", "Pearl Jam", "Phoebe Bridgers",
+        "Pink Floyd", "Pixies", "Queen", "Radiohead", "Red Hot Chili Peppers",
+        "Soundgarden", "Sublime", "Tame Impala", "The 1975", "The Beatles",
+        "The Clash", "The Cure", "The Killers", "The Rolling Stones", "The Smiths",
+        "The Strokes", "Vampire Weekend", "Weezer",
+        // Metal
+        "Avenged Sevenfold", "Black Sabbath", "Bring Me The Horizon", "Deftones", "Gojira",
+        "Iron Maiden", "Judas Priest", "Korn", "Mastodon", "Megadeth",
+        "Metallica", "Nightwish", "Opeth", "Pantera", "Rammstein",
+        "Slayer", "Slipknot", "Spiritbox", "System of a Down", "Tool",
+        // Electronic / EDM / House / Techno / DnB / Dubstep / Synthwave / Lo-fi / Ambient
+        "Above & Beyond", "Aphex Twin", "Armin van Buuren", "Avicii", "Bicep",
+        "Boards of Canada", "Bonobo", "Brian Eno", "Burial", "Calvin Harris",
+        "Caribou", "Chase & Status", "Daft Punk", "deadmau5", "Disclosure",
+        "Flume", "Four Tet", "Fred again..", "Jamie xx", "Justice",
+        "Kavinsky", "LCD Soundsystem", "M83", "Massive Attack",
+        "Nujabes", "ODESZA", "Pendulum", "Peggy Gou", "Porter Robinson",
+        "RÜFÜS DU SOL", "Sigur Rós", "Skrillex", "Sub Focus", "The Chemical Brothers",
+        "The Midnight", "The Prodigy", "Tiësto", "Tycho",
+        // Latin / Afrobeats / Reggae / Dancehall / Bossa nova
+        "Antônio Carlos Jobim", "Astrud Gilberto", "Bad Bunny", "Bob Marley & The Wailers",
+        "Burna Boy", "Daddy Yankee", "Feid", "J Balvin", "João Gilberto",
+        "Karol G", "Peso Pluma", "Rema", "Rosalía", "Sean Paul",
+        "Shakira", "Stan Getz", "Tems", "Tyla", "Vybz Kartel",
+        "Wizkid",
+        // Jazz / Blues
+        "B.B. King", "Bill Evans", "Chet Baker", "Ella Fitzgerald",
+        "Etta James", "Herbie Hancock", "John Coltrane", "Kamasi Washington", "Laufey",
+        "Louis Armstrong", "Miles Davis", "Muddy Waters", "Nina Simone", "Robert Glasper",
+        "Stevie Ray Vaughan", "Thelonious Monk",
+        // Classical / Cinematic / Video game OST
+        "Claude Debussy", "Frédéric Chopin", "Hans Zimmer", "Hildur Guðnadóttir", "Joe Hisaishi",
+        "Johann Sebastian Bach", "John Williams", "Koji Kondo", "Lena Raine", "Ludwig van Beethoven",
+        "Ludovico Einaudi", "Max Richter", "Nobuo Uematsu", "Olafur Arnalds", "Ramin Djawadi",
+        "Toby Fox", "Wolfgang Amadeus Mozart", "Yoko Shimomura",
+        // Country / Acoustic / Folk
+        "Bon Iver", "Chris Stapleton", "Dolly Parton", "Fleet Foxes", "Hozier",
+        "Iron & Wine", "Johnny Cash", "Joni Mitchell", "Kacey Musgraves", "Luke Combs",
+        "Morgan Wallen", "Nick Drake", "Noah Kahan", "Simon & Garfunkel", "Sufjan Stevens",
+        "Tyler Childers", "Willie Nelson", "Zach Bryan",
+        // K-pop / Anime / J-pop
+        "Ado", "ATEEZ", "BABYMETAL", "BLACKPINK", "BTS",
+        "EVE", "Fujii Kaze", "IVE", "Kenshi Yonezu", "LE SSERAFIM",
+        "LiSA", "NewJeans", "Official HIGE DANdism", "RADWIMPS", "SEVENTEEN",
+        "Stray Kids", "TWICE", "Utada Hikaru", "YOASOBI", "Yorushika",
+        // Art pop / Experimental
+        "Björk", "FKA twigs", "Kate Bush", "Portishead"
+    ).distinctBy { it.lowercase() }
 
     /**
      * The questions, in order.
@@ -218,6 +323,65 @@ internal object TasteQuiz {
         .replace(Regex("\\s+"), " ")
         .take(MAX_ARTIST_LENGTH)
         .takeIf { it.isNotBlank() }
+
+    /**
+     * Matching artist suggestions for the onboarding dropdown as the listener types.
+     *
+     * Runs entirely on-device over [extraArtists] (such as artists already in the listener's
+     * local pins and playlists) plus [artistCatalog]. Prefix matches rank first, then word-start
+     * matches, then substring matches; accents and case are ignored so "bjork" finds "Björk".
+     */
+    fun suggestArtists(
+        query: String,
+        alreadyPicked: List<String> = emptyList(),
+        extraArtists: List<String> = emptyList(),
+        limit: Int = 6
+    ): List<String> {
+        val needle = foldArtist(query)
+        if (needle.isEmpty() || limit <= 0) return emptyList()
+        val pickedFolded = HashSet<String>(alreadyPicked.size)
+        for (artist in alreadyPicked) {
+            val folded = foldArtist(artist)
+            if (folded.isNotEmpty()) pickedFolded.add(folded)
+        }
+        val seen = HashSet<String>()
+        val prefix = ArrayList<String>()
+        val wordStart = ArrayList<String>()
+        val substring = ArrayList<String>()
+
+        fun consider(raw: String) {
+            val cleaned = cleanArtist(raw) ?: return
+            val folded = foldArtist(cleaned)
+            if (folded.isEmpty() || folded in pickedFolded || !seen.add(folded)) return
+            when {
+                folded.startsWith(needle) -> prefix.add(cleaned)
+                folded.split(' ').any { word -> word.startsWith(needle) } -> wordStart.add(cleaned)
+                folded.contains(needle) -> substring.add(cleaned)
+            }
+        }
+
+        for (artist in extraArtists) consider(artist)
+        for (artist in artistCatalog) consider(artist)
+
+        val out = ArrayList<String>(limit)
+        for (bucket in listOf(prefix, wordStart, substring)) {
+            for (name in bucket) {
+                if (out.size >= limit) return out
+                out.add(name)
+            }
+        }
+        return out
+    }
+
+    private fun foldArtist(raw: String): String {
+        val stripped = runCatching {
+            Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
+                .replace(Regex("\\p{Mn}+"), "")
+        }.getOrElse { raw.lowercase() }
+        return stripped
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+    }
 
     // ----- the profile the answers become -----
 

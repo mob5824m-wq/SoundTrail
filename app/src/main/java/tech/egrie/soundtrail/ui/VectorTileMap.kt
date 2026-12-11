@@ -815,33 +815,35 @@ internal object MvtDecoder {
             return out
         }
 
-        fun skipField(wireType: Int): Boolean = when (wireType) {
-            0 -> {
-                while (pos < end) {
-                    if ((data[pos++].toInt() and 0x80) == 0) return true
+        fun skipField(wireType: Int): Boolean {
+            return when (wireType) {
+                0 -> {
+                    while (pos < end) {
+                        if ((data[pos++].toInt() and 0x80) == 0) return true
+                    }
+                    false
                 }
-                false
-            }
-            1 -> {
-                if (pos + 8 > end) false else {
-                    pos += 8
-                    true
+                1 -> {
+                    if (pos + 8 > end) false else {
+                        pos += 8
+                        true
+                    }
                 }
-            }
-            2 -> {
-                val len = readVarint32()
-                if (len < 0 || pos + len > end) false else {
-                    pos += len
-                    true
+                2 -> {
+                    val len = readVarint32()
+                    if (len < 0 || pos + len > end) false else {
+                        pos += len
+                        true
+                    }
                 }
-            }
-            5 -> {
-                if (pos + 4 > end) false else {
-                    pos += 4
-                    true
+                5 -> {
+                    if (pos + 4 > end) false else {
+                        pos += 4
+                        true
+                    }
                 }
+                else -> false
             }
-            else -> false
         }
     }
 

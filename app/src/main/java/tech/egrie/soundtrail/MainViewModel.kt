@@ -1980,6 +1980,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
      *   library's own collection objects. Those land in [AppState.searchCollections] so the UI can
      *   offer "open on the server" rather than a play button that would fail.
      */
+    /** Searches YouTube Music songs for the pin editor's live dropdown, independent of the Search tab. */
+    suspend fun searchYouTubeSongs(query: String): List<TrackResult> =
+        youTubeMusic.searchTracks(query)
+
     fun search(query: String) {
         if (_state.value.searching) return
         val filter = _state.value.searchFilter
@@ -3309,11 +3313,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val link = MusicLinkParser.fromText(input.url)
         val point = input.point
         when {
-            input.title.isBlank() -> { notify("Add a song title first."); return false }
             link == null -> {
-                notify("Pick a song from YouTube Music or your Jellyfin server, or attach an audio file you own.")
+                notify("Search YouTube Music and pick a song, or paste a Jellyfin link.")
                 return false
             }
+            input.title.isBlank() -> { notify("Add a song title first."); return false }
             point == null || !point.isValid() -> {
                 notify("Find your location or enter valid coordinates."); return false
             }

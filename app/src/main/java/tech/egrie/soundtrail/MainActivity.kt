@@ -391,6 +391,7 @@ class MainActivity : ComponentActivity() {
                         onClearPlayHistory = model::clearPlayHistory
                     ),
                     onSavePin = model::addPin,
+                    onSearchYouTubeMusic = model::searchYouTubeSongs,
                     onNotice = model::notify,
                     onSearchPlaylists = model::searchYouTubePlaylists,
                     onImportPlaylist = model::importYouTubePlaylist,

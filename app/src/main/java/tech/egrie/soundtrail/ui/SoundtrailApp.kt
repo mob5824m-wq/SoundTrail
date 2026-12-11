@@ -188,6 +188,7 @@ internal fun SoundtrailApp(
     /** Starts a search result in the app's one player; every result is a song on the listener's server. */
     onPlayTrack: (TrackResult) -> Unit,
     onSavePin: (PinInput) -> Boolean,
+    onSearchYouTubeMusic: suspend (String) -> List<TrackResult>,
     onNotice: (String) -> Unit,
     onSearchPlaylists: (String) -> Unit,
     onImportPlaylist: (YouTubeMusicCollection) -> Unit,
@@ -310,6 +311,7 @@ internal fun SoundtrailApp(
                     locating = state.locating,
                     onBack = { draft = null },
                     onLocate = onLocate,
+                    onSearchYouTubeMusic = onSearchYouTubeMusic,
                     onSave = { input ->
                         if (onSavePin(input)) { draft = null; tab = Tab.PINS; true } else false
                     }
@@ -356,7 +358,7 @@ internal fun SoundtrailApp(
                     onOpenCollection = onOpenCollection
                 )
                 Tab.PINS -> PinsScreen(
-                    state, onNewPin = { draft = PinDraft() }, onLocate = onLocate,
+                    state, onLocate = onLocate,
                     onPlay = onPlay, onMap = onMap, onDelete = { pendingDelete = it },
                     onDropPin = { point ->
                         draft = PinDraft(lat = point.latitude, lon = point.longitude)
@@ -611,14 +613,15 @@ private fun LocationBanner(point: GeoPoint?, locating: Boolean, onLocate: () -> 
 
 @Composable
 private fun PinsScreen(
-    state: AppState, onNewPin: () -> Unit, onLocate: () -> Unit,
+    state: AppState, onLocate: () -> Unit,
     onPlay: (MusicPin) -> Unit, onMap: (GeoPoint) -> Unit, onDelete: (MusicPin) -> Unit,
     onDropPin: (GeoPoint) -> Unit,
     trails: TrailActions,
     onNewTrail: () -> Unit,
     onOpenInsights: () -> Unit
 ) {
-    var showingMap by rememberSaveable { mutableStateOf(false) }
+    // Open directly on the map; the second toggle tab shows the saved pins list.
+    var showingMap by rememberSaveable { mutableStateOf(true) }
     var findQuery by rememberSaveable { mutableStateOf("") }
     var focusedPin by rememberSaveable { mutableStateOf<String?>(null) }
     val ordered = remember(state.pins, state.location) { orderPins(state.pins, state.location) }
@@ -656,9 +659,8 @@ private fun PinsScreen(
             )
             ListMapToggle(showingMap) { showingMap = it }
         }
-        Spacer(Modifier.height(14.dp))
-        PrimaryButton("+  Add a song pin", onNewPin, Modifier.fillMaxWidth())
         if (state.location == null && state.pins.isNotEmpty() && !showingMap) {
+            Spacer(Modifier.height(6.dp))
             TextButton(onClick = onLocate) { Text("Locate me to sort by distance", color = Palette.primary) }
         }
         Spacer(Modifier.height(10.dp))
@@ -742,7 +744,7 @@ private fun PinsScreen(
                             Spacer(Modifier.height(10.dp))
                             Text("Your collection starts here", style = MaterialTheme.typography.titleLarge)
                             Spacer(Modifier.height(6.dp))
-                            Text("Save a song from YouTube Music or your Jellyfin server at your current location — or enter a place yourself.",
+                            Text("Long-press anywhere on the Map tab (or tap Pin on the map) to drop a soundspot.",
                                 color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
@@ -758,14 +760,14 @@ private fun PinsScreen(
     }
 }
 
-/** List or map — the map is where pins become a place instead of a feed. */
+/** Map or pins list — opens on the map first so pins live in place, with the list one tap over. */
 @Composable
 private fun ListMapToggle(showMap: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.clip(RoundedCornerShape(12.dp)).background(Palette.surface)
             .border(1.dp, Palette.border, RoundedCornerShape(12.dp))
     ) {
-        listOf(false to "List", true to "Map").forEach { (isMap, label) ->
+        listOf(true to "Map", false to "Pins").forEach { (isMap, label) ->
             val active = isMap == showMap
             Box(
                 Modifier.background(if (active) Palette.primary else Color.Transparent)

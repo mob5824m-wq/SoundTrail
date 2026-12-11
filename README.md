@@ -9,7 +9,7 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 ## Highlights
 
 - **Two music sources, plus local audio** — Stream directly from **YouTube Music** (no account or sign-in required) or connect your own self-hosted **Jellyfin** server (with optional offline downloads), or attach local audio files from your device.
-- **Interactive in-app map** — View all your soundspots on an OpenStreetMap vector map powered by the public [Overpass API](https://overpass-api.de/), search pins by title/artist/place, or long-press anywhere to drop a pin.
+- **Interactive in-app map** — View all your soundspots on an OpenStreetMap vector tile map powered by [OpenFreeMap](https://openfreemap.org/) (with [VersaTiles](https://versatiles.org/) fallback, no API key), search pins by title/artist/place, or long-press anywhere to drop a pin.
 - **Sound Trails** — Group two or more soundspots into an ordered walking or driving route, draw the path and numbered stops directly on the map, play the route in order, or enable **Walk mode** to advance tracks as you reach each stop.
 - **Mood mixes & entry taste quiz** — Describe how you feel (or tap a quick pick) to build a ranked mix on-device, search **YouTube Music**, **Jellyfin**, or **My library** for matching tracks, and optionally pair with a local **Ollama** server, **OpenAI-compatible** endpoint (including Arena), or **Google AI Studio** with explicit destination approval. A skippable, strictly local onboarding quiz (36 genres + type-to-pick on-device artist dropdown) gently tilts mixes by up to 12%.
 - **Sleep timer with gentle fade-out** — Set a 15 / 30 / 45 / 60 min countdown or *End of current track* right from the now-playing bar; volume ramps smoothly down over the final 15 seconds before pausing.
@@ -28,7 +28,7 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 | **YouTube Music** | **Built-in, no account required.** Searches and resolves audio streams on demand via InnerTube and plays inside Soundtrail. Tracks are stored as `ytmusic:track:<videoId>` references only; streams are never downloaded for keeps. Public playlists can be imported as snapshots. |
 | **Jellyfin** | Sign in to **your own** server (HTTPS or plain HTTP on a local network). Read-only search, in-app/background streaming, and authenticated offline downloads (capped at 250 MiB, governed by your server's permissions). Your password is never stored; the access token is encrypted in Android Keystore. |
 | **Local audio** | Attach audio files you own (`♪`) into private app storage for fully offline playback. Never cloud-synced or backed up. |
-| **Map data (Overpass API)** | Draws OpenStreetMap vector geometry fetched over HTTPS from `https://overpass-api.de/api/interpreter` for the visible map bounding box only, cached in memory. Pin coordinates stay on-device and are not sent in map queries. |
+| **Map tiles (OpenFreeMap / VersaTiles)** | Draws OpenStreetMap vector tiles fetched over HTTPS from [OpenFreeMap](https://openfreemap.org/) (`https://tiles.openfreemap.org/planet`, MIT, no API key) with automatic failover to [VersaTiles](https://versatiles.org/) (`https://tiles.versatiles.org/tiles/osm/tiles.json`, CC0/MIT), cached in memory. Requests carry only public `{z}/{x}/{y}` tile coordinates — pin coordinates stay strictly on-device. |
 | **Song lookup (TheAudioDB)** | Optional, free, no account. Looks up artist + title metadata (album, genre/mood tags) for prefilling pins or tagging untagged songs in mood mixes. |
 | **Mood AI (optional)** | Off by default. Supports **Ollama**, any **OpenAI-compatible** endpoint (OpenAI, OpenRouter, Arena, self-hosted), or **Google AI Studio** over HTTPS. Always asks explicit approval naming the provider and normalized endpoint before sending your mood prompt. Your library never leaves the phone. |
 | **Cloud sync (optional)** | End-to-end encrypted (AES-256-GCM) two-way sync for pins, playlists, and automations using a user-held 256-bit recovery key. Points to `https://soundtrail.duckdns.org` by default or any self-hosted instance (`server/`). HTTPS only. |
@@ -51,7 +51,7 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 
 | Permission | Why it's needed |
 | --- | --- |
-| `INTERNET` | YouTube Music, your Jellyfin server, Overpass API map data, optional cloud sync, ListenBrainz, TheAudioDB, or an opted-in mood model |
+| `INTERNET` | YouTube Music, your Jellyfin server, OpenFreeMap/VersaTiles vector map tiles, optional cloud sync, ListenBrainz, TheAudioDB, or an opted-in mood model |
 | `ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION` | Dropping pins at your location, distance sorting, Walk Mode, and opt-in automations |
 | `FOREGROUND_SERVICE_LOCATION` | Visible persistent notification while the opt-in automation watch is enabled |
 | `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Background audio playback with notification, lockscreen, Bluetooth, and car controls |
@@ -142,8 +142,8 @@ python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v  # release ver
 python3 -m unittest discover -s tools -p 'test_*.py' -v            # F-Droid gates
 ```
 
-JVM tests cover music-link parsing, YouTube Music InnerTube playback & playlist import, Overpass map geometry & caching, Sound Trails & Walk Mode, Sleep Timer fade curves, Listening Insights aggregation, Taste Quiz & privacy invariants, Mood engine/resolver/consent, E2EE cloud sync, ListenBrainz scrobbling, Android Auto browse/policy rules, backup allowlists, and source-inspection security checks (`CredentialLoggingTest`, `SecretStoreTest`, `BackupRulesTest`, `TastePrivacyTest`).
+JVM tests cover music-link parsing, YouTube Music InnerTube playback & playlist import, MVT vector tile decoding & caching, Sound Trails & Walk Mode, Sleep Timer fade curves, Listening Insights aggregation, Taste Quiz & privacy invariants, Mood engine/resolver/consent, E2EE cloud sync, ListenBrainz scrobbling, Android Auto browse/policy rules, backup allowlists, and source-inspection security checks (`CredentialLoggingTest`, `SecretStoreTest`, `BackupRulesTest`, `TastePrivacyTest`).
 
 ---
 
-**References:** [Jellyfin API](https://api.jellyfin.org/) · [TheAudioDB](https://www.theaudiodb.com/free_music_api) · [OpenStreetMap](https://www.openstreetmap.org/copyright) · [Overpass API](https://overpass-api.de/) · [ListenBrainz](https://listenbrainz.org/)
+**References:** [Jellyfin API](https://api.jellyfin.org/) · [TheAudioDB](https://www.theaudiodb.com/free_music_api) · [OpenStreetMap](https://www.openstreetmap.org/copyright) · [OpenFreeMap](https://openfreemap.org/) · [VersaTiles](https://versatiles.org/) · [ListenBrainz](https://listenbrainz.org/)

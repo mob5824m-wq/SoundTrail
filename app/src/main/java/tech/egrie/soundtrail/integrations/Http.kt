@@ -3,9 +3,13 @@ package tech.egrie.soundtrail.integrations
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.zip.GZIPInputStream
 
 internal data class HttpResponse(
     val code: Int,
@@ -43,6 +47,20 @@ internal data class HttpResponse(
         get() = header("retry-after")?.trim()?.toIntOrNull()?.takeIf { it in 0..86_400 }
 
     /** True for any 3xx. This app never follows a redirect, so one of these is always an error. */
+    val isRedirect: Boolean get() = code in 300..399
+}
+
+internal class HttpBytesResponse(
+    val code: Int,
+    val bytes: ByteArray,
+    val headers: Map<String, List<String>> = emptyMap()
+) {
+    fun header(name: String): String? =
+        headers[name.lowercase()]?.firstOrNull { it.isNotBlank() }
+
+    val retryAfterSeconds: Int?
+        get() = header("retry-after")?.trim()?.toIntOrNull()?.takeIf { it in 0..86_400 }
+
     val isRedirect: Boolean get() = code in 300..399
 }
 
@@ -108,6 +126,69 @@ internal suspend fun httpRequest(
     } finally {
         connection.disconnect()
     }
+}
+
+/**
+ * Binary counterpart to [httpRequest], applying the exact same [EndpointPolicy], no-redirect,
+ * system-trust-store, and zero-logging rules for binary payloads such as vector map tiles.
+ *
+ * Transparently gunzips gzip-encoded responses while capping both wire and decompressed sizes
+ * at [maxBytes] so a malformed or oversized response cannot exhaust memory.
+ */
+internal suspend fun httpRequestBytes(
+    address: String,
+    headers: Map<String, String> = emptyMap(),
+    connectTimeoutMs: Int = 10_000,
+    readTimeoutMs: Int = 10_000,
+    maxBytes: Int = 4 * 1024 * 1024,
+    transport: TransportRule = TransportRule.HTTPS
+): HttpBytesResponse = withContext(Dispatchers.IO) {
+    EndpointPolicy.requireSecureTransport(address, transport)
+    val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        instanceFollowRedirects = false
+        connectTimeout = connectTimeoutMs
+        readTimeout = readTimeoutMs
+        setRequestProperty("Accept", "*/*")
+        setRequestProperty("Accept-Encoding", "gzip")
+        setRequestProperty("Cache-Control", "no-store")
+        headers.forEach { (name, value) -> setRequestProperty(name, value) }
+    }
+    try {
+        val code = connection.responseCode
+        val responseHeaders = connection.headerFields.entries
+            .mapNotNull { (name, values) -> name?.lowercase()?.let { it to values.orEmpty() } }
+            .toMap()
+        if (code !in 200..299) {
+            return@withContext HttpBytesResponse(code, ByteArray(0), responseHeaders)
+        }
+        val raw = connection.inputStream?.use { readCapped(it, maxBytes) } ?: ByteArray(0)
+        // Check the gzip magic header rather than Content-Encoding alone so a transparently
+        // decompressed stream is never gunzipped a second time.
+        val isGzip = raw.size >= 2 && raw[0] == 0x1F.toByte() && raw[1] == 0x8B.toByte()
+        val payload = if (isGzip) {
+            GZIPInputStream(ByteArrayInputStream(raw)).use { readCapped(it, maxBytes) }
+        } else {
+            raw
+        }
+        HttpBytesResponse(code, payload, responseHeaders)
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun readCapped(input: InputStream, maxBytes: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(16 * 1024)
+    while (true) {
+        val read = input.read(buf)
+        if (read <= 0) break
+        val remaining = maxBytes - out.size()
+        if (remaining <= 0) break
+        out.write(buf, 0, minOf(read, remaining))
+        if (out.size() >= maxBytes) break
+    }
+    return out.toByteArray()
 }
 
 internal fun form(vararg params: Pair<String, String>): String = params.joinToString("&") { (key, value) ->

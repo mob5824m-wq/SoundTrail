@@ -157,8 +157,8 @@ produces no diff for a reviewer to undo.
 - **Anti-features.** Only `NonFreeNet` remains, covering the optional services that are not
   free software and cannot be self-hosted: YouTube Music's public endpoints, TheAudioDB song
   lookup, and whichever hosted AI provider the listener points the mood engine at. The in-app
-  map draws OpenStreetMap vector data from the free-software Overpass API
-  (`https://overpass-api.de/api/interpreter`), and Jellyfin, a local Ollama server and the sync
+  map draws OpenStreetMap vector tiles from the free-software OpenFreeMap project
+  (`https://tiles.openfreemap.org/planet`, with VersaTiles fallback), and Jellyfin, a local Ollama server and the sync
   server are all free software the listener hosts. `NonFreeAdd` was removed with the proprietary
   player hand-offs it described - there is no patched-player package name anywhere in the
   tree now, and the `<queries>` element declares an intent rather than a package, which is

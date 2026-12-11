@@ -3,7 +3,7 @@ Soundtrail saves songs as private, location-based pins on an in-app map, and it 
 Music comes from two places: YouTube Music, searched and streamed through its public endpoints with no account and no sign-in, and your own Jellyfin server. Audio files you attach yourself play too. Everything plays inside Soundtrail — nothing is handed to another app.
 
 Features:
-* Pins: save a song to a place and see it on the map. Map data loads from OpenStreetMap (Overpass API) only for the area on screen.
+* Pins: save a song to a place and see it on the map. Vector map tiles load from OpenStreetMap via OpenFreeMap (no API key) only for the area on screen.
 * Playlists and automations: a playlist can start near a saved spot, while you walk, run or drive, or within a time window. The opt-in watch shows a notification, and nothing plays without a tap.
 * Mood mixes on your device: describe how you feel, or tap a quick pick. A small, explainable engine scores the songs in your own pins and playlists. Optional model providers are off by default, and you approve each destination before any request is sent.
 * Jellyfin: sign in to your own server to search and play its music, and download tracks your account is allowed to get. Playback uses your server's authenticated stream, with direct play first and a transcode fallback.

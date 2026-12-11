@@ -291,8 +291,8 @@ public final class InnerTubeClient {
             return false;
         }
         String lower = url.toLowerCase(Locale.US);
-        return lower.contains("youtube.com/") || lower.contains("youtubei.googleapis.com/")
-                || lower.contains("googlevideo.com/");
+        // Only pace InnerTube API hosts; googlevideo.com serves static media/HLS manifests.
+        return lower.contains("youtube.com/") || lower.contains("youtubei.googleapis.com/");
     }
 
     /** Serialises YouTube requests so a burst of searches does not trigger 429s. */

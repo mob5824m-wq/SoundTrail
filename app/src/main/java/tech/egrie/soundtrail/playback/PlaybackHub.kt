@@ -462,20 +462,22 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
             val playback = youTubeMusic.resolve(videoId)
             // The user may have started something else while we were resolving.
             if (queue.current?.mediaId != entry.mediaId) return false
-            val headers = playback.headers.ifEmpty { emptyMap() }
-            player.playUrls(
+            player.playSources(
                 title = playback.title.ifBlank { entry.title },
                 artist = playback.author.ifBlank { entry.artist },
                 itemId = entry.mediaId,
-                urls = playback.urls,
-                provider = MusicProvider.YOUTUBE_MUSIC,
-                headers = headers
+                streamSources = playback.sources.map { StreamSource(it.url, it.headers) },
+                provider = MusicProvider.YOUTUBE_MUSIC
             )
             true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fail(e.message?.takeIf { it.isNotBlank() } ?: "Couldn't play ${entry.title} from YouTube Music.")
+            val reason = e.message?.takeIf { it.isNotBlank() } ?: "Couldn't play ${entry.title} from YouTube Music."
+            if (queue.current?.mediaId == entry.mediaId) {
+                player.failBuffering(entry.mediaId, reason)
+            }
+            fail(reason)
         }
     }
 

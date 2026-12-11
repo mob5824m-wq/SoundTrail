@@ -4,7 +4,7 @@ AntiFeatures:
       self-hosted - YouTube Music, searched and streamed through Google's public endpoints
       and the default search provider; TheAudioDB song lookup; and whatever AI provider
       you point the mood engine at (OpenAI, Google Gemini or Arena AI). Jellyfin,
-      a local Ollama server, the sync server and the OpenStreetMap Overpass API used
+      a local Ollama server, the sync server and the OpenFreeMap vector tiles used
       for the in-app map are free software. YouTube Music needs no account and sends
       no sign-in, and each of the three can be avoided - choose Jellyfin for search,
       leave song lookup off, and keep the mood reading on-device. ListenBrainz scrobbling

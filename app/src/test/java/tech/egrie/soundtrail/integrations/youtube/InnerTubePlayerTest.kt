@@ -115,7 +115,103 @@ class InnerTubePlayerTest {
         assertEquals("https://rr1.googlevideo.com/videoplayback?itag=140", stream.url)
         assertEquals("VISIONOS", stream.sourceLabel)
         assertEquals(InnerTubeClient.VISIONOS.userAgent, stream.headers["User-Agent"])
+        assertEquals("bytes=0-", stream.headers["Range"])
         assertEquals("audio/mp4", stream.mimeType)
+    }
+
+    @Test fun `parsePlayer populates fallback options and omits Range on HLS streams`() {
+        val response = JSONObject()
+            .put("playabilityStatus", JSONObject().put("status", "OK"))
+            .put(
+                "videoDetails",
+                JSONObject()
+                    .put("videoId", "J7p4bzqLvCw")
+                    .put("title", "Blinding Lights")
+                    .put("author", "The Weeknd")
+                    .put("lengthSeconds", "201")
+            )
+            .put(
+                "streamingData",
+                JSONObject()
+                    .put(
+                        "adaptiveFormats",
+                        JSONArray()
+                            .put(
+                                JSONObject()
+                                    .put("itag", 140)
+                                    .put("mimeType", "audio/mp4; codecs=\"mp4a.40.2\"")
+                                    .put("averageBitrate", 129500)
+                                    .put("url", "https://rr1.googlevideo.com/videoplayback?itag=140")
+                            )
+                            .put(
+                                JSONObject()
+                                    .put("itag", 251)
+                                    .put("mimeType", "audio/webm; codecs=\"opus\"")
+                                    .put("averageBitrate", 128900)
+                                    .put("url", "https://rr1.googlevideo.com/videoplayback?itag=251")
+                            )
+                    )
+                    .put("hlsManifestUrl", "https://manifest.googlevideo.com/api/manifest/hls_variant/master.m3u8")
+            )
+
+        val stream = YouTubeMusicApi.parsePlayer(
+            response,
+            "J7p4bzqLvCw",
+            InnerTubeClient.VISIONOS,
+            YouTubeMusicApi.DEFAULT_TARGET_BITRATE
+        )
+        assertNotNull(stream)
+        val options = stream.allOptions()
+        assertEquals(4, options.size)
+        assertEquals("https://rr1.googlevideo.com/videoplayback?itag=140", options[0].url)
+        assertEquals("bytes=0-", options[0].headers["Range"])
+        assertEquals("https://rr1.googlevideo.com/videoplayback?itag=251", options[1].url)
+        assertEquals("bytes=0-", options[1].headers["Range"])
+        assertEquals("https://manifest.googlevideo.com/api/manifest/hls_variant/master.m3u8", options[2].url)
+        assertNull(options[2].headers["Range"])
+        assertEquals("https://rr1.googlevideo.com/videoplayback?itag=140", options[3].url)
+        assertNull(options[3].headers["Range"])
+
+        val hlsOnlyResponse = JSONObject()
+            .put("playabilityStatus", JSONObject().put("status", "OK"))
+            .put(
+                "videoDetails",
+                JSONObject()
+                    .put("videoId", "J7p4bzqLvCw")
+                    .put("title", "Blinding Lights")
+                    .put("author", "The Weeknd")
+                    .put("lengthSeconds", "201")
+            )
+            .put(
+                "streamingData",
+                JSONObject().put("hlsManifestUrl", "https://manifest.googlevideo.com/api/manifest/hls_variant/master.m3u8")
+            )
+        val hlsStream = YouTubeMusicApi.parsePlayer(
+            hlsOnlyResponse,
+            "J7p4bzqLvCw",
+            InnerTubeClient.IOS,
+            YouTubeMusicApi.DEFAULT_TARGET_BITRATE
+        )
+        assertNotNull(hlsStream)
+        assertTrue(hlsStream.hls)
+        assertNull(hlsStream.headers["Range"])
+    }
+
+    @Test fun `parseBestAudioHlsUri selects 128k AAC itag 234 over 48k HE-AAC itag 233`() {
+        val master = """
+            #EXTM3U
+            #EXT-X-INDEPENDENT-SEGMENTS
+            #EXT-X-MEDIA:URI="https://manifest.googlevideo.com/api/manifest/hls_playlist/itag/233/playlist/index.m3u8",TYPE=AUDIO,GROUP-ID="233",NAME="Default",DEFAULT=YES
+            #EXT-X-MEDIA:URI="https://manifest.googlevideo.com/api/manifest/hls_playlist/itag/234/playlist/index.m3u8",TYPE=AUDIO,GROUP-ID="234",NAME="Default",DEFAULT=YES
+            #EXT-X-STREAM-INF:BANDWIDTH=600000,AUDIO="234"
+            https://manifest.googlevideo.com/api/manifest/hls_playlist/itag/270/playlist/index.m3u8
+        """.trimIndent()
+        assertEquals(
+            "https://manifest.googlevideo.com/api/manifest/hls_playlist/itag/234/playlist/index.m3u8",
+            YouTubeMusicApi.parseBestAudioHlsUri(master)
+        )
+        assertEquals("", YouTubeMusicApi.parseBestAudioHlsUri("#EXTM3U\n"))
+        assertEquals("", YouTubeMusicApi.parseBestAudioHlsUri(null))
     }
 
     @Test fun `parsePlayer flags LOGIN_REQUIRED bot checks on the thrown exception`() {

@@ -31,15 +31,23 @@ data class YouTubeMusicPlaylistTrack(
     val durationMs: Long?
 )
 
+/** One candidate YouTube Music stream URL paired with its own HTTP headers. */
+data class YouTubeMusicStreamSource(
+    val url: String,
+    val headers: Map<String, String> = emptyMap()
+)
+
 /** Resolved YouTube Music stream, ready for [tech.egrie.soundtrail.playback.JellyfinPlayer]. */
 data class YouTubeMusicPlayback(
-    val urls: List<String>,
-    val headers: Map<String, String>,
+    val sources: List<YouTubeMusicStreamSource>,
     val title: String,
     val author: String,
     val artworkUrl: String,
     val durationSec: Long
-)
+) {
+    val urls: List<String> get() = sources.map { it.url }
+    val headers: Map<String, String> get() = sources.firstOrNull()?.headers.orEmpty()
+}
 
 /**
  * Searches and resolves tracks from YouTube Music through public InnerTube endpoints.
@@ -253,13 +261,15 @@ class YouTubeMusicService(context: Context) {
             }
         }
 
-    /** Resolves a video id into a playable stream URL. Throws on failure. */
+    /** Resolves a video id into playable stream candidates. Throws on failure. */
     suspend fun resolve(videoId: String): YouTubeMusicPlayback = withContext(Dispatchers.IO) {
         val stream: YtStream = api.resolve(videoId)
-        if (!stream.hasStream()) throw IllegalStateException("No playable stream for this track.")
+        val options = stream.allOptions()
+        if (options.isEmpty()) throw IllegalStateException("No playable stream for this track.")
         YouTubeMusicPlayback(
-            urls = listOf(stream.url),
-            headers = stream.headers.toMap(),
+            sources = options.map { option ->
+                YouTubeMusicStreamSource(url = option.url, headers = option.headers.toMap())
+            },
             title = stream.title.orEmpty(),
             author = stream.author.orEmpty(),
             artworkUrl = stream.artworkUrl.orEmpty(),

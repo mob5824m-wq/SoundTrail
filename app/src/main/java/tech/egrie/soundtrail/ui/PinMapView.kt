@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,7 +52,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import tech.egrie.soundtrail.data.GeoPoint
 import tech.egrie.soundtrail.data.MusicPin
 import tech.egrie.soundtrail.integrations.MusicProvider
@@ -58,37 +65,78 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log2
+import kotlin.math.pow
 
-private enum class MapLoadState { IDLE, LOADING, ZOOM_IN, RATE_LIMITED, OFFLINE }
+private enum class MapLoadState { IDLE, LOADING, OFFLINE }
 
 /** Dark cartographic accents matched to [Palette] so pins stay the brightest layer. */
 private object MapPalette {
     val graticule = Color(0xFF17191E)
-    val park = Color(0xFF17231A)
-    val waterArea = Color(0xFF132436)
-    val waterway = Color(0xFF1E3A56)
-    val buildingFill = Color(0xFF1C1F26)
-    val buildingStroke = Color(0xFF272B35)
-    val railway = Color(0xFF393E4A)
-    val roadMinor = Color(0xFF23262E)
-    val roadResidential = Color(0xFF2D313B)
-    val roadTertiary = Color(0xFF393F4C)
-    val roadSecondary = Color(0xFF474E5E)
-    val roadPrimary = Color(0xFF596275)
-    val roadMotorway = Color(0xFF707B92)
+    val park = Color(0xFF17261C)
+    val waterArea = Color(0xFF12263A)
+    val waterway = Color(0xFF1E3E5C)
+    val buildingFill = Color(0xFF1C2028)
+    val buildingStroke = Color(0xFF282D38)
+    val boundary = Color(0xFF343A48)
+    val railway = Color(0xFF3B4150)
+    val roadMinor = Color(0xFF252932)
+    val roadResidential = Color(0xFF313642)
+    val roadTertiary = Color(0xFF3E4554)
+    val roadSecondary = Color(0xFF4D5668)
+    val roadPrimary = Color(0xFF606B80)
+    val roadMotorway = Color(0xFF77849E)
+    val waterLabel = Color(0xFF5D87AD)
+}
+
+/** Visible tile grid at the 512px-equivalent vector zoom level for a viewport. */
+private data class VisibleTileGrid(
+    val z: Int,
+    val slotSize: Double,
+    val centerWorldX: Double,
+    val centerWorldY: Double,
+    val xs: IntRange,
+    val ys: IntRange
+)
+
+private fun computeVisibleGrid(
+    center: GeoPoint,
+    zoom: Double,
+    width: Double,
+    height: Double
+): VisibleTileGrid? {
+    if (width <= 0.0 || height <= 0.0) return null
+    // Vector tiles carry 4096x4096 coordinates (512px-equivalent detail), so stepping one zoom
+    // below floor(zoom) matches MapLibre's density and cuts tile requests by 4x on high-DPI phones.
+    val tileZ = (floor(zoom).toInt() - 1)
+        .coerceIn(VectorTileMap.MIN_TILE_ZOOM, VectorTileMap.MAX_TILE_ZOOM)
+    val slotSize = MapMath.TILE_SIZE * 2.0.pow(zoom - tileZ)
+    val centerPx = MapMath.worldPixel(center.latitude, center.longitude, zoom)
+    val x0 = floor((centerPx.first - width / 2.0) / slotSize).toInt()
+    val x1 = floor((centerPx.first + width / 2.0) / slotSize).toInt()
+    val maxRow = (1 shl tileZ) - 1
+    val y0 = floor((centerPx.second - height / 2.0) / slotSize).toInt().coerceIn(0, maxRow)
+    val y1 = floor((centerPx.second + height / 2.0) / slotSize).toInt().coerceIn(0, maxRow)
+    return VisibleTileGrid(
+        z = tileZ,
+        slotSize = slotSize,
+        centerWorldX = centerPx.first,
+        centerWorldY = centerPx.second,
+        xs = x0..x1,
+        ys = y0..y1
+    )
 }
 
 /**
  * An interactive OpenStreetMap map of the user's pins, drawn entirely on-device from
- * vector geometry fetched via the Overpass API (`https://overpass-api.de/api/interpreter`):
- * parks, water, buildings, roads, railways and place labels are projected directly onto a
- * Compose Canvas, then provider-coloured pin markers, the user's fix, and the selected-pin
- * card are drawn on top.
+ * free-software vector tiles (OpenFreeMap, with VersaTiles fallback — no API key):
+ * oceans, lakes, parks, buildings, borders, railways, roads and place labels are decoded
+ * in pure Kotlin and projected directly onto a Compose Canvas, then provider-coloured pin
+ * markers, the user's fix, and the selected-pin card are drawn on top.
  *
  * Gestures: drag to pan, pinch or double-tap to zoom (anchored under the finger), tap a
  * marker to select it, tap empty map to deselect, long-press to drop a new pin there.
- * Viewing the map queries Overpass for the visible bounding box only — pin coordinates are
- * never sent — and snapshots stay in memory only.
+ * Viewing the map requests only public `{z}/{x}/{y}` vector tiles — pin coordinates are
+ * never sent — and tiles stay in memory only.
  */
 @Composable
 internal fun PinMapView(
@@ -109,11 +157,13 @@ internal fun PinMapView(
     var zoom by remember { mutableStateOf(MapMath.MIN_ZOOM) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var userMoved by remember { mutableStateOf(false) }
-    var mapVersion by remember { mutableStateOf(0) }
+    var mapVersion by remember { mutableIntStateOf(0) }
     var loadState by remember { mutableStateOf(MapLoadState.IDLE) }
-    var nextAllowedAtMs by remember { mutableLongStateOf(0L) }
+    var attribution by remember { mutableStateOf(VectorTileMap.activeAttribution()) }
+    var nextRetryAtMs by remember { mutableLongStateOf(0L) }
+    var retryNonce by remember { mutableIntStateOf(0) }
 
-    val cache = remember { OverpassCache() }
+    val cache = remember { VectorTileCache(maxEntries = 64) }
 
     val badgeTextPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -177,49 +227,69 @@ internal fun PinMapView(
         if (selectedId != null && pins.none { it.id == selectedId }) selectedId = null
     }
 
-    // Debounced Overpass fetch for the settled viewport. Small pans stay inside the padded
-    // snapshot already cached in memory and issue no network request at all.
-    LaunchedEffect(viewSize.width, viewSize.height, center, zoom) {
+    // Fetch missing vector tiles for the settled viewport concurrently (up to 4 in flight).
+    LaunchedEffect(viewSize.width, viewSize.height, center, zoom, retryNonce) {
         if (viewSize.width <= 0f || viewSize.height <= 0f) return@LaunchedEffect
-        val viewport = OverpassMap.viewportBounds(
+        val grid = computeVisibleGrid(
             center, zoom, viewSize.width.toDouble(), viewSize.height.toDouble()
         ) ?: return@LaunchedEffect
-        val detail = OverpassMap.detailFor(zoom, viewport)
-        if (detail == null) {
-            loadState = MapLoadState.ZOOM_IN
-            return@LaunchedEffect
+
+        val missing = LinkedHashSet<TileCoord>()
+        var hasAnyCoverage = false
+        for (ty in grid.ys) {
+            for (tx in grid.xs) {
+                val coord = TileCoord.normalized(grid.z, tx, ty) ?: continue
+                if (cache.get(coord) == null) {
+                    missing.add(coord)
+                }
+                if (cache.findBest(coord) != null) {
+                    hasAnyCoverage = true
+                }
+            }
         }
-        if (cache.isCovered(viewport, detail)) {
+        if (missing.isEmpty()) {
             loadState = MapLoadState.IDLE
             return@LaunchedEffect
         }
+
         delay(FETCH_DEBOUNCE_MS)
-        val waitMs = nextAllowedAtMs - System.currentTimeMillis()
+        val waitMs = nextRetryAtMs - System.currentTimeMillis()
         if (waitMs > 0L) {
-            delay(waitMs.coerceAtMost(MAX_BACKOFF_MS))
+            delay(waitMs.coerceAtMost(FAILURE_BACKOFF_MS))
         }
-        loadState = MapLoadState.LOADING
-        val queryBounds = viewport.padded(
-            factor = 1.35,
-            maxLatSpan = detail.maxLatSpan,
-            maxLonSpan = detail.maxLonSpan
-        )
-        nextAllowedAtMs = System.currentTimeMillis() + MIN_REQUEST_INTERVAL_MS
-        when (val result = OverpassMap.fetchRegion(queryBounds, detail)) {
-            is OverpassFetchResult.Success -> {
-                cache.put(result.snapshot)
-                mapVersion++
-                loadState = MapLoadState.IDLE
+        if (!hasAnyCoverage) {
+            loadState = MapLoadState.LOADING
+        }
+
+        var succeeded = 0
+        var failed = 0
+        val gate = Semaphore(MAX_CONCURRENT_TILES)
+        coroutineScope {
+            missing.take(MAX_TILES_PER_VIEWPORT).map { coord ->
+                async {
+                    gate.withPermit {
+                        val result = VectorTileMap.fetchTile(coord)
+                        if (result is VectorTileFetchResult.Success) {
+                            cache.put(result.tile)
+                            attribution = VectorTileMap.activeAttribution()
+                            mapVersion++
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                }
+            }.awaitAll().forEach { ok ->
+                if (ok) succeeded++ else failed++
             }
-            is OverpassFetchResult.RateLimited -> {
-                val backoffMs = result.retryAfterSeconds.coerceIn(5, 60) * 1000L
-                nextAllowedAtMs = System.currentTimeMillis() + backoffMs
-                loadState = MapLoadState.RATE_LIMITED
-            }
-            is OverpassFetchResult.Failed -> {
-                nextAllowedAtMs = System.currentTimeMillis() + FAILURE_BACKOFF_MS
-                loadState = MapLoadState.OFFLINE
-            }
+        }
+
+        if (succeeded > 0) {
+            nextRetryAtMs = 0L
+            loadState = MapLoadState.IDLE
+        } else if (failed > 0) {
+            nextRetryAtMs = System.currentTimeMillis() + FAILURE_BACKOFF_MS
+            loadState = if (hasAnyCoverage) MapLoadState.IDLE else MapLoadState.OFFLINE
         }
     }
 
@@ -318,20 +388,11 @@ internal fun PinMapView(
             if (width <= 0.0 || height <= 0.0) return@Canvas
             drawRect(Palette.background)
 
-            @Suppress("UNUSED_EXPRESSION") mapVersion // read so fresh Overpass snapshots trigger redraw
-            val viewport = OverpassMap.viewportBounds(center, zoom, width, height)
-            if (viewport != null) {
-                drawGraticule(viewport, center, zoom, width, height)
-                val ways = cache.collectWays(viewport)
-                if (ways.isNotEmpty()) {
-                    drawOverpassWays(ways, center, zoom, width, height)
-                }
-                val places = cache.collectPlaces(viewport)
-                if (places.isNotEmpty()) {
-                    drawPlaceLabels(
-                        places, center, zoom, width, height, labelHaloPaint, labelFillPaint
-                    )
-                }
+            @Suppress("UNUSED_EXPRESSION") mapVersion // read so freshly decoded tiles trigger redraw
+            drawGraticule(center, zoom, width, height)
+            val grid = computeVisibleGrid(center, zoom, width, height)
+            if (grid != null) {
+                drawVectorTiles(grid, cache, zoom, width, height, labelHaloPaint, labelFillPaint)
             }
 
             // The user's own fix, when location permission has produced one.
@@ -481,7 +542,7 @@ internal fun PinMapView(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                "© OpenStreetMap · Overpass API",
+                attribution,
                 color = Palette.text.copy(alpha = .65f), fontSize = 10.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -492,11 +553,17 @@ internal fun PinMapView(
             val statusText = when (loadState) {
                 MapLoadState.IDLE -> null
                 MapLoadState.LOADING -> "Loading map…"
-                MapLoadState.ZOOM_IN -> "Zoom in for street map"
-                MapLoadState.RATE_LIMITED -> "Overpass busy — retrying"
-                MapLoadState.OFFLINE -> "Map offline"
+                MapLoadState.OFFLINE -> "Map offline · Tap to retry"
             }
             if (statusText != null) {
+                val retryModifier = if (loadState == MapLoadState.OFFLINE) {
+                    Modifier.clickable {
+                        nextRetryAtMs = 0L
+                        retryNonce++
+                    }
+                } else {
+                    Modifier
+                }
                 Text(
                     statusText,
                     color = Palette.secondary, fontSize = 10.sp,
@@ -504,6 +571,7 @@ internal fun PinMapView(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .background(Palette.surface.copy(alpha = .78f))
+                        .then(retryModifier)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
@@ -527,10 +595,10 @@ private fun MapControl(label: String, contentDescription: String, onClick: () ->
 /** How close the map is when it is aimed at one soundspot. */
 private const val FOCUS_ZOOM = 15.0
 
-private const val FETCH_DEBOUNCE_MS = 450L
-private const val MIN_REQUEST_INTERVAL_MS = 1_200L
-private const val FAILURE_BACKOFF_MS = 8_000L
-private const val MAX_BACKOFF_MS = 30_000L
+private const val FETCH_DEBOUNCE_MS = 120L
+private const val FAILURE_BACKOFF_MS = 5_000L
+private const val MAX_CONCURRENT_TILES = 4
+private const val MAX_TILES_PER_VIEWPORT = 24
 
 /** Pin colours match the pills used everywhere else in Soundtrail. */
 private fun pinColor(provider: MusicProvider): Color = when (provider) {
@@ -540,12 +608,21 @@ private fun pinColor(provider: MusicProvider): Color = when (provider) {
 
 /** Draws subtle latitude/longitude reference lines scaled to [zoom]. */
 private fun DrawScope.drawGraticule(
-    viewport: OverpassBounds,
     center: GeoPoint,
     zoom: Double,
     width: Double,
     height: Double
 ) {
+    val worldSize = MapMath.worldSize(zoom)
+    val centerPx = MapMath.worldPixel(center.latitude, center.longitude, zoom)
+    val topY = (centerPx.second - height / 2.0).coerceIn(0.0, worldSize)
+    val bottomY = (centerPx.second + height / 2.0).coerceIn(0.0, worldSize)
+    val north = MapMath.pointAt(centerPx.first, topY, zoom).latitude
+    val south = MapMath.pointAt(centerPx.first, bottomY, zoom).latitude
+    val west = ((centerPx.first - width / 2.0) / worldSize * 360.0 - 180.0).coerceIn(-180.0, 180.0)
+    val east = ((centerPx.first + width / 2.0) / worldSize * 360.0 - 180.0).coerceIn(-180.0, 180.0)
+    if (south >= north || west >= east) return
+
     val step = when {
         zoom < 4.0 -> 30.0
         zoom < 6.0 -> 15.0
@@ -557,8 +634,8 @@ private fun DrawScope.drawGraticule(
         else -> 0.0025
     }
     val stroke = 1f
-    val firstLon = ceil(viewport.west / step).toInt()
-    val lastLon = floor(viewport.east / step).toInt()
+    val firstLon = ceil(west / step).toInt()
+    val lastLon = floor(east / step).toInt()
     for (i in firstLon..lastLon) {
         val lon = i * step
         val x = MapMath.screenOffset(GeoPoint(center.latitude, lon), center, zoom, width, height).first.toFloat()
@@ -566,8 +643,8 @@ private fun DrawScope.drawGraticule(
             drawLine(MapPalette.graticule, Offset(x, 0f), Offset(x, size.height), strokeWidth = stroke)
         }
     }
-    val firstLat = ceil(viewport.south / step).toInt()
-    val lastLat = floor(viewport.north / step).toInt()
+    val firstLat = ceil(south / step).toInt()
+    val lastLat = floor(north / step).toInt()
     for (i in firstLat..lastLat) {
         val lat = i * step
         val y = MapMath.screenOffset(GeoPoint(lat, center.longitude), center, zoom, width, height).second.toFloat()
@@ -577,84 +654,146 @@ private fun DrawScope.drawGraticule(
     }
 }
 
-/** Projects and renders cached OpenStreetMap ways back-to-front on the Compose Canvas. */
-private fun DrawScope.drawOverpassWays(
-    ways: List<MapWay>,
-    center: GeoPoint,
+private data class ScreenLabel(
+    val name: String,
+    val rank: LabelRank,
+    val priority: Int,
+    val x: Float,
+    val y: Float
+)
+
+/** Projects and renders cached vector tiles (with parent-tile fallback) onto the Compose Canvas. */
+private fun DrawScope.drawVectorTiles(
+    grid: VisibleTileGrid,
+    cache: VectorTileCache,
     zoom: Double,
     width: Double,
-    height: Double
+    height: Double,
+    haloPaint: Paint,
+    fillPaint: Paint
 ) {
-    val zoomScale = ((zoom - 11.0).coerceIn(0.0, 6.0) / 6.0).toFloat()
-    val wrapJumpLimit = (width * 0.75).toFloat()
+    val zoomScale = ((zoom - 10.0).coerceIn(0.0, 7.0) / 7.0).toFloat()
     val path = Path()
-    for (way in ways) {
-        val points = way.points
-        if (points.size < 2) continue
-        path.reset()
-        var prevX = 0f
-        var started = false
-        for (index in 0 until points.size) {
-            val pt = points[index]
-            val (sx, sy) = MapMath.screenOffset(pt, center, zoom, width, height)
-            val x = sx.toFloat()
-            val y = sy.toFloat()
-            if (!started || abs(x - prevX) > wrapJumpLimit) {
-                path.moveTo(x, y)
-                started = true
-            } else {
-                path.lineTo(x, y)
+    val screenLabels = ArrayList<ScreenLabel>(48)
+    val seenLabelKeys = HashSet<String>()
+    val side = 1 shl grid.z
+
+    for (ty in grid.ys) {
+        for (rawTx in grid.xs) {
+            val coord = TileCoord.normalized(grid.z, rawTx, ty) ?: continue
+            val tile = cache.findBest(coord) ?: continue
+
+            val slotLeft = (rawTx * grid.slotSize - grid.centerWorldX + width / 2.0).toFloat()
+            val slotTop = (ty * grid.slotSize - grid.centerWorldY + height / 2.0).toFloat()
+            val slotSizeF = grid.slotSize.toFloat()
+
+            val dz = (grid.z - tile.coord.z).coerceAtLeast(0)
+            val factor = 1 shl dz
+            val wrappedX = ((rawTx % side) + side) % side
+            val subX = wrappedX and (factor - 1)
+            val subY = ty and (factor - 1)
+            val tileOriginX = slotLeft - subX * slotSizeF
+            val tileOriginY = slotTop - subY * slotSizeF
+            val tileScale = (slotSizeF * factor) / tile.extent.toFloat()
+
+            clipRect(
+                left = slotLeft,
+                top = slotTop,
+                right = slotLeft + slotSizeF + 0.5f,
+                bottom = slotTop + slotSizeF + 0.5f
+            ) {
+                for (shape in tile.shapes) {
+                    if (shape.kind == VectorFeatureKind.BUILDING && zoom < 14.5) continue
+                    path.reset()
+                    for (ring in shape.rings) {
+                        if (ring.size < 4) continue
+                        path.moveTo(
+                            tileOriginX + ring[0] * tileScale,
+                            tileOriginY + ring[1] * tileScale
+                        )
+                        var i = 2
+                        while (i + 1 < ring.size) {
+                            path.lineTo(
+                                tileOriginX + ring[i] * tileScale,
+                                tileOriginY + ring[i + 1] * tileScale
+                            )
+                            i += 2
+                        }
+                        if (shape.kind.isArea) path.close()
+                    }
+                    if (shape.kind.isArea) {
+                        drawPath(path, color = areaFillColor(shape.kind), style = Fill)
+                        if (shape.kind == VectorFeatureKind.BUILDING) {
+                            drawPath(
+                                path,
+                                color = MapPalette.buildingStroke,
+                                style = Stroke(width = 0.75.dp.toPx())
+                            )
+                        }
+                    } else {
+                        drawPath(
+                            path,
+                            color = lineStrokeColor(shape.kind),
+                            style = Stroke(
+                                width = lineWidthDp(shape.kind, zoomScale).dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
+                }
             }
-            prevX = x
-        }
-        if (way.kind.isArea && way.closed) {
-            path.close()
-            drawPath(path, color = areaFillColor(way.kind), style = Fill)
-            if (way.kind == MapFeatureKind.BUILDING) {
-                drawPath(path, color = MapPalette.buildingStroke, style = Stroke(width = 0.75.dp.toPx()))
+
+            // Collect interior labels once per tile slot for a clean, unclipped label pass on top.
+            for (label in tile.labels) {
+                if (label.x < 0 || label.x > tile.extent || label.y < 0 || label.y > tile.extent) continue
+                val lx = tileOriginX + label.x * tileScale
+                val ly = tileOriginY + label.y * tileScale
+                if (lx < 24f || lx > size.width - 24f || ly < 24f || ly > size.height - 24f) continue
+                val key = "${label.rank.ordinal}:${label.name}"
+                if (seenLabelKeys.add(key)) {
+                    screenLabels.add(ScreenLabel(label.name, label.rank, label.priority, lx, ly))
+                }
             }
-        } else {
-            drawPath(
-                path,
-                color = lineStrokeColor(way.kind),
-                style = Stroke(
-                    width = lineWidthDp(way.kind, zoomScale).dp.toPx(),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round
-                )
-            )
         }
+    }
+
+    if (screenLabels.isNotEmpty()) {
+        screenLabels.sortWith(compareBy<ScreenLabel> { it.rank.ordinal }.thenBy { it.priority })
+        drawScreenLabels(screenLabels, haloPaint, fillPaint)
     }
 }
 
-private fun areaFillColor(kind: MapFeatureKind): Color = when (kind) {
-    MapFeatureKind.PARK -> MapPalette.park
-    MapFeatureKind.WATER_AREA -> MapPalette.waterArea
-    MapFeatureKind.BUILDING -> MapPalette.buildingFill
+private fun areaFillColor(kind: VectorFeatureKind): Color = when (kind) {
+    VectorFeatureKind.WATER_AREA -> MapPalette.waterArea
+    VectorFeatureKind.PARK -> MapPalette.park
+    VectorFeatureKind.BUILDING -> MapPalette.buildingFill
     else -> Color.Transparent
 }
 
-private fun lineStrokeColor(kind: MapFeatureKind): Color = when (kind) {
-    MapFeatureKind.WATERWAY -> MapPalette.waterway
-    MapFeatureKind.RAILWAY -> MapPalette.railway
-    MapFeatureKind.ROAD_MINOR -> MapPalette.roadMinor
-    MapFeatureKind.ROAD_RESIDENTIAL -> MapPalette.roadResidential
-    MapFeatureKind.ROAD_TERTIARY -> MapPalette.roadTertiary
-    MapFeatureKind.ROAD_SECONDARY -> MapPalette.roadSecondary
-    MapFeatureKind.ROAD_PRIMARY -> MapPalette.roadPrimary
-    MapFeatureKind.ROAD_MOTORWAY -> MapPalette.roadMotorway
+private fun lineStrokeColor(kind: VectorFeatureKind): Color = when (kind) {
+    VectorFeatureKind.WATERWAY -> MapPalette.waterway
+    VectorFeatureKind.BOUNDARY -> MapPalette.boundary
+    VectorFeatureKind.RAILWAY -> MapPalette.railway
+    VectorFeatureKind.ROAD_MINOR -> MapPalette.roadMinor
+    VectorFeatureKind.ROAD_RESIDENTIAL -> MapPalette.roadResidential
+    VectorFeatureKind.ROAD_TERTIARY -> MapPalette.roadTertiary
+    VectorFeatureKind.ROAD_SECONDARY -> MapPalette.roadSecondary
+    VectorFeatureKind.ROAD_PRIMARY -> MapPalette.roadPrimary
+    VectorFeatureKind.ROAD_MOTORWAY -> MapPalette.roadMotorway
     else -> MapPalette.roadMinor
 }
 
-private fun lineWidthDp(kind: MapFeatureKind, zoomScale: Float): Float = when (kind) {
-    MapFeatureKind.WATERWAY -> 1.6f + zoomScale * 2.4f
-    MapFeatureKind.RAILWAY -> 1.0f + zoomScale * 0.8f
-    MapFeatureKind.ROAD_MINOR -> 0.8f + zoomScale * 1.0f
-    MapFeatureKind.ROAD_RESIDENTIAL -> 1.2f + zoomScale * 2.0f
-    MapFeatureKind.ROAD_TERTIARY -> 1.6f + zoomScale * 2.6f
-    MapFeatureKind.ROAD_SECONDARY -> 2.1f + zoomScale * 3.1f
-    MapFeatureKind.ROAD_PRIMARY -> 2.6f + zoomScale * 3.6f
-    MapFeatureKind.ROAD_MOTORWAY -> 3.2f + zoomScale * 4.0f
+private fun lineWidthDp(kind: VectorFeatureKind, zoomScale: Float): Float = when (kind) {
+    VectorFeatureKind.WATERWAY -> 1.4f + zoomScale * 2.2f
+    VectorFeatureKind.BOUNDARY -> 1.0f + zoomScale * 0.5f
+    VectorFeatureKind.RAILWAY -> 0.9f + zoomScale * 0.8f
+    VectorFeatureKind.ROAD_MINOR -> 0.75f + zoomScale * 0.9f
+    VectorFeatureKind.ROAD_RESIDENTIAL -> 1.1f + zoomScale * 1.9f
+    VectorFeatureKind.ROAD_TERTIARY -> 1.5f + zoomScale * 2.5f
+    VectorFeatureKind.ROAD_SECONDARY -> 2.0f + zoomScale * 3.0f
+    VectorFeatureKind.ROAD_PRIMARY -> 2.5f + zoomScale * 3.5f
+    VectorFeatureKind.ROAD_MOTORWAY -> 3.0f + zoomScale * 3.8f
     else -> 1.0f
 }
 
@@ -663,51 +802,50 @@ private data class LabelBounds(val left: Float, val top: Float, val right: Float
         left < other.right && right > other.left && top < other.bottom && bottom > other.top
 }
 
-/** Draws place names with dark halos and simple screen-space collision avoidance. */
-private fun DrawScope.drawPlaceLabels(
-    places: List<MapPlace>,
-    center: GeoPoint,
-    zoom: Double,
-    width: Double,
-    height: Double,
+/** Draws place and water names with dark halos and screen-space collision avoidance. */
+private fun DrawScope.drawScreenLabels(
+    labels: List<ScreenLabel>,
     haloPaint: Paint,
     fillPaint: Paint
 ) {
-    val placed = ArrayList<LabelBounds>(24)
+    val placed = ArrayList<LabelBounds>(28)
     val marginX = 10.dp.toPx()
     val marginY = 6.dp.toPx()
     val canvas = drawContext.canvas.nativeCanvas
-    for (place in places) {
-        if (placed.size >= 24) break
-        val (sx, sy) = MapMath.screenOffset(place.point, center, zoom, width, height)
-        val x = sx.toFloat()
-        val y = sy.toFloat()
-        if (x < 24f || x > size.width - 24f || y < 24f || y > size.height - 24f) continue
-        val textSizePx = when (place.rank) {
-            PlaceRank.CITY -> 13.sp.toPx()
-            PlaceRank.TOWN -> 11.5.sp.toPx()
-            PlaceRank.SUBURB -> 10.5.sp.toPx()
-            PlaceRank.NEIGHBOURHOOD -> 9.5.sp.toPx()
+    for (label in labels) {
+        if (placed.size >= 28) break
+        val textSizePx = when (label.rank) {
+            LabelRank.COUNTRY -> 13.sp.toPx()
+            LabelRank.STATE -> 11.sp.toPx()
+            LabelRank.CITY -> 12.5.sp.toPx()
+            LabelRank.TOWN -> 11.sp.toPx()
+            LabelRank.SUBURB -> 10.sp.toPx()
+            LabelRank.NEIGHBOURHOOD -> 9.5.sp.toPx()
+            LabelRank.WATER -> 10.sp.toPx()
         }
-        val typeface = when (place.rank) {
-            PlaceRank.CITY, PlaceRank.TOWN -> Typeface.DEFAULT_BOLD
-            PlaceRank.SUBURB, PlaceRank.NEIGHBOURHOOD -> Typeface.DEFAULT
+        val typeface = when (label.rank) {
+            LabelRank.COUNTRY, LabelRank.CITY, LabelRank.TOWN -> Typeface.DEFAULT_BOLD
+            LabelRank.WATER -> Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
+            LabelRank.STATE, LabelRank.SUBURB, LabelRank.NEIGHBOURHOOD -> Typeface.DEFAULT
         }
-        val colorArgb = when (place.rank) {
-            PlaceRank.CITY -> Palette.text.toArgb()
-            PlaceRank.TOWN -> Palette.text.copy(alpha = 0.88f).toArgb()
-            PlaceRank.SUBURB -> Palette.secondary.toArgb()
-            PlaceRank.NEIGHBOURHOOD -> Palette.muted.toArgb()
+        val colorArgb = when (label.rank) {
+            LabelRank.COUNTRY -> Palette.text.copy(alpha = 0.82f).toArgb()
+            LabelRank.STATE -> Palette.secondary.copy(alpha = 0.78f).toArgb()
+            LabelRank.CITY -> Palette.text.toArgb()
+            LabelRank.TOWN -> Palette.text.copy(alpha = 0.88f).toArgb()
+            LabelRank.SUBURB -> Palette.secondary.toArgb()
+            LabelRank.NEIGHBOURHOOD -> Palette.muted.toArgb()
+            LabelRank.WATER -> MapPalette.waterLabel.toArgb()
         }
         fillPaint.textSize = textSizePx
         fillPaint.typeface = typeface
         fillPaint.color = colorArgb
-        val halfWidth = fillPaint.measureText(place.name) / 2f
+        val halfWidth = fillPaint.measureText(label.name) / 2f
         val box = LabelBounds(
-            left = x - halfWidth - marginX,
-            top = y - textSizePx - marginY,
-            right = x + halfWidth + marginX,
-            bottom = y + marginY
+            left = label.x - halfWidth - marginX,
+            top = label.y - textSizePx - marginY,
+            right = label.x + halfWidth + marginX,
+            bottom = label.y + marginY
         )
         var collides = false
         for (existing in placed) {
@@ -721,8 +859,8 @@ private fun DrawScope.drawPlaceLabels(
         haloPaint.textSize = textSizePx
         haloPaint.typeface = typeface
         haloPaint.strokeWidth = 3.dp.toPx()
-        canvas.drawText(place.name, x, y, haloPaint)
-        canvas.drawText(place.name, x, y, fillPaint)
+        canvas.drawText(label.name, label.x, label.y, haloPaint)
+        canvas.drawText(label.name, label.x, label.y, fillPaint)
     }
 }
 

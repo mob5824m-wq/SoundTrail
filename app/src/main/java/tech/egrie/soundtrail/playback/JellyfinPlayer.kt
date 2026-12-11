@@ -21,6 +21,12 @@ import tech.egrie.soundtrail.integrations.JellyfinPlayback
 import tech.egrie.soundtrail.integrations.MusicProvider
 import java.io.File
 
+/** One remote stream URL paired with the HTTP headers it requires. */
+internal data class StreamSource(
+    val url: String,
+    val headers: Map<String, String> = emptyMap()
+)
+
 /** What the now-playing bar shows. */
 internal data class NowPlaying(
     val title: String,
@@ -69,9 +75,12 @@ internal class JellyfinPlayer private constructor(context: Context) {
     private var sources: List<Source> = emptyList()
     private var sourceIndex = 0
     private var ticker: Job? = null
+    private var prepareTimeout: Job? = null
     private var focusRequest: AudioFocusRequest? = null
     private var pausedForFocus = false
     private var currentVolume = 1f
+
+    private val prepareTimeoutMs = 12_000L
 
     private data class Source(
         val uri: String? = null,
@@ -131,7 +140,14 @@ internal class JellyfinPlayer private constructor(context: Context) {
         PlaybackService.ensureStarted(appContext)
     }
 
-    /** Generic: list of URLs with optional headers, tries each in order (for fallback). */
+    /** Clears a buffering placeholder with an error when stream resolution fails before playback starts. */
+    fun failBuffering(itemId: String, message: String) {
+        val current = _state.value ?: return
+        if (current.itemId != itemId || !current.buffering) return
+        fail(message)
+    }
+
+    /** Generic: list of URLs with shared optional headers, tries each in order (for fallback). */
     fun playUrls(
         title: String,
         artist: String,
@@ -139,8 +155,23 @@ internal class JellyfinPlayer private constructor(context: Context) {
         urls: List<String>,
         provider: MusicProvider,
         headers: Map<String, String> = emptyMap()
+    ) = playSources(
+        title = title,
+        artist = artist,
+        itemId = itemId,
+        streamSources = urls.map { StreamSource(it, headers) },
+        provider = provider
+    )
+
+    /** Plays ordered stream candidates, each carrying its own HTTP headers, falling back on error or stall. */
+    fun playSources(
+        title: String,
+        artist: String,
+        itemId: String,
+        streamSources: List<StreamSource>,
+        provider: MusicProvider
     ) {
-        if (urls.isEmpty()) {
+        if (streamSources.isEmpty()) {
             _state.value = NowPlaying(
                 title = title, artist = artist, itemId = itemId,
                 provider = provider,
@@ -150,7 +181,7 @@ internal class JellyfinPlayer private constructor(context: Context) {
             return
         }
         release()
-        sources = urls.map { Source(uri = it, headers = headers) }
+        sources = streamSources.map { Source(uri = it.url, headers = it.headers) }
         sourceIndex = 0
         _state.value = NowPlaying(
             title = title, artist = artist, itemId = itemId,
@@ -250,6 +281,9 @@ internal class JellyfinPlayer private constructor(context: Context) {
                 }
             }
             media.setOnPreparedListener { prepared ->
+                if (player !== prepared) return@setOnPreparedListener
+                prepareTimeout?.cancel()
+                prepareTimeout = null
                 runCatching { prepared.setVolume(currentVolume, currentVolume) }
                 prepared.start()
                 requestFocus()
@@ -259,6 +293,7 @@ internal class JellyfinPlayer private constructor(context: Context) {
                 startTicker()
             }
             media.setOnCompletionListener { finished ->
+                if (player !== finished) return@setOnCompletionListener
                 ticker?.cancel()
                 _state.update {
                     it?.copy(
@@ -268,9 +303,19 @@ internal class JellyfinPlayer private constructor(context: Context) {
                     )
                 }
             }
-            media.setOnErrorListener { _, _, _ ->
-                advancePastFailure(media)
+            media.setOnErrorListener { failed, _, _ ->
+                if (player !== failed) return@setOnErrorListener true
+                advancePastFailure(failed)
                 true
+            }
+            if (src.uri != null) {
+                prepareTimeout?.cancel()
+                prepareTimeout = scope.launch {
+                    delay(prepareTimeoutMs)
+                    if (player === media) {
+                        advancePastFailure(media)
+                    }
+                }
             }
             media.prepareAsync()
         } catch (_: Exception) {
@@ -279,11 +324,20 @@ internal class JellyfinPlayer private constructor(context: Context) {
     }
 
     private fun advancePastFailure(failed: MediaPlayer) {
+        if (player !== failed) {
+            runCatching {
+                failed.reset()
+                failed.release()
+            }
+            return
+        }
+        prepareTimeout?.cancel()
+        prepareTimeout = null
         runCatching {
             failed.reset()
             failed.release()
         }
-        if (player === failed) player = null
+        player = null
         sourceIndex += 1
         if (sourceIndex < sources.size) {
             openCurrentSource()
@@ -325,6 +379,8 @@ internal class JellyfinPlayer private constructor(context: Context) {
     private fun release() {
         ticker?.cancel()
         ticker = null
+        prepareTimeout?.cancel()
+        prepareTimeout = null
         runCatching {
             player?.reset()
             player?.release()

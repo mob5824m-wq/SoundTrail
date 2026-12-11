@@ -298,6 +298,7 @@ public final class YouTubeMusicApi {
             try {
                 YtStream track = resolveWith(candidate, videoId);
                 if (track != null && track.hasStream()) {
+                    enrichWithAudioHls(track, candidate);
                     return track;
                 }
                 failures.append(candidate.key).append(":no-stream ");
@@ -460,21 +461,24 @@ public final class YouTubeMusicApi {
         }
 
         int target = targetBitrate;
-        StreamCandidate chosen = pickBest(aac, target);
+        StreamCandidate bestAac = pickBest(aac, target);
+        StreamCandidate bestOpus = pickBest(opus, target);
+        StreamCandidate bestMuxed = muxed.isEmpty() ? null : muxed.get(0);
+        String hls = streaming.optString("hlsManifestUrl", "");
+        out.hlsManifestUrl = hls;
+
+        StreamCandidate chosen = bestAac;
         if (chosen == null) {
-            chosen = pickBest(opus, target);
-        }
-        if (chosen == null && !muxed.isEmpty()) {
-            chosen = muxed.get(0);
+            chosen = bestOpus;
         }
         if (chosen == null) {
-            String hls = streaming.optString("hlsManifestUrl", "");
-            if (hls.length() > 0) {
-                chosen = new StreamCandidate();
-                chosen.url = hls;
-                chosen.hls = true;
-                chosen.mime = "application/x-mpegURL";
-            }
+            chosen = bestMuxed;
+        }
+        if (chosen == null && hls.length() > 0) {
+            chosen = new StreamCandidate();
+            chosen.url = hls;
+            chosen.hls = true;
+            chosen.mime = "application/x-mpegURL";
         }
         if (chosen == null) {
             return null;
@@ -486,9 +490,132 @@ public final class YouTubeMusicApi {
         out.mimeType = chosen.hls ? "application/x-mpegURL"
                 : chosen.muxed ? "video/mp4"
                 : chosen.mime.startsWith("audio/webm") ? "audio/webm" : "audio/mp4";
-        out.headers.put("User-Agent", source.userAgent);
-        out.headers.put("Accept", "*/*");
+        out.headers.putAll(streamHeaders(source, !chosen.hls));
+
+        // Populate ordered fallback candidates so MediaPlayer can recover if the primary
+        // container or range request fails on a particular device.
+        Map<String, String> rangedHeaders = streamHeaders(source, true);
+        Map<String, String> plainHeaders = streamHeaders(source, false);
+        if (bestOpus != null && !bestOpus.url.equals(chosen.url)) {
+            out.fallbacks.add(new YtStream.StreamOption(bestOpus.url, rangedHeaders, false));
+        }
+        if (bestAac != null && !bestAac.url.equals(chosen.url)) {
+            out.fallbacks.add(new YtStream.StreamOption(bestAac.url, rangedHeaders, false));
+        }
+        if (bestMuxed != null && !bestMuxed.url.equals(chosen.url)) {
+            out.fallbacks.add(new YtStream.StreamOption(bestMuxed.url, rangedHeaders, false));
+        }
+        if (hls.length() > 0 && !chosen.hls) {
+            out.fallbacks.add(new YtStream.StreamOption(hls, plainHeaders, true));
+        }
+        if (!chosen.hls) {
+            // Last-resort un-ranged fallback in case an OEM MediaHTTPConnection rejects HTTP 206 at offset 0.
+            out.fallbacks.add(new YtStream.StreamOption(chosen.url, plainHeaders, false));
+        }
         return out;
+    }
+
+    /**
+     * Builds HTTP headers for streaming a resolved YouTube media URL in Android MediaPlayer.
+     *
+     * <p>Android's {@code MediaHTTPConnection.seekTo(0)} omits the {@code Range} header on the
+     * initial request ({@code offset == 0}), which causes {@code googlevideo.com} to throttle
+     * direct adaptive streams ({@code itag=140}/{@code 251}) to ~30 KB/s so playback stalls in
+     * buffering. Sending {@code Range: bytes=0-} restores full-speed (~6 MB/s) 206 streaming at
+     * offset 0 while {@code MediaHTTPConnection} still overrides {@code Range} on seeks.
+     */
+    static Map<String, String> streamHeaders(InnerTubeClient.Client source, boolean ranged) {
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("User-Agent", source.userAgent);
+        headers.put("Accept", "*/*");
+        if (ranged) {
+            headers.put("Range", "bytes=0-");
+        }
+        return headers;
+    }
+
+    /**
+     * Fetches the HLS master playlist (when present) to extract a standalone audio-only VOD
+     * playlist ({@code itag=234}/{@code 233}, ADTS AAC with {@code ratebypass/yes}).
+     *
+     * <p>Best-effort: if the manifest cannot be read, existing direct stream options remain intact.
+     */
+    private void enrichWithAudioHls(YtStream track, InnerTubeClient.Client source) {
+        if (track == null || track.hlsManifestUrl == null || track.hlsManifestUrl.isEmpty()) {
+            return;
+        }
+        try {
+            Map<String, String> plain = streamHeaders(source, false);
+            String master = client.getString(track.hlsManifestUrl, plain);
+            String audioPlaylist = parseBestAudioHlsUri(master);
+            if (audioPlaylist.isEmpty()) {
+                return;
+            }
+            if (track.hls) {
+                String rawMaster = track.url;
+                track.url = audioPlaylist;
+                track.headers.clear();
+                track.headers.putAll(plain);
+                if (!rawMaster.isEmpty() && !rawMaster.equals(audioPlaylist)) {
+                    track.fallbacks.add(0, new YtStream.StreamOption(rawMaster, plain, true));
+                }
+            } else {
+                track.fallbacks.add(0, new YtStream.StreamOption(audioPlaylist, plain, true));
+            }
+        } catch (IOException ignored) {
+            // Direct adaptive streams already exist; HLS enrichment is strictly an improvement.
+        }
+    }
+
+    private static final Pattern HLS_URI_PATTERN = Pattern.compile("URI=\"([^\"]+)\"");
+    private static final Pattern HLS_GROUP_PATTERN = Pattern.compile("GROUP-ID=\"([^\"]+)\"");
+
+    /**
+     * Picks the highest-quality audio-only media playlist URI from a YouTube HLS master manifest.
+     *
+     * <p>YouTube's master manifests list {@code TYPE=AUDIO} renditions such as {@code itag=234}
+     * (~128 kbps AAC-LC) and {@code itag=233} (~48 kbps HE-AAC). Returning the standalone audio
+     * playlist avoids pulling video bandwidth and avoids DASH fMP4 container quirks in MediaPlayer.
+     */
+    static String parseBestAudioHlsUri(String masterPlaylist) {
+        if (masterPlaylist == null || masterPlaylist.isEmpty()) {
+            return "";
+        }
+        String bestUri = "";
+        int bestScore = -1;
+        String[] lines = masterPlaylist.split("\\r?\\n");
+        for (String rawLine : lines) {
+            String line = rawLine.trim();
+            if (!line.startsWith("#EXT-X-MEDIA:") || !line.contains("TYPE=AUDIO")) {
+                continue;
+            }
+            Matcher uriMatcher = HLS_URI_PATTERN.matcher(line);
+            if (!uriMatcher.find()) {
+                continue;
+            }
+            String uri = uriMatcher.group(1).trim();
+            if (!uri.startsWith("https://")) {
+                continue;
+            }
+            int score = 10;
+            Matcher groupMatcher = HLS_GROUP_PATTERN.matcher(line);
+            String group = groupMatcher.find() ? groupMatcher.group(1) : "";
+            if ("234".equals(group) || uri.contains("/itag/234/")) {
+                score = 100;
+            } else if ("233".equals(group) || uri.contains("/itag/233/")) {
+                score = 50;
+            } else {
+                try {
+                    score = 20 + Integer.parseInt(group);
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            if (score >= bestScore) {
+                bestScore = score;
+                bestUri = uri;
+            }
+        }
+        return bestUri;
     }
 
     private static int defaultBitrate(int itag) {

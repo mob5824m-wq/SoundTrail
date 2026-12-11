@@ -24,7 +24,9 @@ data class Playlist(
     val id: String,
     val name: String,
     val items: List<PlaylistItem>,
-    val createdAt: Long
+    val createdAt: Long,
+    /** Optional place label (e.g. "Gym", "Work") so saying "I'm on my way to …" plays this list. */
+    val place: String = ""
 )
 
 /** Result of merging a backup's playlists into what a device already has. */
@@ -52,9 +54,10 @@ internal fun mergePlaylists(existing: List<Playlist>, incoming: List<Playlist>):
         } else {
             val ids = known.items.mapTo(HashSet()) { it.id }
             val fresh = brought.items.filterNot { it.id in ids }
-            if (fresh.isNotEmpty()) {
+            val mergedPlace = known.place.ifBlank { brought.place }
+            if (fresh.isNotEmpty() || mergedPlace != known.place) {
                 lists = lists.map {
-                    if (it.id == brought.id) it.copy(items = it.items + fresh) else it
+                    if (it.id == brought.id) it.copy(items = it.items + fresh, place = mergedPlace) else it
                 }
                 addedItems += fresh.size
             }
@@ -103,7 +106,8 @@ class PlaylistStore(
                             )
                         }.getOrNull()
                     },
-                    createdAt = entry.getLong("createdAt")
+                    createdAt = entry.getLong("createdAt"),
+                    place = entry.optString("place").trim()
                 )
             }.getOrNull()
         }.sortedBy { it.createdAt }
@@ -189,6 +193,7 @@ class PlaylistStore(
                 put("name", playlist.name)
                 put("items", items)
                 put("createdAt", playlist.createdAt)
+                if (playlist.place.isNotBlank()) put("place", playlist.place)
             })
         }
         prefs.edit().putString("playlists", array.toString()).apply()

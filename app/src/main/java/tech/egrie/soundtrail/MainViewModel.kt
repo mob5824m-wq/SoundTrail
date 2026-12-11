@@ -42,6 +42,8 @@ import tech.egrie.soundtrail.data.SoundTrail
 import tech.egrie.soundtrail.data.SoundTrailLogic
 import tech.egrie.soundtrail.data.StoredAudioFile
 import tech.egrie.soundtrail.data.TrailStore
+import tech.egrie.soundtrail.integrations.AddressGeocoder
+import tech.egrie.soundtrail.integrations.AddressMatch
 import tech.egrie.soundtrail.integrations.AudioDbService
 import tech.egrie.soundtrail.integrations.DeviceApps
 import tech.egrie.soundtrail.integrations.JellyfinCollection
@@ -58,6 +60,7 @@ import tech.egrie.soundtrail.assistant.AssistantAnswer
 import tech.egrie.soundtrail.assistant.AssistantHit
 import tech.egrie.soundtrail.assistant.AssistantLibrary
 import tech.egrie.soundtrail.assistant.AssistantParser
+import tech.egrie.soundtrail.assistant.PlacePlaylistMatcher
 import tech.egrie.soundtrail.assistant.toQueueEntry
 import tech.egrie.soundtrail.integrations.TrackResult
 import tech.egrie.soundtrail.location.DeviceLocation
@@ -869,6 +872,26 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 )
             }
             analyzeMood(announce = true)
+            return
+        }
+        AssistantParser.destination(said)?.let { destination ->
+            val snapshot = _state.value
+            val match = PlacePlaylistMatcher.match(
+                destination = destination,
+                playlists = snapshot.playlists,
+                automations = snapshot.automations,
+                pins = snapshot.pins,
+                trails = snapshot.trails
+            )
+            if (match != null) {
+                val playable = AssistantAnswer.playable(match.hits)
+                if (playable.isNotEmpty()) {
+                    hub.play(playable.map { it.toQueueEntry() }, 0)
+                }
+            }
+            val sentence = PlacePlaylistMatcher.replySentence(destination, match)
+            _state.update { it.copy(assistant = it.assistant.copy(input = "")) }
+            answer(sentence, match?.hits.orEmpty(), said)
             return
         }
         val request = AssistantParser.parse(said)
@@ -1984,6 +2007,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     suspend fun searchYouTubeSongs(query: String): List<TrackResult> =
         youTubeMusic.searchTracks(query)
 
+    /** Resolves a street address or place name for the pin editor via OpenStreetMap geocoding. */
+    suspend fun searchAddresses(query: String, allowFallback: Boolean): List<AddressMatch> =
+        AddressGeocoder.search(query, allowFallback = allowFallback)
+
     fun search(query: String) {
         if (_state.value.searching) return
         val filter = _state.value.searchFilter
@@ -2218,9 +2245,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     // ----- Playlists -----
 
-    fun createPlaylist(rawName: String) {
+    fun createPlaylist(rawName: String, rawPlace: String = "") {
         if (rejectMutationWhileSyncing()) return
         val name = rawName.trim().take(80)
+        val place = rawPlace.trim().take(80)
         val current = _state.value.playlists
         when {
             name.isEmpty() -> notify("Give the playlist a name first.")
@@ -2229,15 +2257,47 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             else -> {
                 val playlist = Playlist(
                     id = UUID.randomUUID().toString(), name = name,
-                    items = emptyList(), createdAt = System.currentTimeMillis()
+                    items = emptyList(), createdAt = System.currentTimeMillis(),
+                    place = place
                 )
                 val updated = (current + playlist).sortedBy { it.createdAt }
                 playlists.replaceAll(updated)
                 _state.update { it.copy(playlists = updated) }
                 recordCloudSyncChanges()
-                notify("Playlist \"$name\" created.")
+                notify(
+                    if (place.isNotBlank()) "Playlist \"$name\" created for $place."
+                    else "Playlist \"$name\" created."
+                )
             }
         }
+    }
+
+    fun setPlaylistPlace(playlistId: String, rawPlace: String) {
+        if (rejectMutationWhileSyncing()) return
+        val place = rawPlace.trim().take(80)
+        val current = _state.value.playlists
+        val target = current.firstOrNull { it.id == playlistId } ?: return
+        if (target.place == place) return
+        val updated = current.map {
+            if (it.id == playlistId) it.copy(place = place) else it
+        }
+        playlists.replaceAll(updated)
+        _state.update { it.copy(playlists = updated) }
+        recordCloudSyncChanges()
+        notify(
+            if (place.isNotBlank()) "${target.name} linked to $place."
+            else "Cleared place for ${target.name}."
+        )
+    }
+
+    fun playPlaylist(playlistId: String) {
+        val playlist = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
+        val first = playlist.items.firstOrNull { !it.url.isNullOrBlank() || !it.localFile.isNullOrBlank() }
+        if (first == null) {
+            notify("${playlist.name} has no playable songs yet.")
+            return
+        }
+        hub.playPlaylistItem(first, playlist.items, playlist.name)
     }
 
     fun deletePlaylist(id: String) {
@@ -3319,7 +3379,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             }
             input.title.isBlank() -> { notify("Add a song title first."); return false }
             point == null || !point.isValid() -> {
-                notify("Find your location or enter valid coordinates."); return false
+                notify("Search an address, find your location, or enter valid coordinates."); return false
             }
         }
         val pin = MusicPin(

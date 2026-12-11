@@ -122,6 +122,7 @@ internal object BackupFormat {
     private fun playlistJson(playlist: Playlist): JSONObject = JSONObject().apply {
         put("id", playlist.id)
         put("name", playlist.name)
+        if (playlist.place.isNotBlank()) put("place", playlist.place)
         put("createdAt", playlist.createdAt)
         put("items", JSONArray().also { array -> playlist.items.forEach { array.put(playlistItemJson(it)) } })
     }
@@ -141,6 +142,7 @@ internal object BackupFormat {
             id = entry.getString("id"),
             name = entry.getString("name"),
             createdAt = entry.getLong("createdAt"),
+            place = entry.optString("place").trim(),
             items = (0 until items.length()).mapNotNull { index ->
                 runCatching {
                     val item = items.getJSONObject(index)

@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -295,9 +296,16 @@ internal fun PinMapView(
 
     val selected = pins.firstOrNull { it.id == selectedId }
 
-    Box(modifier) {
+    val mapShape = RoundedCornerShape(16.dp)
+    Box(
+        modifier
+            .clip(mapShape)
+            .background(Palette.background)
+            .border(1.dp, Palette.border.copy(alpha = .42f), mapShape)
+    ) {
         Canvas(
-            Modifier.fillMaxSize().onSizeChanged { viewSize = Size(it.width.toFloat(), it.height.toFloat()) }
+            Modifier.fillMaxSize().clipToBounds()
+                .onSizeChanged { viewSize = Size(it.width.toFloat(), it.height.toFloat()) }
                 .pointerInput(viewSize) {
                     detectTransformGestures { centroid, pan, zoomChange, _ ->
                         if (viewSize.width <= 0f) return@detectTransformGestures
@@ -386,85 +394,87 @@ internal fun PinMapView(
             val width = size.width.toDouble()
             val height = size.height.toDouble()
             if (width <= 0.0 || height <= 0.0) return@Canvas
-            drawRect(Palette.background)
+            clipRect(0f, 0f, size.width, size.height) {
+                drawRect(Palette.background)
 
-            @Suppress("UNUSED_EXPRESSION") mapVersion // read so freshly decoded tiles trigger redraw
-            drawGraticule(center, zoom, width, height)
-            val grid = computeVisibleGrid(center, zoom, width, height)
-            if (grid != null) {
-                drawVectorTiles(grid, cache, zoom, width, height, labelHaloPaint, labelFillPaint)
-            }
-
-            // The user's own fix, when location permission has produced one.
-            userLocation?.let { fix ->
-                val (ux, uy) = MapMath.screenOffset(fix, center, zoom, width, height)
-                if (ux in -20.0..width + 20.0 && uy in -20.0..height + 20.0) {
-                    drawCircle(
-                        Palette.primary.copy(alpha = .35f), radius = 13.dp.toPx(),
-                        center = Offset(ux.toFloat(), uy.toFloat())
-                    )
-                    drawCircle(
-                        Palette.primary, radius = 7.dp.toPx(),
-                        center = Offset(ux.toFloat(), uy.toFloat())
-                    )
-                    drawCircle(
-                        Palette.background, radius = 2.5.dp.toPx(),
-                        center = Offset(ux.toFloat(), uy.toFloat())
-                    )
+                @Suppress("UNUSED_EXPRESSION") mapVersion // read so freshly decoded tiles trigger redraw
+                drawGraticule(center, zoom, width, height)
+                val grid = computeVisibleGrid(center, zoom, width, height)
+                if (grid != null) {
+                    drawVectorTiles(grid, cache, zoom, width, height, labelHaloPaint, labelFillPaint)
                 }
-            }
 
-            // Active Sound Trail connecting route polyline + stop numbers.
-            if (trailPinIds.size >= 2) {
-                val byId = pins.associateBy { it.id }
-                val stops = trailPinIds.mapNotNull { byId[it] }
-                if (stops.size >= 2) {
-                    val routePath = Path()
-                    val screenStops = ArrayList<Offset>(stops.size)
-                    stops.forEachIndexed { idx, stop ->
-                        val (sx, sy) = MapMath.screenOffset(stop.point, center, zoom, width, height)
-                        val pt = Offset(sx.toFloat(), sy.toFloat())
-                        screenStops.add(pt)
-                        if (idx == 0) routePath.moveTo(pt.x, pt.y) else routePath.lineTo(pt.x, pt.y)
+                // The user's own fix, when location permission has produced one.
+                userLocation?.let { fix ->
+                    val (ux, uy) = MapMath.screenOffset(fix, center, zoom, width, height)
+                    if (ux in -20.0..width + 20.0 && uy in -20.0..height + 20.0) {
+                        drawCircle(
+                            Palette.primary.copy(alpha = .35f), radius = 13.dp.toPx(),
+                            center = Offset(ux.toFloat(), uy.toFloat())
+                        )
+                        drawCircle(
+                            Palette.primary, radius = 7.dp.toPx(),
+                            center = Offset(ux.toFloat(), uy.toFloat())
+                        )
+                        drawCircle(
+                            Palette.background, radius = 2.5.dp.toPx(),
+                            center = Offset(ux.toFloat(), uy.toFloat())
+                        )
                     }
-                    drawPath(
-                        path = routePath,
-                        color = Palette.primary.copy(alpha = 0.28f),
-                        style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-                    drawPath(
-                        path = routePath,
-                        color = Palette.primary,
-                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-                    badgeTextPaint.textSize = 10.dp.toPx()
-                    val badgeRadius = 9.dp.toPx()
-                    screenStops.forEachIndexed { idx, pt ->
-                        if (pt.x in -40f..(width.toFloat() + 40f) && pt.y in -40f..(height.toFloat() + 40f)) {
-                            val bx = pt.x + 12.dp.toPx()
-                            val by = pt.y - 26.dp.toPx()
-                            drawCircle(Palette.primary, radius = badgeRadius, center = Offset(bx, by))
-                            drawContext.canvas.nativeCanvas.drawText(
-                                (idx + 1).toString(),
-                                bx,
-                                by + badgeRadius * 0.38f,
-                                badgeTextPaint
-                            )
+                }
+
+                // Active Sound Trail connecting route polyline + stop numbers.
+                if (trailPinIds.size >= 2) {
+                    val byId = pins.associateBy { it.id }
+                    val stops = trailPinIds.mapNotNull { byId[it] }
+                    if (stops.size >= 2) {
+                        val routePath = Path()
+                        val screenStops = ArrayList<Offset>(stops.size)
+                        stops.forEachIndexed { idx, stop ->
+                            val (sx, sy) = MapMath.screenOffset(stop.point, center, zoom, width, height)
+                            val pt = Offset(sx.toFloat(), sy.toFloat())
+                            screenStops.add(pt)
+                            if (idx == 0) routePath.moveTo(pt.x, pt.y) else routePath.lineTo(pt.x, pt.y)
+                        }
+                        drawPath(
+                            path = routePath,
+                            color = Palette.primary.copy(alpha = 0.28f),
+                            style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                        drawPath(
+                            path = routePath,
+                            color = Palette.primary,
+                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                        badgeTextPaint.textSize = 10.dp.toPx()
+                        val badgeRadius = 9.dp.toPx()
+                        screenStops.forEachIndexed { idx, pt ->
+                            if (pt.x in -40f..(width.toFloat() + 40f) && pt.y in -40f..(height.toFloat() + 40f)) {
+                                val bx = pt.x + 12.dp.toPx()
+                                val by = pt.y - 26.dp.toPx()
+                                drawCircle(Palette.primary, radius = badgeRadius, center = Offset(bx, by))
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    (idx + 1).toString(),
+                                    bx,
+                                    by + badgeRadius * 0.38f,
+                                    badgeTextPaint
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            // Pins: selected one last so it never hides under a neighbour.
-            val ordered = if (selected == null) pins else pins.filterNot { it.id == selected.id } + selected
-            ordered.forEach { pin ->
-                val (mx, my) = MapMath.screenOffset(pin.point, center, zoom, width, height)
-                if (mx < -60.0 || mx > width + 60.0 || my < -60.0 || my > height + 60.0) return@forEach
-                drawPinMarker(
-                    x = mx.toFloat(), y = my.toFloat(),
-                    color = pinColor(pin.provider),
-                    selected = pin.id == selectedId
-                )
+                // Pins: selected one last so it never hides under a neighbour.
+                val ordered = if (selected == null) pins else pins.filterNot { it.id == selected.id } + selected
+                ordered.forEach { pin ->
+                    val (mx, my) = MapMath.screenOffset(pin.point, center, zoom, width, height)
+                    if (mx < -60.0 || mx > width + 60.0 || my < -60.0 || my > height + 60.0) return@forEach
+                    drawPinMarker(
+                        x = mx.toFloat(), y = my.toFloat(),
+                        color = pinColor(pin.provider),
+                        selected = pin.id == selectedId
+                    )
+                }
             }
         }
 
@@ -696,11 +706,17 @@ private fun DrawScope.drawVectorTiles(
             val tileOriginY = slotTop - subY * slotSizeF
             val tileScale = (slotSizeF * factor) / tile.extent.toFloat()
 
+            val clipLeft = maxOf(0f, slotLeft)
+            val clipTop = maxOf(0f, slotTop)
+            val clipRight = minOf(size.width, slotLeft + slotSizeF + 0.5f)
+            val clipBottom = minOf(size.height, slotTop + slotSizeF + 0.5f)
+            if (clipRight <= clipLeft || clipBottom <= clipTop) continue
+
             clipRect(
-                left = slotLeft,
-                top = slotTop,
-                right = slotLeft + slotSizeF + 0.5f,
-                bottom = slotTop + slotSizeF + 0.5f
+                left = clipLeft,
+                top = clipTop,
+                right = clipRight,
+                bottom = clipBottom
             ) {
                 for (shape in tile.shapes) {
                     if (shape.kind == VectorFeatureKind.BUILDING && zoom < 14.5) continue

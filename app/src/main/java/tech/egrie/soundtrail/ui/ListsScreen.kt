@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -45,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,7 +76,9 @@ import java.util.UUID
 /** Everything the Lists tab can ask the app to do. */
 data class ListsActions(
     val onToggleWatch: (Boolean) -> Unit,
-    val onNewPlaylist: (String) -> Unit,
+    val onNewPlaylist: (name: String, place: String) -> Unit,
+    val onSetPlaylistPlace: (playlistId: String, place: String) -> Unit,
+    val onPlayPlaylist: (String) -> Unit,
     val onDeletePlaylist: (String) -> Unit,
     val onAddSong: (playlistId: String, title: String, artist: String, url: String) -> Unit,
     val onRemoveSong: (playlistId: String, itemId: String) -> Unit,
@@ -92,6 +97,7 @@ internal fun ListsScreen(state: AppState, actions: ListsActions, onNotice: (Stri
     var openPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var creatingRule by rememberSaveable { mutableStateOf(false) }
     var newPlaylistName by rememberSaveable { mutableStateOf("") }
+    var newPlaylistPlace by rememberSaveable { mutableStateOf("") }
     var offlineAudioManagerOpen by rememberSaveable { mutableStateOf(false) }
     var confirmClearOfflineAudio by rememberSaveable { mutableStateOf(false) }
 
@@ -154,8 +160,16 @@ internal fun ListsScreen(state: AppState, actions: ListsActions, onNotice: (Stri
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(playlist.name, style = MaterialTheme.typography.titleMedium)
-                                Text("${playlist.items.size} ${if (playlist.items.size == 1) "song" else "songs"}",
+                                val songCount = "${playlist.items.size} ${if (playlist.items.size == 1) "song" else "songs"}"
+                                val subtitle = if (playlist.place.isNotBlank()) "${playlist.place} · $songCount" else songCount
+                                Text(subtitle,
                                     color = Palette.secondary, style = MaterialTheme.typography.labelMedium)
+                            }
+                            if (playlist.items.isNotEmpty()) {
+                                IconButton(onClick = { actions.onPlayPlaylist(playlist.id) }) {
+                                    Icon(Icons.Rounded.PlayArrow, "Play ${playlist.name}",
+                                        tint = Palette.primary, modifier = Modifier.size(20.dp))
+                                }
                             }
                             IconButton(onClick = { actions.onDeletePlaylist(playlist.id) }) {
                                 Icon(Icons.Rounded.Delete, "Delete ${playlist.name}",
@@ -168,12 +182,22 @@ internal fun ListsScreen(state: AppState, actions: ListsActions, onNotice: (Stri
                         value = newPlaylistName, onValueChange = { newPlaylistName = it },
                         modifier = Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text("New playlist name") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = newPlaylistPlace, onValueChange = { newPlaylistPlace = it.take(80) },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Place (optional)") },
+                        placeholder = { Text("Gym, Work, Coffee shop…") },
+                        leadingIcon = { Icon(Icons.Rounded.LocationOn, null, tint = Palette.primary) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
                     )
                     Spacer(Modifier.height(10.dp))
                     PrimaryButton("Create playlist", {
-                        actions.onNewPlaylist(newPlaylistName)
+                        actions.onNewPlaylist(newPlaylistName, newPlaylistPlace)
                         newPlaylistName = ""
+                        newPlaylistPlace = ""
                     }, Modifier.fillMaxWidth(), enabled = newPlaylistName.isNotBlank())
                 }
                 Spacer(Modifier.height(6.dp))
@@ -379,13 +403,73 @@ private fun PlaylistDetailCard(
     var title by rememberSaveable(playlist.id) { mutableStateOf("") }
     var artist by rememberSaveable(playlist.id) { mutableStateOf("") }
     var url by rememberSaveable(playlist.id) { mutableStateOf("") }
+    var placeDraft by rememberSaveable(playlist.id, playlist.place) { mutableStateOf(playlist.place) }
+    val knownPinPlaces = remember(state.pins) {
+        state.pins.map { it.place.trim() }
+            .filter { it.isNotBlank() && !it.equals("Somewhere special", ignoreCase = true) }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .take(6)
+    }
     SurfaceCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(playlist.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            if (playlist.items.isNotEmpty()) {
+                IconButton(onClick = { actions.onPlayPlaylist(playlist.id) }) {
+                    Icon(Icons.Rounded.PlayArrow, "Play ${playlist.name}", tint = Palette.primary)
+                }
+            }
             IconButton(onClick = onBack) {
                 Icon(Icons.Rounded.Close, "Close ${playlist.name}", tint = Palette.muted)
             }
         }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = placeDraft,
+                onValueChange = { placeDraft = it.take(80) },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                label = { Text("Place for this playlist") },
+                placeholder = { Text("e.g. Gym, Work, Beach") },
+                leadingIcon = { Icon(Icons.Rounded.LocationOn, null, tint = Palette.primary) }
+            )
+            if (placeDraft.trim() != playlist.place) {
+                Spacer(Modifier.width(6.dp))
+                TextButton(onClick = { actions.onSetPlaylistPlace(playlist.id, placeDraft) }) {
+                    Text("Save", color = Palette.primary)
+                }
+            }
+        }
+        if (knownPinPlaces.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                knownPinPlaces.forEach { pinPlace ->
+                    val chosen = pinPlace.equals(placeDraft.trim(), ignoreCase = true)
+                    Text(
+                        pinPlace,
+                        color = if (chosen) Palette.background else Palette.secondary,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(if (chosen) Palette.primary else Palette.elevated)
+                            .clickable {
+                                placeDraft = pinPlace
+                                actions.onSetPlaylistPlace(playlist.id, pinPlace)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Say “I’m on my way to ${placeDraft.trim().ifBlank { "this place" }}” on the Ask tab to play this playlist.",
+            color = Palette.muted,
+            style = MaterialTheme.typography.labelMedium
+        )
+        Spacer(Modifier.height(10.dp))
         if (playlist.items.isEmpty()) {
             Text("Empty. Add a song below — a link is optional; all music plays directly in Soundtrail.",
                 color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)

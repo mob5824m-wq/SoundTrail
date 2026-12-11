@@ -1,7 +1,9 @@
 package tech.egrie.soundtrail.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +17,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -33,6 +37,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import tech.egrie.soundtrail.AppState
 import tech.egrie.soundtrail.AssistantUiState
 import tech.egrie.soundtrail.assistant.AssistantHit
+import tech.egrie.soundtrail.assistant.PlacePlaylistMatcher
 
 /**
  * Everything the Ask tab can ask the app to do.
@@ -64,8 +70,9 @@ internal data class AssistantActions(
     val speakerAvailable: Boolean
 )
 
-/** Two examples that show what a spoken request sounds like, without being a manual. */
+/** Examples that show what a spoken request sounds like, without being a manual. */
 private val examples = listOf(
+    "I’m on my way to the gym",
     "Play Sunsets by The xx",
     "Something calm for a long drive"
 )
@@ -73,6 +80,9 @@ private val examples = listOf(
 @Composable
 internal fun AssistantScreen(state: AppState, actions: AssistantActions, onNotice: (String) -> Unit) {
     val ask = state.assistant
+    val quickPlaces = remember(state.playlists, state.automations, state.pins) {
+        PlacePlaylistMatcher.quickDestinations(state.playlists, state.automations, state.pins)
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
@@ -85,15 +95,48 @@ internal fun AssistantScreen(state: AppState, actions: AssistantActions, onNotic
         Text("Say it, and it finds it", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(6.dp))
         Text(
-            "Ask for a song by talking or typing. Soundtrail looks in your own pins and " +
-                "playlists first — those play with no connection at all — and then, with your " +
-                "Jellyfin server connected, searches its library and plays what it finds here. " +
-                "Describe a feeling instead and the mood engine takes over.",
+            "Ask for a song, tell Soundtrail where you’re headed to start that place’s playlist, " +
+                "or describe a feeling for a mood mix. Your own pins and playlists play first.",
             color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
         )
 
         Spacer(Modifier.height(16.dp))
         AskCard(ask, actions, onNotice)
+
+        if (quickPlaces.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            SurfaceCard(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.LocationOn, null, tint = Palette.primary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("On my way to…", style = MaterialTheme.typography.titleMedium)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    quickPlaces.forEach { place ->
+                        val chipShape = RoundedCornerShape(50)
+                        Text(
+                            place,
+                            color = Palette.text,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(chipShape)
+                                .background(Palette.elevated)
+                                .border(1.dp, Palette.border, chipShape)
+                                .clickable(enabled = !ask.thinking) {
+                                    actions.onAsk("I'm on my way to $place")
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+        }
 
         if (ask.reply != null) {
             Spacer(Modifier.height(16.dp))
@@ -181,8 +224,8 @@ private fun AskCard(ask: AssistantUiState, actions: AssistantActions, onNotice: 
             onValueChange = actions.onInput,
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("Song, artist, or how you feel") },
-            placeholder = { Text("Sunsets by The xx") },
+            label = { Text("Song, mood, or where you’re headed") },
+            placeholder = { Text("I’m on my way to the gym") },
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { actions.onAsk(ask.input) })

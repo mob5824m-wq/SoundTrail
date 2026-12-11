@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.support.v4.media.MediaDescriptionCompat
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
@@ -67,22 +68,74 @@ internal class NowPlayingSession(context: Context, private val transport: Sessio
     /** The token Android Auto (and any other controller) connects through. */
     val token: MediaSessionCompat.Token get() = session.sessionToken
 
+    private var lastMetadataKey: String? = null
+    private var lastQueueKey: String? = null
+    private var lastPlaybackKey: String? = null
+    private var lastPublishedPosMs: Long = 0L
+    private var lastPublishedAtMs: Long = 0L
+    private var lastPublishedPlaying: Boolean = false
+
     /**
      * Pushes one moment of the app's playback to the platform: the song, whether it is
      * playing, and the queue it sits in (which is what gives the car its next/previous
      * buttons and highlights the current row).
+     *
+     * Diffs against what was last sent so the player's 500 ms UI ticker does not spam
+     * `setMetadata`, `setQueue` and `setPlaybackState` over Binder — Android extrapolates
+     * position from `playbackSpeed = 1f` automatically and only needs updates on state changes
+     * or seeks.
      */
     fun publish(state: NowPlaying?, queue: QueueState) {
         val entry = queue.current
         val active = state != null || queue.entries.isNotEmpty()
         if (session.isActive != active) session.setActive(active)
-        session.setMetadata(metadata(state, entry))
-        session.setPlaybackState(playbackState(state, queue))
-        session.setQueue(
-            queue.entries.mapIndexed { position, queued ->
-                MediaSessionCompat.QueueItem(describe(queued), position.toLong())
-            }.ifEmpty { null }
-        )
+
+        val metaKey = listOf(
+            state?.itemId ?: entry?.mediaId.orEmpty(),
+            state?.title ?: entry?.title.orEmpty(),
+            state?.artist ?: entry?.artist.orEmpty(),
+            (state?.provider ?: entry?.provider)?.name.orEmpty(),
+            state?.durationMs ?: 0L
+        ).joinToString("|")
+        if (metaKey != lastMetadataKey) {
+            lastMetadataKey = metaKey
+            session.setMetadata(metadata(state, entry))
+        }
+
+        val queueKey = queue.entries.joinToString(",") { it.mediaId }
+        if (queueKey != lastQueueKey) {
+            lastQueueKey = queueKey
+            session.setQueue(
+                queue.entries.mapIndexed { position, queued ->
+                    MediaSessionCompat.QueueItem(describe(queued), position.toLong())
+                }.ifEmpty { null }
+            )
+        }
+
+        val playbackKey = listOf(
+            state?.itemId.orEmpty(),
+            state?.playing == true,
+            state?.buffering == true,
+            state?.error.orEmpty(),
+            state?.completed == true,
+            queue.index,
+            queue.entries.size
+        ).joinToString("|")
+        val nowMs = SystemClock.elapsedRealtime()
+        val posMs = state?.positionMs?.coerceAtLeast(0L) ?: 0L
+        val expectedPosMs = if (lastPublishedPlaying) {
+            lastPublishedPosMs + (nowMs - lastPublishedAtMs).coerceAtLeast(0L)
+        } else {
+            lastPublishedPosMs
+        }
+        val jumped = kotlin.math.abs(posMs - expectedPosMs) > 2_000L
+        if (playbackKey != lastPlaybackKey || jumped) {
+            lastPlaybackKey = playbackKey
+            lastPublishedPosMs = posMs
+            lastPublishedAtMs = nowMs
+            lastPublishedPlaying = state?.playing == true && state.error == null && !state.buffering
+            session.setPlaybackState(playbackState(state, queue))
+        }
     }
 
     private fun metadata(state: NowPlaying?, entry: QueueEntry?): MediaMetadataCompat {

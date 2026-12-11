@@ -524,7 +524,7 @@ internal fun PinMapView(
             ) {
                 if (pins.isEmpty()) {
                     Text(
-                        "No soundspots to show yet — add one from the list, or long-press anywhere on the map.",
+                        "No soundspots yet — long-press anywhere on the map or tap Pin to drop one.",
                         color = Palette.secondary, style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
                     )

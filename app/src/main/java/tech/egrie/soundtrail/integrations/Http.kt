@@ -141,6 +141,7 @@ internal suspend fun httpRequestBytes(
     connectTimeoutMs: Int = 10_000,
     readTimeoutMs: Int = 10_000,
     maxBytes: Int = 4 * 1024 * 1024,
+    acceptGzip: Boolean = true,
     transport: TransportRule = TransportRule.HTTPS
 ): HttpBytesResponse = withContext(Dispatchers.IO) {
     EndpointPolicy.requireSecureTransport(address, transport)
@@ -150,7 +151,11 @@ internal suspend fun httpRequestBytes(
         connectTimeout = connectTimeoutMs
         readTimeout = readTimeoutMs
         setRequestProperty("Accept", "*/*")
-        setRequestProperty("Accept-Encoding", "gzip")
+        if (acceptGzip) {
+            setRequestProperty("Accept-Encoding", "gzip")
+        } else {
+            setRequestProperty("Accept-Encoding", "identity")
+        }
         setRequestProperty("Cache-Control", "no-store")
         headers.forEach { (name, value) -> setRequestProperty(name, value) }
     }
@@ -165,7 +170,7 @@ internal suspend fun httpRequestBytes(
         val raw = connection.inputStream?.use { readCapped(it, maxBytes) } ?: ByteArray(0)
         // Check the gzip magic header rather than Content-Encoding alone so a transparently
         // decompressed stream is never gunzipped a second time.
-        val isGzip = raw.size >= 2 && raw[0] == 0x1F.toByte() && raw[1] == 0x8B.toByte()
+        val isGzip = acceptGzip && raw.size >= 2 && raw[0] == 0x1F.toByte() && raw[1] == 0x8B.toByte()
         val payload = if (isGzip) {
             GZIPInputStream(ByteArrayInputStream(raw)).use { readCapped(it, maxBytes) }
         } else {

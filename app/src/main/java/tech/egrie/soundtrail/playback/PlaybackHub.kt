@@ -103,6 +103,7 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
 
     private val playHistory = PlayHistoryStore(appContext)
     private var lastRecordedPlayKey: String? = null
+    private var lastWidgetSignature: String? = null
 
     private val _sleepTimer = MutableStateFlow(SleepTimerState())
     val sleepTimer: StateFlow<SleepTimerState> = _sleepTimer.asStateFlow()
@@ -113,7 +114,15 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
         scope.launch {
             player.state.collect { state ->
                 session.publish(state, _queueState.value)
-                SoundtrailWidgetProvider.refresh(appContext, state)
+                val widgetSig = if (state == null) {
+                    "null"
+                } else {
+                    "${state.itemId}|${state.title}|${state.artist}|${state.playing}|${state.buffering}|${state.error.orEmpty()}"
+                }
+                if (widgetSig != lastWidgetSignature) {
+                    lastWidgetSignature = widgetSig
+                    SoundtrailWidgetProvider.refresh(appContext, state)
+                }
                 handleScrobble(state)
                 recordLocalPlayIfNew(state)
                 val current = queue.current

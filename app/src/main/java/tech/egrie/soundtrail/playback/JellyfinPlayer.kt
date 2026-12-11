@@ -72,6 +72,7 @@ internal class JellyfinPlayer private constructor(context: Context) {
     val state: StateFlow<NowPlaying?> = _state.asStateFlow()
 
     private var player: MediaPlayer? = null
+    private var activeDataSource: BufferedHttpMediaDataSource? = null
     private var sources: List<Source> = emptyList()
     private var sourceIndex = 0
     private var ticker: Job? = null
@@ -269,7 +270,14 @@ internal class JellyfinPlayer private constructor(context: Context) {
                     media.setDataSource(src.file.absolutePath)
                 }
                 src.uri != null -> {
-                    if (src.headers.isNotEmpty()) {
+                    val useBufferedRange = src.uri.startsWith("https://") &&
+                        !src.uri.contains(".m3u8") &&
+                        src.headers.keys.any { it.equals("Range", ignoreCase = true) }
+                    if (useBufferedRange) {
+                        val ds = BufferedHttpMediaDataSource(src.uri, src.headers)
+                        activeDataSource = ds
+                        media.setDataSource(ds)
+                    } else if (src.headers.isNotEmpty()) {
                         media.setDataSource(appContext, Uri.parse(src.uri), src.headers)
                     } else {
                         media.setDataSource(src.uri)
@@ -333,6 +341,9 @@ internal class JellyfinPlayer private constructor(context: Context) {
         }
         prepareTimeout?.cancel()
         prepareTimeout = null
+        // Close any active MediaDataSource first so a blocked readAt() wakes up before release().
+        runCatching { activeDataSource?.close() }
+        activeDataSource = null
         runCatching {
             failed.reset()
             failed.release()
@@ -381,6 +392,8 @@ internal class JellyfinPlayer private constructor(context: Context) {
         ticker = null
         prepareTimeout?.cancel()
         prepareTimeout = null
+        runCatching { activeDataSource?.close() }
+        activeDataSource = null
         runCatching {
             player?.reset()
             player?.release()

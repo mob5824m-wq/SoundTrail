@@ -234,4 +234,34 @@ class AssistantParserTest {
         assertEquals("the xx sunsets", AssistantParser.parse("play the xx sunsets")?.phrase?.lowercase())
     }
 
+    // ----- "I'm on my way to …": destination playlist requests -----
+
+    @Test
+    fun `on-my-way phrasing extracts the destination cleanly`() {
+        val cases = mapOf(
+            "I'm on my way to the gym" to "gym",
+            "on my way to work" to "work",
+            "Hey Soundtrail, I am heading to Central Park now" to "Central Park",
+            "headed over to grandma's house" to "grandma's house",
+            "driving to the office please" to "office",
+            "walking to the coffee shop" to "coffee shop",
+            "leaving for the airport" to "airport",
+            "play my playlist for the beach" to "beach",
+            "put on my gym playlist" to "gym"
+        )
+        cases.forEach { (said, expected) ->
+            assertEquals(said, expected, AssistantParser.destination(said))
+        }
+    }
+
+    @Test
+    fun `song titles and mood requests are not mistaken for destinations`() {
+        assertNull(AssistantParser.destination("Play On My Way by Alan Walker"))
+        assertNull(AssistantParser.destination("Play Sunsets by The xx"))
+        assertNull(AssistantParser.destination("Something calm for a long drive"))
+        assertNull(AssistantParser.destination("find music on Jellyfin that fits driving at night"))
+        assertNull(AssistantParser.destination("I feel like something upbeat"))
+        assertNull(AssistantParser.destination("Play"))
+    }
+
 }

@@ -28,6 +28,7 @@ internal object SyncPayloads {
                 .put("id", playlist.id)
                 .put("name", playlist.name)
                 .put("createdAt", playlist.createdAt)
+            if (playlist.place.isNotBlank()) metadata.put("place", playlist.place)
             add(content(SYNC_KIND_PLAYLIST, playlist.id, metadata.toString()))
             playlist.items.forEach { item ->
                 val song = JSONObject()
@@ -64,7 +65,8 @@ internal object SyncPayloads {
                     id = id,
                     name = json.getString("name"),
                     createdAt = json.getLong("createdAt"),
-                    items = emptyList()
+                    items = emptyList(),
+                    place = json.optString("place").trim()
                 )
             }.getOrNull()
         }.associateBy { it.id }

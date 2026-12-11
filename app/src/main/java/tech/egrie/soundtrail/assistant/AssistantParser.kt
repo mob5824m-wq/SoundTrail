@@ -143,6 +143,70 @@ internal object AssistantParser {
     /** How a listener gives an artist in speech: "Sunsets by the XX". */
     private val bySplit = Regex("\\s+by\\s+", RegexOption.IGNORE_CASE)
 
+    /** Optional wake words stripped before checking for destination phrases. */
+    private val wakePrefix = Regex(
+        "^(?:hey\\s+soundtrail|ok\\s+soundtrail|okay\\s+soundtrail|soundtrail)\\s+",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val destinationPatterns = listOf(
+        Regex("^(?:i(?:'m|\\s+am)?\\s+)?on\\s+my\\s+way\\s+to\\s+(.+)$", RegexOption.IGNORE_CASE),
+        Regex(
+            "^(?:i(?:'m|\\s+am)?\\s+)?(?:heading|headed|going|driving|walking|running|biking|cycling|riding|commuting|travelling|traveling|off)\\s+(?:over\\s+)?to\\s+(.+)$",
+            RegexOption.IGNORE_CASE
+        ),
+        Regex("^(?:i(?:'m|\\s+am)?\\s+)?(?:leaving|heading\\s+out)\\s+for\\s+(.+)$", RegexOption.IGNORE_CASE),
+        Regex("^(?:i(?:'m|\\s+am)?\\s+)?about\\s+to\\s+(?:go|head|drive|walk|run)\\s+to\\s+(.+)$", RegexOption.IGNORE_CASE),
+        Regex(
+            "^(?:please\\s+)?(?:play|put\\s+on|start|queue(?:\\s+up)?)\\s+(?:my|the)\\s+playlist\\s+for\\s+(.+)$",
+            RegexOption.IGNORE_CASE
+        ),
+        Regex(
+            "^(?:please\\s+)?(?:play|put\\s+on|start|queue(?:\\s+up)?)\\s+(?:my|the)\\s+(.+?)\\s+playlist$",
+            RegexOption.IGNORE_CASE
+        )
+    )
+
+    private val trailingDestinationNoise = Regex(
+        "\\s+(?:right\\s+now|now|soon|today|tonight|please|playlist|music|songs)\\s*$",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val leadingPlaceArticle = Regex("^(?:the|my|a|an)\\s+", RegexOption.IGNORE_CASE)
+
+    /**
+     * Extracts the destination when the listener says they are heading to a place (e.g.
+     * "I'm on my way to the gym", "heading to work", "play my playlist for the beach"),
+     * or null when the sentence is a normal song or mood request.
+     */
+    fun destination(spoken: String): String? {
+        val said = normalise(spoken)
+        if (said.isEmpty()) return null
+        val body = wakePrefix.replace(said, "").trim()
+        if (body.isEmpty()) return null
+        if (findMusicLead.containsMatchIn(body)) return null
+        // "Play On My Way by Alan Walker" is a track request, not a destination.
+        if (bySplit.containsMatchIn(body)) return null
+
+        var rawPlace: String? = null
+        for (pattern in destinationPatterns) {
+            val match = pattern.find(body)
+            if (match != null) {
+                rawPlace = match.groupValues[1].trim()
+                break
+            }
+        }
+        var cleaned = rawPlace ?: return null
+        var changed = true
+        while (changed) {
+            val next = trailingDestinationNoise.replace(cleaned, "").trim()
+            changed = next != cleaned
+            cleaned = next
+        }
+        cleaned = leadingPlaceArticle.replace(cleaned, "").trim()
+        return cleaned.takeIf { it.isNotBlank() }
+    }
+
     /** Null when there is no song in what was said — silence, or a bare "play". */
     fun parse(spoken: String): AssistantRequest? {
         val said = normalise(spoken)

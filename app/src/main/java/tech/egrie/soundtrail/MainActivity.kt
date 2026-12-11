@@ -243,7 +243,9 @@ class MainActivity : ComponentActivity() {
                     nowPlaying = model.player.state,
                     lists = ListsActions(
                         onToggleWatch = toggleWatch,
-                        onNewPlaylist = model::createPlaylist,
+                        onNewPlaylist = { name, place -> model.createPlaylist(name, place) },
+                        onSetPlaylistPlace = model::setPlaylistPlace,
+                        onPlayPlaylist = model::playPlaylist,
                         onDeletePlaylist = model::deletePlaylist,
                         onAddSong = { playlistId, title, artist, url ->
                             model.addToPlaylist(playlistId, title, artist, url)
@@ -392,6 +394,7 @@ class MainActivity : ComponentActivity() {
                     ),
                     onSavePin = model::addPin,
                     onSearchYouTubeMusic = model::searchYouTubeSongs,
+                    onSearchAddresses = model::searchAddresses,
                     onNotice = model::notify,
                     onSearchPlaylists = model::searchYouTubePlaylists,
                     onImportPlaylist = model::importYouTubePlaylist,

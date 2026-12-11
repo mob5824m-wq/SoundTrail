@@ -75,6 +75,7 @@ import tech.egrie.soundtrail.data.GeoPoint
 import tech.egrie.soundtrail.data.ListeningRecap
 import tech.egrie.soundtrail.data.MusicPin
 import tech.egrie.soundtrail.data.SoundTrailLogic
+import tech.egrie.soundtrail.integrations.AddressMatch
 import tech.egrie.soundtrail.integrations.MusicProvider
 import tech.egrie.soundtrail.integrations.JellyfinCollection
 import tech.egrie.soundtrail.integrations.MusicSearchFilter
@@ -189,6 +190,7 @@ internal fun SoundtrailApp(
     onPlayTrack: (TrackResult) -> Unit,
     onSavePin: (PinInput) -> Boolean,
     onSearchYouTubeMusic: suspend (String) -> List<TrackResult>,
+    onSearchAddresses: suspend (String, Boolean) -> List<AddressMatch>,
     onNotice: (String) -> Unit,
     onSearchPlaylists: (String) -> Unit,
     onImportPlaylist: (YouTubeMusicCollection) -> Unit,
@@ -312,6 +314,7 @@ internal fun SoundtrailApp(
                     onBack = { draft = null },
                     onLocate = onLocate,
                     onSearchYouTubeMusic = onSearchYouTubeMusic,
+                    onSearchAddresses = onSearchAddresses,
                     onSave = { input ->
                         if (onSavePin(input)) { draft = null; tab = Tab.PINS; true } else false
                     }

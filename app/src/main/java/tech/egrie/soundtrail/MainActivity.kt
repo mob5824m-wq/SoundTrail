@@ -358,6 +358,12 @@ class MainActivity : ComponentActivity() {
                     onDisconnectListenBrainz = model::disconnectListenBrainz,
                     onSetShowAlbumCovers = model::setShowAlbumCovers,
                     onSetYouTubePreferredClient = model::setYouTubePreferredClient,
+                    onSetPinArrivalAlerts = model::setPinArrivalAlerts,
+                    onTogglePinAutoPlay = model::togglePinAutoPlay,
+                    onAnswerArrivalPrompt = model::answerArrivalPrompt,
+                    onSaveHomePlace = model::saveHomePlace,
+                    onClearHomePlace = model::clearHomePlace,
+                    onSetTimeRulesOnlyAtHome = model::setTimeRulesOnlyAtHome,
                     onTogglePlayback = model::togglePlayback,
                     onStopPlayback = model::stopPlayback,
                     onPlay = ::play,
@@ -429,11 +435,15 @@ class MainActivity : ComponentActivity() {
 
     private fun startWatch() {
         LocationWatchService.start(this)
-        model.notify("Watching place, motion, and time from the notification. Tap a trigger to play.")
+        model.notify("Arrival watch active. You'll get a notification when you arrive at a pin — or auto-play for pre-approved pins.")
     }
 
     private fun handleIncoming(intent: Intent?) {
         if (intent?.hasExtra(LocationWatchService.EXTRA_OPEN_LISTS) == true) listsOpenSignal++
+        intent?.getStringExtra(LocationWatchService.EXTRA_ARRIVAL_PROMPT_PIN_ID)?.let { pinId ->
+            model.openArrivalPromptForPin(pinId)
+            clearHandledIntent()
+        }
         intent?.getStringExtra(LocationWatchService.EXTRA_PLAY_PLAYLIST)?.let { playlistId ->
             listsOpenSignal++
             val first = model.state.value.playlists.find { it.id == playlistId }?.items?.firstOrNull()

@@ -30,5 +30,7 @@ data class MusicPin(
     val url: String,
     val provider: MusicProvider,
     val point: GeoPoint,
-    val createdAt: Long
+    val createdAt: Long,
+    /** True when pre-approved to play this place's playlist automatically on arrival without asking. */
+    val autoPlayOnArrival: Boolean = false
 )

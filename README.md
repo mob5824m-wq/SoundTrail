@@ -17,7 +17,7 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 - **On-device Listening Insights ("Your Sound Map")** — See your top pinned places, top artists, mood vibes, time-of-day patterns, and monthly timeline computed strictly on your phone.
 - **Home-screen widget & 1-tap Quick Pin** — Control playback (Play/Pause, Next) from your home screen and tap **Pin** — or use the app-icon **Pin here** shortcut — to open the pin editor pre-filled with the current track and GPS location.
 - **Voice Ask, "On my way" place playlists & Android Auto** — Ask by voice or text, tell Soundtrail you're on your way to a place (e.g. *"I'm on my way to the gym"*) to immediately start your playlist or pins for that spot, and control playback from the notification shade, lockscreen, Bluetooth, or **Android Auto** (one shared player and queue across every surface).
-- **Playlists & place/motion/time automations** — Build local playlists (optionally linked to a place name so saying *"I'm on my way to …"* starts them), import public YouTube Music playlists as snapshots, and set opt-in geofence, GPS-speed motion, or time-window reminders.
+- **Playlists, pin arrival prompts, Home time triggers & automations** — Build local playlists (optionally linked to a place name so saying *"I'm on my way to …"* or arriving at a pin finds them), import public YouTube Music playlists as snapshots, get a push notification when arriving at a pin asking if you want to play that place's playlist (**Yes, play** / **Always play** / **Not now**), **pre-approve pins to always play automatically on arrival**, set an on-device **Home** location so time-based triggers go off **only while you're at Home**, or set custom geofence, GPS-speed motion, and time-window rules.
 - **Backups, optional E2EE cloud sync & ListenBrainz** — Automatic rolling on-device JSON snapshots, portable JSON export/import, optional end-to-end encrypted cloud sync (public server by default or self-hostable), and opt-in **ListenBrainz** scrobbling.
 
 ---
@@ -40,7 +40,7 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 
 ## Privacy & security
 
-- **Local by default:** Pins, playlists, Sound Trails, automations, local play history, and taste-quiz answers live in private app storage on your phone.
+- **Local by default:** Pins, playlists, Sound Trails, automations, Home coordinates, local play history, and taste-quiz answers live in private app storage on your phone.
 - **Hardware-backed secrets:** Jellyfin tokens, Mood AI API keys, and cloud sync credentials/recovery keys are encrypted with **Android Keystore AES-GCM** (no plaintext fallback).
 - **Strict backup allowlists:** `backup_rules.xml` and `data_extraction_rules.xml` allowlist only pins, playlists, and automations — secrets, mood settings, taste answers, local play history, and audio files are excluded by omission (verified by `BackupRulesTest`).
 - **HTTPS enforced in code:** `EndpointPolicy.kt` enforces HTTPS on every outgoing connection with a single explicit exception for a user's self-hosted Jellyfin server (`TransportRule.JELLYFIN`). Redirects are never followed automatically.
@@ -58,7 +58,7 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 | `FOREGROUND_SERVICE_LOCATION` | Visible persistent notification while the opt-in automation watch is enabled |
 | `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Background audio playback with notification, lockscreen, Bluetooth, and car controls |
 | `RECORD_AUDIO` | Requested only when tapping the microphone on the **Ask** tab; processed by the phone's speech recognizer and never stored |
-| `POST_NOTIFICATIONS` | Playback controls and opt-in automation alerts (Android 13+) |
+| `POST_NOTIFICATIONS` | Playback controls, pin arrival playlist prompts, and opt-in automation alerts (Android 13+) |
 
 ---
 
@@ -147,5 +147,7 @@ python3 -m unittest discover -s tools -p 'test_*.py' -v            # F-Droid gat
 JVM tests cover music-link parsing, YouTube Music InnerTube playback & playlist import, MVT vector tile decoding & caching, Sound Trails & Walk Mode, Sleep Timer fade curves, Listening Insights aggregation, Taste Quiz & privacy invariants, Mood engine/resolver/consent, E2EE cloud sync, ListenBrainz scrobbling, Android Auto browse/policy rules, backup allowlists, and source-inspection security checks (`CredentialLoggingTest`, `SecretStoreTest`, `BackupRulesTest`, `TastePrivacyTest`).
 
 ---
+
+**Brand Kit:** [`brand/`](brand/README.md) (SVG marks, wordmarks, feature banner, WCAG color tokens, and offline style sheet)
 
 **References:** [Jellyfin API](https://api.jellyfin.org/) · [TheAudioDB](https://www.theaudiodb.com/free_music_api) · [OpenStreetMap](https://www.openstreetmap.org/copyright) · [OpenFreeMap](https://openfreemap.org/) · [VersaTiles](https://versatiles.org/) · [ListenBrainz](https://listenbrainz.org/)

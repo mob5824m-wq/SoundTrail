@@ -18,11 +18,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
@@ -32,13 +36,16 @@ import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,8 +55,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import tech.egrie.soundtrail.AppState
+import tech.egrie.soundtrail.automation.HomePlace
+import tech.egrie.soundtrail.data.GeoPoint
+import tech.egrie.soundtrail.integrations.AddressGeocoder
+import tech.egrie.soundtrail.integrations.AddressMatch
 import tech.egrie.soundtrail.integrations.MusicProvider
 import tech.egrie.soundtrail.playback.SleepTimerMath
 import tech.egrie.soundtrail.playback.SleepTimerMode
@@ -114,6 +131,12 @@ internal fun SettingsScreen(
     onClearListenBrainzPending: () -> Unit,
     onDisconnectListenBrainz: () -> Unit,
     onSetShowAlbumCovers: (Boolean) -> Unit,
+    onSetPinArrivalAlerts: (Boolean) -> Unit = {},
+    onTogglePinAutoPlay: (String) -> Unit = {},
+    onSaveHomePlace: (GeoPoint, String, Double) -> Boolean = { _, _, _ -> false },
+    onClearHomePlace: () -> Unit = {},
+    onSetTimeRulesOnlyAtHome: (Boolean) -> Unit = {},
+    onSearchAddresses: suspend (String, Boolean) -> List<AddressMatch> = { _, _ -> emptyList() },
     onNotice: (String) -> Unit
 ) {
     var section by rememberSaveable(initialSection) { mutableStateOf(initialSection) }
@@ -256,7 +279,24 @@ internal fun SettingsScreen(
             Spacer(Modifier.height(10.dp))
             VoiceSettingsCard(state = state, assistant = assistant)
             Spacer(Modifier.height(12.dp))
+            HomeSettingsCard(
+                state = state,
+                onLocate = onLocate,
+                onSearchAddresses = onSearchAddresses,
+                onSaveHomePlace = onSaveHomePlace,
+                onClearHomePlace = onClearHomePlace,
+                onSetTimeRulesOnlyAtHome = onSetTimeRulesOnlyAtHome,
+                onNotice = onNotice
+            )
+            Spacer(Modifier.height(12.dp))
             LocationSettingsCard(state = state, onLocate = onLocate)
+            Spacer(Modifier.height(12.dp))
+            PinArrivalSettingsCard(
+                state = state,
+                onSetPinArrivalAlerts = onSetPinArrivalAlerts,
+                onToggleWatch = lists.onToggleWatch,
+                onTogglePinAutoPlay = onTogglePinAutoPlay
+            )
             Spacer(Modifier.height(12.dp))
             WatchCard(state = state, actions = lists)
             Spacer(Modifier.height(12.dp))
@@ -701,6 +741,549 @@ private fun LocationSettingsCard(
 }
 
 @Composable
+private fun HomeSettingsCard(
+    state: AppState,
+    onLocate: () -> Unit,
+    onSearchAddresses: suspend (String, Boolean) -> List<AddressMatch>,
+    onSaveHomePlace: (GeoPoint, String, Double) -> Boolean,
+    onClearHomePlace: () -> Unit,
+    onSetTimeRulesOnlyAtHome: (Boolean) -> Unit,
+    onNotice: (String) -> Unit
+) {
+    val home = state.homePlace
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var label by rememberSaveable(home?.label) { mutableStateOf(home?.label ?: HomePlace.DEFAULT_LABEL) }
+    var radiusText by rememberSaveable(home?.radiusMeters) {
+        mutableStateOf((home?.radiusMeters?.toInt() ?: HomePlace.DEFAULT_RADIUS_METERS.toInt()).toString())
+    }
+    var latText by rememberSaveable(home?.point?.latitude) {
+        mutableStateOf(home?.point?.latitude?.let { String.format(Locale.US, "%.6f", it) }.orEmpty())
+    }
+    var lonText by rememberSaveable(home?.point?.longitude) {
+        mutableStateOf(home?.point?.longitude?.let { String.format(Locale.US, "%.6f", it) }.orEmpty())
+    }
+    var showManualCoords by rememberSaveable { mutableStateOf(false) }
+    var pendingUseGps by rememberSaveable { mutableStateOf(false) }
+
+    var addressQuery by rememberSaveable { mutableStateOf("") }
+    var addressDropdownOpen by remember { mutableStateOf(false) }
+    var addressResults by remember { mutableStateOf<List<AddressMatch>>(emptyList()) }
+    var addressSearching by remember { mutableStateOf(false) }
+    var addressError by remember { mutableStateOf<String?>(null) }
+    var addressNonce by remember { mutableStateOf(0) }
+
+    LaunchedEffect(state.location, pendingUseGps) {
+        val fix = state.location
+        if (pendingUseGps && fix != null) {
+            pendingUseGps = false
+            latText = String.format(Locale.US, "%.6f", fix.latitude)
+            lonText = String.format(Locale.US, "%.6f", fix.longitude)
+            if (label.isBlank()) label = HomePlace.DEFAULT_LABEL
+        }
+    }
+
+    LaunchedEffect(addressQuery, addressDropdownOpen, addressNonce) {
+        val normalized = AddressGeocoder.normalizeQuery(addressQuery)
+        if (!addressDropdownOpen || normalized.isEmpty()) {
+            addressSearching = false
+            addressError = null
+            if (normalized.isEmpty()) addressResults = emptyList()
+            return@LaunchedEffect
+        }
+        val immediate = addressNonce > 0
+        if (!immediate && !AddressGeocoder.shouldAutoSearch(normalized)) {
+            addressSearching = false
+            return@LaunchedEffect
+        }
+        if (!immediate) delay(AddressGeocoder.DEBOUNCE_MS)
+        addressSearching = true
+        addressError = null
+        try {
+            addressResults = onSearchAddresses(normalized, immediate)
+            addressSearching = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            addressSearching = false
+            addressError = e.message?.takeIf { it.isNotBlank() } ?: "Address search is unavailable."
+        }
+    }
+
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(43.dp)
+                    .background(Palette.primary.copy(alpha = .15f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Home, null, tint = Palette.primary)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Home location", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    if (home != null) {
+                        "${home.label} · within ${home.radiusMeters.toInt()} m"
+                    } else {
+                        "Not set yet · keep time-based triggers at Home"
+                    },
+                    color = if (home != null) Palette.primary else Palette.secondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            TextButton(onClick = { editing = !editing }) {
+                Text(
+                    when {
+                        editing -> "Close"
+                        home == null -> "Set Home"
+                        else -> "Change"
+                    },
+                    color = Palette.primary
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Palette.elevated)
+                .border(
+                    1.dp,
+                    if (home != null && state.timeRulesOnlyAtHome) Palette.primary.copy(alpha = 0.6f)
+                    else Palette.border,
+                    RoundedCornerShape(12.dp)
+                )
+                .clickable {
+                    if (home == null) {
+                        editing = true
+                        onNotice("Set your Home location below first.")
+                    } else {
+                        onSetTimeRulesOnlyAtHome(!state.timeRulesOnlyAtHome)
+                    }
+                }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Only run time-based triggers at Home",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (home != null && state.timeRulesOnlyAtHome) Palette.primary else Palette.text
+                )
+                Text(
+                    when {
+                        home == null -> "Set Home below so time-window automations only go off when you're there."
+                        state.timeRulesOnlyAtHome -> "On · morning & evening time windows only fire within ${home.radiusMeters.toInt()} m of ${home.label}."
+                        else -> "Off · time windows can fire anywhere unless a rule is set to Only at Home."
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Palette.secondary
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Switch(
+                checked = home != null && state.timeRulesOnlyAtHome,
+                enabled = home != null,
+                onCheckedChange = onSetTimeRulesOnlyAtHome
+            )
+        }
+
+        if (editing) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = addressQuery,
+                onValueChange = { text ->
+                    addressQuery = text.take(140)
+                    addressNonce = 0
+                    addressDropdownOpen = text.isNotBlank()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Search Home address") },
+                placeholder = { Text("123 Main St, apartment, or town…") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    when {
+                        addressSearching -> CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = Palette.primary
+                        )
+                        addressQuery.isNotEmpty() -> IconButton(onClick = {
+                            addressQuery = ""
+                            addressDropdownOpen = false
+                            addressResults = emptyList()
+                            addressError = null
+                        }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = Palette.muted)
+                        }
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = {
+                    if (addressQuery.isNotBlank()) {
+                        addressDropdownOpen = true
+                        addressNonce += 1
+                    }
+                })
+            )
+
+            if (addressDropdownOpen && addressQuery.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                val dropShape = RoundedCornerShape(12.dp)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(dropShape)
+                        .background(Palette.elevated)
+                        .border(1.dp, Palette.border, dropShape)
+                ) {
+                    when {
+                        addressResults.isNotEmpty() -> {
+                            addressResults.forEachIndexed { idx, match ->
+                                if (idx > 0) {
+                                    HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
+                                }
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            latText = String.format(Locale.US, "%.6f", match.point.latitude)
+                                            lonText = String.format(Locale.US, "%.6f", match.point.longitude)
+                                            if (label.isBlank() || label == HomePlace.DEFAULT_LABEL) {
+                                                label = match.label.ifBlank { HomePlace.DEFAULT_LABEL }
+                                            }
+                                            addressQuery = ""
+                                            addressDropdownOpen = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        match.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (match.detail.isNotBlank()) {
+                                        Text(
+                                            match.detail,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Palette.secondary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        addressError != null -> {
+                            Text(
+                                addressError.orEmpty(),
+                                modifier = Modifier.padding(12.dp),
+                                color = Palette.coral,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        addressSearching -> {
+                            Text(
+                                "Searching OpenStreetMap addresses…",
+                                modifier = Modifier.padding(12.dp),
+                                color = Palette.secondary,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val chipShape = RoundedCornerShape(50)
+                Text(
+                    if (state.location != null) "Use current GPS" else "Locate & use GPS",
+                    color = Palette.primary,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier
+                        .clip(chipShape)
+                        .background(Palette.primary.copy(alpha = 0.15f))
+                        .border(1.dp, Palette.primary.copy(alpha = 0.6f), chipShape)
+                        .clickable {
+                            val fix = state.location
+                            if (fix != null) {
+                                latText = String.format(Locale.US, "%.6f", fix.latitude)
+                                lonText = String.format(Locale.US, "%.6f", fix.longitude)
+                            } else {
+                                pendingUseGps = true
+                                onLocate()
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+                state.pins
+                    .distinctBy { it.place.trim().lowercase(Locale.ROOT) to it.point }
+                    .take(4)
+                    .forEach { pin ->
+                        val pinLabel = pin.place.takeIf {
+                            it.isNotBlank() && !it.equals("Somewhere special", ignoreCase = true)
+                        } ?: pin.title
+                        Text(
+                            "Pin: $pinLabel",
+                            color = Palette.secondary,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier
+                                .clip(chipShape)
+                                .background(Palette.elevated)
+                                .border(1.dp, Palette.border, chipShape)
+                                .clickable {
+                                    latText = String.format(Locale.US, "%.6f", pin.point.latitude)
+                                    lonText = String.format(Locale.US, "%.6f", pin.point.longitude)
+                                    if (label.isBlank()) label = HomePlace.DEFAULT_LABEL
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+            }
+
+            val parsedLat = latText.trim().toDoubleOrNull()
+            val parsedLon = lonText.trim().toDoubleOrNull()
+            if (parsedLat != null && parsedLon != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    String.format(Locale.US, "Selected coordinates: %.5f, %.5f", parsedLat, parsedLon),
+                    color = Palette.primary,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it.take(80) },
+                    modifier = Modifier.weight(1.3f),
+                    singleLine = true,
+                    label = { Text("Label") },
+                    placeholder = { Text("Home") }
+                )
+                OutlinedTextField(
+                    value = radiusText,
+                    onValueChange = { radiusText = it.take(4) },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    label = { Text("Radius (m)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
+
+            TextButton(onClick = { showManualCoords = !showManualCoords }) {
+                Text(
+                    if (showManualCoords) "Hide coordinates" else "Enter coordinates manually",
+                    color = Palette.lilac
+                )
+            }
+            if (showManualCoords) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = latText,
+                        onValueChange = { latText = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text("Latitude") }
+                    )
+                    OutlinedTextField(
+                        value = lonText,
+                        onValueChange = { lonText = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text("Longitude") }
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PrimaryButton(
+                    text = "Save Home",
+                    onClick = {
+                        val lat = latText.trim().toDoubleOrNull()
+                        val lon = lonText.trim().toDoubleOrNull()
+                        val radius = radiusText.trim().toDoubleOrNull()
+                        if (lat == null || lon == null) {
+                            onNotice("Search your Home address, tap Use current GPS, or enter coordinates.")
+                        } else if (radius == null) {
+                            onNotice("Enter a radius between 20 and 2000 meters.")
+                        } else if (onSaveHomePlace(GeoPoint(lat, lon), label, radius)) {
+                            editing = false
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                if (home != null) {
+                    TextButton(onClick = {
+                        onClearHomePlace()
+                        latText = ""
+                        lonText = ""
+                        editing = false
+                    }) {
+                        Text("Clear", color = Palette.coral)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Home coordinates stay strictly on this device in private app settings — never cloud-synced or backed up.",
+            color = Palette.muted,
+            style = MaterialTheme.typography.labelMedium
+        )
+    }
+}
+
+@Composable
+private fun PinArrivalSettingsCard(
+    state: AppState,
+    onSetPinArrivalAlerts: (Boolean) -> Unit,
+    onToggleWatch: (Boolean) -> Unit,
+    onTogglePinAutoPlay: (String) -> Unit
+) {
+    var manageOpen by rememberSaveable { mutableStateOf(false) }
+    val preApprovedCount = state.pins.count { it.autoPlayOnArrival }
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(43.dp)
+                    .background(Palette.primary.copy(alpha = .15f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.LocationOn, null, tint = Palette.primary)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Pin arrival notifications", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    when {
+                        !state.pinArrivalAlerts -> "Off"
+                        preApprovedCount == 0 -> "Ask before playing · 0 pre-approved pins"
+                        preApprovedCount == 1 -> "1 pin pre-approved to always play"
+                        else -> "$preApprovedCount pins pre-approved to always play"
+                    },
+                    color = Palette.secondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Switch(
+                checked = state.pinArrivalAlerts,
+                onCheckedChange = onSetPinArrivalAlerts
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "When you arrive at a saved pin, Soundtrail sends a push notification asking if you " +
+                "want to play that place's playlist. Pre-approved pins skip the question and start " +
+                "playing automatically.",
+            color = Palette.muted,
+            style = MaterialTheme.typography.labelMedium
+        )
+        if (state.pinArrivalAlerts && !state.watchStatus.running) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Palette.elevated)
+                    .border(1.dp, Palette.border, RoundedCornerShape(12.dp))
+                    .clickable { onToggleWatch(true) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Background arrival watch is off",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Palette.text
+                    )
+                    Text(
+                        "Turn on Arrival watch to detect pins while your phone is in your pocket.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Palette.secondary
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text("Turn on", color = Palette.primary, style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        if (state.pins.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            TextButton(onClick = { manageOpen = !manageOpen }) {
+                Text(
+                    if (manageOpen) "Hide pin pre-approvals"
+                    else "Pre-approve pins (${state.pins.size})",
+                    color = Palette.primary
+                )
+            }
+            if (manageOpen) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.pins.forEach { pin ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Palette.elevated)
+                                .border(
+                                    1.dp,
+                                    if (pin.autoPlayOnArrival) Palette.primary.copy(alpha = 0.6f)
+                                    else Palette.border,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onTogglePinAutoPlay(pin.id) }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    pin.place.ifBlank { pin.title },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Palette.text
+                                )
+                                Text(
+                                    listOfNotNull(
+                                        pin.title.takeIf { it.isNotBlank() },
+                                        pin.artist.takeIf { it.isNotBlank() }
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Palette.secondary
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (pin.autoPlayOnArrival) "✓ Always play" else "Ask first",
+                                color = if (pin.autoPlayOnArrival) Palette.primary else Palette.secondary,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AutomationsSettingsCard(
     state: AppState,
     lists: ListsActions,
@@ -748,6 +1331,8 @@ private fun AutomationsSettingsCard(
                 AutomationRow(
                     rule = rule,
                     playlistName = playlistName,
+                    homePlace = state.homePlace,
+                    timeRulesOnlyAtHome = state.timeRulesOnlyAtHome,
                     onToggle = { lists.onSaveRule(rule.copy(enabled = !rule.enabled)) },
                     onDelete = { lists.onDeleteRule(rule.id) }
                 )

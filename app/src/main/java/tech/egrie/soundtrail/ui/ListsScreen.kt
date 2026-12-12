@@ -1,6 +1,7 @@
 package tech.egrie.soundtrail.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,6 +66,7 @@ import kotlinx.coroutines.delay
 import tech.egrie.soundtrail.AppState
 import tech.egrie.soundtrail.OfflineAudioItem
 import tech.egrie.soundtrail.automation.AutomationRule
+import tech.egrie.soundtrail.automation.HomePlace
 import tech.egrie.soundtrail.automation.MotionKind
 import tech.egrie.soundtrail.data.Playlist
 import tech.egrie.soundtrail.data.PlaylistItem
@@ -301,7 +303,7 @@ internal fun WatchCard(state: AppState, actions: ListsActions) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Watch location & time", style = MaterialTheme.typography.titleMedium)
+                Text("Arrival & location watch", style = MaterialTheme.typography.titleMedium)
                 Text(
                     if (state.watchStatus.running) {
                         val fix = state.watchStatus.location
@@ -316,7 +318,9 @@ internal fun WatchCard(state: AppState, actions: ListsActions) {
             Switch(checked = state.watchStatus.running, onCheckedChange = actions.onToggleWatch)
         }
         Spacer(Modifier.height(8.dp))
-        Text("Uses a visible notification. Location stays on this device.",
+        Text("Watches in the background (with a visible notification) to send a notification asking " +
+            "if you want to play a place's playlist when you arrive at a pin — or to auto-play " +
+            "pre-approved pins and custom rules. Coordinates never leave this device.",
             color = Palette.muted, style = MaterialTheme.typography.labelMedium)
         Spacer(Modifier.height(10.dp))
         Text("Every song plays inside Soundtrail: streamed from your own Jellyfin server, or from " +
@@ -513,7 +517,14 @@ private fun PlaylistDetailCard(
 }
 
 @Composable
-internal fun AutomationRow(rule: AutomationRule, playlistName: String, onToggle: () -> Unit, onDelete: () -> Unit) {
+internal fun AutomationRow(
+    rule: AutomationRule,
+    playlistName: String,
+    homePlace: HomePlace? = null,
+    timeRulesOnlyAtHome: Boolean = false,
+    onToggle: () -> Unit,
+    onDelete: () -> Unit
+) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -521,7 +532,7 @@ internal fun AutomationRow(rule: AutomationRule, playlistName: String, onToggle:
         Column(Modifier.weight(1f)) {
             Text(rule.name, style = MaterialTheme.typography.titleMedium,
                 color = if (rule.enabled) Palette.text else Palette.muted)
-            Text(rule.summary(playlistName), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Text(rule.summary(playlistName, homePlace, timeRulesOnlyAtHome), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = Palette.secondary, style = MaterialTheme.typography.labelMedium)
         }
         Switch(checked = rule.enabled, onCheckedChange = { onToggle() })
@@ -531,8 +542,17 @@ internal fun AutomationRow(rule: AutomationRule, playlistName: String, onToggle:
     }
 }
 
-private fun AutomationRule.summary(playlistName: String): String {
+private fun AutomationRule.summary(
+    playlistName: String,
+    homePlace: HomePlace?,
+    timeRulesOnlyAtHome: Boolean
+): String {
+    val homeLabel = homePlace?.label?.takeIf { it.isNotBlank() } ?: HomePlace.DEFAULT_LABEL
     val parts = buildList {
+        when {
+            onlyAtHome -> add("only at $homeLabel")
+            requiresHome(timeRulesOnlyAtHome) -> add("at $homeLabel")
+        }
         place?.let { add("near a saved spot (${radiusMeters.toInt()} m)") }
         activity?.let { add("while ${it.label.lowercase()}") }
         if (fromMinute != null && toMinute != null) {
@@ -547,7 +567,9 @@ internal fun RuleForm(state: AppState, onNotice: (String) -> Unit, onSave: (Auto
     var name by rememberSaveable { mutableStateOf("") }
     var playlistId by rememberSaveable { mutableStateOf("") }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
-    var usePlace by rememberSaveable { mutableStateOf(false) }
+    var whereMode by rememberSaveable {
+        mutableStateOf(if (state.homePlace != null && state.timeRulesOnlyAtHome) "Only at Home" else "Anywhere")
+    }
     var radius by rememberSaveable { mutableStateOf("150") }
     var activityName by rememberSaveable { mutableStateOf("Any motion") }
     var from by rememberSaveable { mutableStateOf("") }
@@ -583,40 +605,67 @@ internal fun RuleForm(state: AppState, onNotice: (String) -> Unit, onSave: (Auto
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text("When should it fire? Set any combination.", style = MaterialTheme.typography.labelMedium,
+        Text("Where & when should it fire?", style = MaterialTheme.typography.labelMedium,
             color = Palette.secondary)
         Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(34.dp).background(Palette.primary.copy(alpha = .15f), CircleShape),
-                contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.MyLocation, null, tint = Palette.primary, modifier = Modifier.size(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Anywhere", "Only at Home", "Current spot").forEach { option ->
+                val selected = whereMode == option
+                val shape = RoundedCornerShape(50)
+                Text(
+                    option,
+                    modifier = Modifier
+                        .clip(shape)
+                        .background(if (selected) Palette.primary.copy(alpha = .18f) else Palette.elevated)
+                        .border(
+                            1.dp,
+                            if (selected) Palette.primary.copy(alpha = .7f) else Palette.border,
+                            shape
+                        )
+                        .clickable {
+                            if (option == "Current spot" && state.location == null) {
+                                onNotice("Find your location first (tap Locate above).")
+                            } else {
+                                whereMode = option
+                            }
+                        }
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                    color = if (selected) Palette.primary else Palette.secondary,
+                    style = MaterialTheme.typography.labelMedium
+                )
             }
-            Spacer(Modifier.width(10.dp))
-            Text(
-                if (usePlace) "Place set — fires within ${radius.toIntOrNull()?.coerceIn(20, 2000) ?: 150} m"
-                else "At a place",
-                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium
-            )
-            TextButton(onClick = {
-                if (state.location == null) onNotice("Find your location first (Explore tab, Locate).")
-                else usePlace = !usePlace
-            }) { Text(if (usePlace) "Clear" else "Use my location", color = Palette.primary) }
         }
-        if (usePlace) {
-            OutlinedTextField(
-                value = radius, onValueChange = { radius = it.take(4) }, modifier = Modifier.fillMaxWidth(),
-                singleLine = true, label = { Text("Trigger radius in meters (20–2000)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
+        when (whereMode) {
+            "Only at Home" -> {
+                Spacer(Modifier.height(6.dp))
+                val home = state.homePlace
+                Text(
+                    if (home != null) {
+                        "Fires only within ${home.radiusMeters.toInt()} m of ${home.label}."
+                    } else {
+                        "Set your Home location in the Home card above before saving."
+                    },
+                    color = if (home != null) Palette.primary else Palette.coral,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+            "Current spot" -> {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = radius, onValueChange = { radius = it.take(4) }, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true, label = { Text("Trigger radius in meters (20–2000)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf<Pair<String, MotionKind?>>(
                 "Any motion" to null,
                 MotionKind.WALKING.label to MotionKind.WALKING,
                 MotionKind.RUNNING.label to MotionKind.RUNNING,
                 MotionKind.DRIVING.label to MotionKind.DRIVING
-            ).forEach { (label, kind) ->
+            ).forEach { (label, _) ->
                 val on = activityName == label
                 Text(
                     label,
@@ -642,27 +691,46 @@ internal fun RuleForm(state: AppState, onNotice: (String) -> Unit, onSave: (Auto
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done)
             )
         }
+        if (whereMode == "Anywhere" &&
+            (from.isNotBlank() || to.isNotBlank()) &&
+            state.timeRulesOnlyAtHome &&
+            state.homePlace != null
+        ) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Home time filter is active — this time window will go off only at ${state.homePlace.label}.",
+                color = Palette.primary,
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
         Spacer(Modifier.height(12.dp))
         PrimaryButton("Save automation", {
             val fromMinute = from.trim().parseMinutes()
             val toMinute = to.trim().parseMinutes()
+            val useSpot = whereMode == "Current spot"
+            val useHome = whereMode == "Only at Home"
             when {
                 name.isBlank() -> onNotice("Name this automation first.")
                 playlistId.isBlank() -> onNotice("Pick a playlist to trigger.")
-                !usePlace && activityName == "Any motion" && fromMinute == null ->
-                    onNotice("Set a place, a motion, or a time window.")
+                !useSpot && !useHome && activityName == "Any motion" && fromMinute == null ->
+                    onNotice("Set Home, a place, a motion, or a time window.")
+                useHome && state.homePlace == null ->
+                    onNotice("Set your Home location in the Home card above first.")
+                useSpot && state.location == null ->
+                    onNotice("Find your location first (tap Locate above).")
                 from.isBlank() != to.isBlank() ->
                     onNotice("Fill both time fields, or leave both empty.")
                 (fromMinute == null) != (toMinute == null) ->
                     onNotice("Use HH:MM in both time fields, or leave both empty.")
-                usePlace && (radius.toIntOrNull()?.let { it in 20..2000 } != true) ->
+                useSpot && (radius.toIntOrNull()?.let { it in 20..2000 } != true) ->
                     onNotice("Radius must be 20–2000 meters.")
                 else -> onSave(AutomationRule(
                     id = UUID.randomUUID().toString(),
                     name = name.trim().take(80),
                     playlistId = playlistId,
-                    place = if (usePlace) state.location else null,
+                    place = if (useSpot) state.location else null,
                     radiusMeters = radius.toIntOrNull()?.coerceIn(20, 2000)?.toDouble() ?: 150.0,
+                    onlyAtHome = useHome,
                     activity = MotionKind.entries.firstOrNull { it.label == activityName },
                     fromMinute = fromMinute,
                     toMinute = toMinute

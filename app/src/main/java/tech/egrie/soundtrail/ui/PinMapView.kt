@@ -151,6 +151,7 @@ internal fun PinMapView(
     onMap: (GeoPoint) -> Unit,
     onDelete: (MusicPin) -> Unit,
     onDropPin: (GeoPoint) -> Unit,
+    onToggleAutoPlay: ((MusicPin) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var viewSize by remember { mutableStateOf(Size.Zero) }
@@ -524,7 +525,8 @@ internal fun PinMapView(
                     userLocation?.distanceTo(selected.point),
                     onPlay = { onPlay(selected) },
                     onMap = { onMap(selected.point) },
-                    onDelete = { onDelete(selected) }
+                    onDelete = { onDelete(selected) },
+                    onToggleAutoPlay = onToggleAutoPlay?.let { cb -> { cb(selected) } }
                 )
             }
         } else {

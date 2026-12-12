@@ -98,6 +98,7 @@ internal object BackupFormat {
         put("lat", pin.point.latitude)
         put("lon", pin.point.longitude)
         put("createdAt", pin.createdAt)
+        if (pin.autoPlayOnArrival) put("autoPlayOnArrival", true)
     }
 
     internal fun parsePin(entry: JSONObject): MusicPin? {
@@ -113,7 +114,8 @@ internal object BackupFormat {
             url = link.url,
             provider = link.provider,
             point = point,
-            createdAt = entry.getLong("createdAt")
+            createdAt = entry.getLong("createdAt"),
+            autoPlayOnArrival = entry.optBoolean("autoPlayOnArrival", false)
         )
     }
 
@@ -180,6 +182,7 @@ internal object BackupFormat {
         put("enabled", rule.enabled)
         rule.place?.let { put("place", JSONObject().put("lat", it.latitude).put("lon", it.longitude)) }
         put("radius", rule.radiusMeters)
+        if (rule.onlyAtHome) put("onlyAtHome", true)
         rule.activity?.let { put("activity", it.name) }
         rule.fromMinute?.let { put("fromMinute", it) }
         rule.toMinute?.let { put("toMinute", it) }
@@ -199,6 +202,7 @@ internal object BackupFormat {
             enabled = entry.optBoolean("enabled", true),
             place = place,
             radiusMeters = entry.optDouble("radius", 150.0),
+            onlyAtHome = entry.optBoolean("onlyAtHome", false),
             activity = activity,
             fromMinute = entry.optInt("fromMinute", -1).takeIf { it >= 0 },
             toMinute = entry.optInt("toMinute", -1).takeIf { it >= 0 },

@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,6 +75,7 @@ internal fun PinEditor(
     var url by rememberSaveable(draft.nonce) { mutableStateOf(draft.url) }
     var place by rememberSaveable(draft.nonce) { mutableStateOf("") }
     var note by rememberSaveable(draft.nonce) { mutableStateOf("") }
+    var autoPlayOnArrival by rememberSaveable(draft.nonce) { mutableStateOf(draft.autoPlayOnArrival) }
     // A long-press on the map hands the editor its exact coordinates.
     var manual by rememberSaveable(draft.nonce) { mutableStateOf(draft.lat != null && draft.lon != null) }
     var showCoordinates by rememberSaveable(draft.nonce) { mutableStateOf(draft.lat != null && draft.lon != null) }
@@ -796,6 +798,44 @@ internal fun PinEditor(
                 note, { note = it }, modifier = Modifier.fillMaxWidth(),
                 label = { Text("A note about this place (optional)") }, minLines = 2, maxLines = 4
             )
+            Spacer(Modifier.height(14.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(Palette.elevated)
+                    .border(
+                        1.dp,
+                        if (autoPlayOnArrival) Palette.primary.copy(alpha = 0.6f) else Palette.border,
+                        RoundedCornerShape(13.dp)
+                    )
+                    .clickable { autoPlayOnArrival = !autoPlayOnArrival }
+                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Always play on arrival",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (autoPlayOnArrival) Palette.primary else Palette.text
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (autoPlayOnArrival) {
+                            "Pre-approved — this place's playlist will start automatically when you arrive."
+                        } else {
+                            "Send a notification asking if you want to play this place's playlist on arrival."
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Palette.secondary
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = autoPlayOnArrival,
+                    onCheckedChange = { autoPlayOnArrival = it }
+                )
+            }
         }
         Spacer(Modifier.height(18.dp))
         PrimaryButton("Save this soundspot", {
@@ -804,7 +844,7 @@ internal fun PinEditor(
                 val lon = longitude.trim().toDoubleOrNull()
                 if (lat != null && lon != null) GeoPoint(lat, lon) else null
             } else currentLocation
-            onSave(PinInput(title, artist, place, note, url, point))
+            onSave(PinInput(title, artist, place, note, url, point, autoPlayOnArrival))
         }, Modifier.fillMaxWidth())
         Spacer(Modifier.height(12.dp))
         Text("Pins are saved on this device. All music plays directly in Soundtrail.",

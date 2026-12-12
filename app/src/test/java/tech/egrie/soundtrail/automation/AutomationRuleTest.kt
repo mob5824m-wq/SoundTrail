@@ -80,4 +80,86 @@ class AutomationRuleTest {
         // A rule that has never fired is due immediately.
         assertTrue(AutomationEngine.due(listOf(rule), context, 0L) { null }.isNotEmpty())
     }
+
+    @Test fun `global timeRulesOnlyAtHome restricts time-based triggers to Home without blocking motion rules`() {
+        val home = HomePlace(point = place, label = "Apartment", radiusMeters = 150.0)
+        val morningRule = AutomationRule(
+            id = "r-morning",
+            name = "Morning coffee",
+            playlistId = "p1",
+            fromMinute = 7 * 60,
+            toMinute = 9 * 60
+        )
+        val runningRule = AutomationRule(
+            id = "r-run",
+            name = "Outdoor run",
+            playlistId = "p1",
+            activity = MotionKind.RUNNING
+        )
+        val officeSpot = GeoPoint(51.6000, -0.1000)
+        val officeTimeRule = AutomationRule(
+            id = "r-office",
+            name = "Desk focus",
+            playlistId = "p1",
+            place = officeSpot,
+            radiusMeters = 150.0,
+            fromMinute = 9 * 60,
+            toMinute = 11 * 60
+        )
+
+        val atHomeMorning = TriggerContext(
+            motion = MotionKind.STATIONARY,
+            location = GeoPoint(51.5004, -0.1),
+            minuteOfDay = 8 * 60,
+            home = home,
+            timeRulesOnlyAtHome = true
+        )
+        val awayMorning = atHomeMorning.copy(location = officeSpot)
+        val noFixMorning = atHomeMorning.copy(location = null)
+
+        assertTrue(morningRule.satisfiedBy(atHomeMorning))
+        assertFalse("Time-based rule must not fire away from Home", morningRule.satisfiedBy(awayMorning))
+        assertFalse("Time-based rule must not fire without a location fix when restricted to Home", morningRule.satisfiedBy(noFixMorning))
+        assertFalse("Time-based rule fails closed if Home is missing while switch is on", morningRule.satisfiedBy(atHomeMorning.copy(home = null)))
+
+        // Non-time motion rules still fire outdoors while away from Home.
+        assertTrue(runningRule.satisfiedBy(awayMorning.copy(motion = MotionKind.RUNNING)))
+
+        // A rule explicitly pinned to a different custom place still checks its own place.
+        assertTrue(officeTimeRule.satisfiedBy(awayMorning.copy(minuteOfDay = 9 * 60 + 30)))
+    }
+
+    @Test fun `per-rule onlyAtHome requires being within Home even when global time switch is off`() {
+        val home = HomePlace(point = place, label = "Home", radiusMeters = 120.0)
+        val eveningAtHome = AutomationRule(
+            id = "r-evening",
+            name = "Evening wind-down",
+            playlistId = "p1",
+            onlyAtHome = true,
+            fromMinute = 21 * 60,
+            toMinute = 23 * 60
+        )
+        val arriveHomeOnly = AutomationRule(
+            id = "r-home",
+            name = "Back home",
+            playlistId = "p1",
+            onlyAtHome = true
+        )
+        assertTrue(arriveHomeOnly.hasCondition)
+
+        val insideHome = TriggerContext(
+            motion = MotionKind.STATIONARY,
+            location = GeoPoint(51.5003, -0.1),
+            minuteOfDay = 22 * 60,
+            home = home,
+            timeRulesOnlyAtHome = false
+        )
+        val outsideHome = insideHome.copy(location = GeoPoint(51.5100, -0.1))
+
+        assertTrue(eveningAtHome.satisfiedBy(insideHome))
+        assertFalse(eveningAtHome.satisfiedBy(outsideHome))
+        assertFalse(eveningAtHome.satisfiedBy(insideHome.copy(home = null)))
+        assertTrue(arriveHomeOnly.satisfiedBy(insideHome.copy(minuteOfDay = 14 * 60)))
+        assertFalse(arriveHomeOnly.satisfiedBy(outsideHome))
+    }
 }

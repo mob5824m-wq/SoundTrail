@@ -233,7 +233,12 @@ internal fun ProviderPill(provider: MusicProvider) {
 
 @Composable
 internal fun PinCard(
-    pin: MusicPin, distanceMeters: Double?, onPlay: () -> Unit, onMap: () -> Unit, onDelete: () -> Unit
+    pin: MusicPin,
+    distanceMeters: Double?,
+    onPlay: () -> Unit,
+    onMap: () -> Unit,
+    onDelete: () -> Unit,
+    onToggleAutoPlay: (() -> Unit)? = null
 ) {
     SurfaceCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -254,6 +259,36 @@ internal fun PinCard(
         Spacer(Modifier.height(15.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             ProviderPill(pin.provider)
+            if (pin.autoPlayOnArrival || onToggleAutoPlay != null) {
+                Spacer(Modifier.width(6.dp))
+                val pillShape = RoundedCornerShape(50)
+                val approved = pin.autoPlayOnArrival
+                val toggleMod = if (onToggleAutoPlay != null) {
+                    Modifier.clickable(onClick = onToggleAutoPlay)
+                } else {
+                    Modifier
+                }
+                Box(
+                    Modifier
+                        .clip(pillShape)
+                        .background(
+                            if (approved) Palette.primary.copy(alpha = .16f) else Palette.elevated
+                        )
+                        .border(
+                            1.dp,
+                            if (approved) Palette.primary.copy(alpha = .65f) else Palette.border,
+                            pillShape
+                        )
+                        .then(toggleMod)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        if (approved) "✓ Always play" else "Ask on arrival",
+                        color = if (approved) Palette.primary else Palette.secondary,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
             Spacer(Modifier.weight(1f))
             Icon(Icons.Rounded.LocationOn, null, tint = Palette.primary, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(3.dp))

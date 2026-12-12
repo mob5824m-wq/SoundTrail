@@ -1,6 +1,7 @@
 package tech.egrie.soundtrail.data
 
 import android.content.Context
+import tech.egrie.soundtrail.automation.HomePlace
 import tech.egrie.soundtrail.integrations.CoverArtPolicy
 import tech.egrie.soundtrail.integrations.MusicProvider
 
@@ -14,7 +15,15 @@ internal object AppSettingsPolicy {
     const val SETTINGS_PREFS = CoverArtPolicy.SETTINGS_PREFS
     const val PREF_SPEAK_REPLIES = "speak_replies"
     const val PREF_SEARCH_PROVIDER = "default_search_provider"
+    const val PREF_PIN_ARRIVAL_ALERTS = "pin_arrival_alerts"
+    const val PREF_HOME_LAT = "home_lat"
+    const val PREF_HOME_LON = "home_lon"
+    const val PREF_HOME_LABEL = "home_label"
+    const val PREF_HOME_RADIUS_M = "home_radius_m"
+    const val PREF_TIME_RULES_ONLY_AT_HOME = "time_rules_only_at_home"
     const val DEFAULT_SPEAK_REPLIES = true
+    const val DEFAULT_PIN_ARRIVAL_ALERTS = true
+    const val DEFAULT_TIME_RULES_ONLY_AT_HOME = false
     const val DEFAULT_YOUTUBE_CLIENT = "auto"
 
     data class YouTubeClientOption(
@@ -74,6 +83,25 @@ internal object AppSettingsPolicy {
         val key = normalizeYouTubeClient(raw)
         return youTubeClientOptions.first { it.key == key }
     }
+
+    fun parseHomePlace(
+        latRaw: String?,
+        lonRaw: String?,
+        labelRaw: String?,
+        radiusRaw: String?
+    ): HomePlace? {
+        val lat = latRaw?.trim()?.toDoubleOrNull() ?: return null
+        val lon = lonRaw?.trim()?.toDoubleOrNull() ?: return null
+        val point = GeoPoint(lat, lon)
+        if (!point.isValid()) return null
+        val radius = radiusRaw?.trim()?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() }
+            ?.coerceIn(HomePlace.MIN_RADIUS_METERS, HomePlace.MAX_RADIUS_METERS)
+            ?: HomePlace.DEFAULT_RADIUS_METERS
+        val label = labelRaw?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
+            ?: HomePlace.DEFAULT_LABEL
+        return HomePlace(point = point, label = label, radiusMeters = radius)
+    }
 }
 
 /** Persists app-wide UI and playback preferences in `soundtrail_settings`. */
@@ -96,5 +124,57 @@ internal class AppSettingsStore(context: Context) {
         )
         set(value) {
             prefs.edit().putString(AppSettingsPolicy.PREF_SEARCH_PROVIDER, value.name).apply()
+        }
+
+    var pinArrivalAlerts: Boolean
+        get() = prefs.getBoolean(
+            AppSettingsPolicy.PREF_PIN_ARRIVAL_ALERTS,
+            AppSettingsPolicy.DEFAULT_PIN_ARRIVAL_ALERTS
+        )
+        set(value) {
+            prefs.edit().putBoolean(AppSettingsPolicy.PREF_PIN_ARRIVAL_ALERTS, value).apply()
+        }
+
+    var homePlace: HomePlace?
+        get() = AppSettingsPolicy.parseHomePlace(
+            latRaw = prefs.getString(AppSettingsPolicy.PREF_HOME_LAT, null),
+            lonRaw = prefs.getString(AppSettingsPolicy.PREF_HOME_LON, null),
+            labelRaw = prefs.getString(AppSettingsPolicy.PREF_HOME_LABEL, null),
+            radiusRaw = prefs.getString(AppSettingsPolicy.PREF_HOME_RADIUS_M, null)
+        )
+        set(value) {
+            val editor = prefs.edit()
+            if (value == null || !value.isValid) {
+                editor
+                    .remove(AppSettingsPolicy.PREF_HOME_LAT)
+                    .remove(AppSettingsPolicy.PREF_HOME_LON)
+                    .remove(AppSettingsPolicy.PREF_HOME_LABEL)
+                    .remove(AppSettingsPolicy.PREF_HOME_RADIUS_M)
+            } else {
+                editor
+                    .putString(AppSettingsPolicy.PREF_HOME_LAT, value.point.latitude.toString())
+                    .putString(AppSettingsPolicy.PREF_HOME_LON, value.point.longitude.toString())
+                    .putString(
+                        AppSettingsPolicy.PREF_HOME_LABEL,
+                        value.label.trim().ifBlank { HomePlace.DEFAULT_LABEL }.take(80)
+                    )
+                    .putString(
+                        AppSettingsPolicy.PREF_HOME_RADIUS_M,
+                        value.radiusMeters.coerceIn(
+                            HomePlace.MIN_RADIUS_METERS,
+                            HomePlace.MAX_RADIUS_METERS
+                        ).toString()
+                    )
+            }
+            editor.apply()
+        }
+
+    var timeRulesOnlyAtHome: Boolean
+        get() = prefs.getBoolean(
+            AppSettingsPolicy.PREF_TIME_RULES_ONLY_AT_HOME,
+            AppSettingsPolicy.DEFAULT_TIME_RULES_ONLY_AT_HOME
+        )
+        set(value) {
+            prefs.edit().putBoolean(AppSettingsPolicy.PREF_TIME_RULES_ONLY_AT_HOME, value).apply()
         }
 }

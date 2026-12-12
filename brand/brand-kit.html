@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Soundtrail Brand Kit — Visual Identity &amp; Design System</title>
+  <style>
+    :root {
+      --bg: #101114;
+      --surface: #1B1D22;
+      --elevated: #24272D;
+      --track: #2D3139;
+      --border: rgba(74, 80, 90, 0.48);
+      --outline: #868E9A;
+      --primary: #D9F67A;
+      --primary-dark: #303D19;
+      --text: #F7F7F4;
+      --secondary: #C9CDCC;
+      --muted: #A4AAA8;
+      --coral: #FFB69A;
+      --lilac: #CFC0FC;
+      --ember: #FF7A75;
+      --jellyfin: #D8A1F2;
+      --ytmusic: #FF8888;
+      --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Ubuntu, Cantarell, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 32px 20px 72px;
+    }
+    header.topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .brand-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-lockup span {
+      font-size: 23px;
+      font-weight: 700;
+      letter-spacing: -0.75px;
+    }
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .hero {
+      position: relative;
+      overflow: hidden;
+      border-radius: 24px;
+      padding: 36px 32px;
+      background: linear-gradient(135deg, #344238 0%, #242D29 52%, #20252C 100%);
+      border: 1px solid rgba(74, 80, 90, 0.45);
+      margin-bottom: 36px;
+    }
+    .eyebrow {
+      font-size: 12.5px;
+      font-weight: 600;
+      letter-spacing: 1.7px;
+      text-transform: uppercase;
+      color: var(--primary);
+      margin: 0 0 12px;
+    }
+    .hero h1 {
+      font-size: clamp(36px, 5vw, 52px);
+      line-height: 1.05;
+      letter-spacing: -1.8px;
+      margin: 0 0 12px;
+    }
+    .hero p {
+      max-width: 600px;
+      color: #D2DCCE;
+      font-size: 16px;
+      margin: 0 0 24px;
+    }
+    .cta-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 48px;
+      padding: 0 20px;
+      border-radius: 15px;
+      background: var(--primary);
+      color: var(--bg);
+      font-weight: 700;
+      font-size: 14px;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+    }
+    section { margin-bottom: 44px; }
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .section-head h2 {
+      font-size: 23px;
+      letter-spacing: -0.4px;
+      margin: 0;
+    }
+    .section-head span {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .grid-logos {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+    }
+    .logo-stage {
+      height: 150px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+      border: 1px solid rgba(74, 80, 90, 0.35);
+      padding: 16px;
+    }
+    .logo-stage img {
+      max-height: 108px;
+      max-width: 100%;
+    }
+    .stage-dark { background: #101114; }
+    .stage-card { background: #1B1D22; }
+    .stage-hero { background: linear-gradient(135deg, #344238, #20252C); }
+    .stage-light { background: #F7F7F4; }
+    .card h3 {
+      font-size: 15px;
+      margin: 0 0 4px;
+    }
+    .card p {
+      font-size: 13px;
+      color: var(--secondary);
+      margin: 0 0 8px;
+    }
+    .code-tag {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .swatches {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 12px;
+    }
+    .swatch {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      cursor: pointer;
+      text-align: left;
+      padding: 0;
+      color: inherit;
+      font-family: inherit;
+      transition: border-color 0.15s ease;
+    }
+    .swatch:hover { border-color: var(--primary); }
+    .swatch-chip {
+      height: 74px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .swatch-body { padding: 12px 14px 14px; }
+    .swatch-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 6px;
+      font-weight: 600;
+      font-size: 14px;
+      margin-bottom: 4px;
+    }
+    .swatch-token {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .swatch-desc {
+      font-size: 12.5px;
+      color: var(--secondary);
+      margin: 6px 0 0;
+    }
+    .contrast-bar {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+    .contrast-pill {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--elevated);
+      color: var(--secondary);
+    }
+    .type-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .type-table th, .type-table td {
+      text-align: left;
+      padding: 12px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    .type-table th {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: var(--muted);
+    }
+    .specimens {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+    }
+    .pin-demo-top {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+    }
+    .art-tile {
+      width: 55px;
+      height: 55px;
+      border-radius: 15px;
+      background: linear-gradient(135deg, #2E2440, #7A4E9B);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      flex-shrink: 0;
+    }
+    .play-circle {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+    .map-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+      gap: 8px;
+    }
+    .map-cell {
+      border-radius: 12px;
+      padding: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--primary);
+      color: var(--bg);
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand-lockup">
+        <img src="assets/soundtrail-app-icon.svg" width="36" height="36" alt="Soundtrail icon" />
+        <span>soundtrail</span>
+      </div>
+      <div class="badge-row">
+        <span class="pill" style="background: rgba(217,246,122,0.14); color: var(--primary);">Brand Kit v1</span>
+        <span class="pill" style="background: rgba(207,192,252,0.14); color: var(--lilac);">F-Droid · MIT</span>
+        <span class="pill" style="background: rgba(255,182,154,0.14); color: var(--coral);">WCAG AA / AAA</span>
+      </div>
+    </header>
+
+    <div class="hero">
+      <p class="eyebrow">MUSIC, TIED TO PLACE</p>
+      <h1>Every place<br />has a song.</h1>
+      <p>Music for the places you love — a calm, nocturnal visual language built around tactile vector cartography, hardware-backed privacy, and zero third-party tracking.</p>
+      <a class="cta-btn" href="tokens.json">View tokens.json &nbsp;↗</a>
+    </div>
+
+    <section>
+      <div class="section-head">
+        <h2>1. Vector Logo System</h2>
+        <span>Generated deterministically from <code>tools/build_icon.py</code></span>
+      </div>
+      <div class="grid-logos">
+        <div class="card">
+          <div class="logo-stage stage-card"><img src="assets/soundtrail-app-icon.svg" alt="App Icon" /></div>
+          <h3>App Icon (Rounded Tile)</h3>
+          <p>Primary adaptive launcher icon on its Nocturnal Ink tile. Safe on any backdrop.</p>
+          <span class="code-tag">assets/soundtrail-app-icon.svg</span>
+        </div>
+        <div class="card">
+          <div class="logo-stage stage-hero"><img src="assets/soundtrail-mark-primary.svg" alt="Primary Mark" /></div>
+          <h3>Standalone Primary Mark</h3>
+          <p>True SVG mask knockout so dark surfaces and gradients show through the note &amp; ripples.</p>
+          <span class="code-tag">assets/soundtrail-mark-primary.svg</span>
+        </div>
+        <div class="card">
+          <div class="logo-stage stage-dark"><img src="assets/soundtrail-mark-monochrome-light.svg" alt="Monochrome Light" /></div>
+          <h3>Monochrome (Light on Dark)</h3>
+          <p>Single-path <code>evenOdd</code> silhouette with bold note for 16–32px UI &amp; status bar.</p>
+          <span class="code-tag">assets/soundtrail-mark-monochrome-light.svg</span>
+        </div>
+        <div class="card">
+          <div class="logo-stage stage-light"><img src="assets/soundtrail-mark-monochrome-dark.svg" alt="Monochrome Dark" /></div>
+          <h3>Monochrome (Ink on Light)</h3>
+          <p>Single-color <code>#101114</code> mark for light paper, print, and monochrome documentation.</p>
+          <span class="code-tag">assets/soundtrail-mark-monochrome-dark.svg</span>
+        </div>
+        <div class="card">
+          <div class="logo-stage stage-dark"><img src="assets/soundtrail-wordmark-dark.svg" alt="Wordmark Dark" /></div>
+          <h3>Wordmark Lockup (Dark)</h3>
+          <p>Lowercase bold <code>soundtrail</code> with <code>-0.033em</code> tracking paired with the mark.</p>
+          <span class="code-tag">assets/soundtrail-wordmark-dark.svg</span>
+        </div>
+        <div class="card">
+          <div class="logo-stage stage-light"><img src="assets/soundtrail-wordmark-light.svg" alt="Wordmark Light" /></div>
+          <h3>Wordmark Lockup (Light)</h3>
+          <p>Keeps the chartreuse pin framed inside its <code>#101114</code> tile for 15.66:1 contrast.</p>
+          <span class="code-tag">assets/soundtrail-wordmark-light.svg</span>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>2. Nocturnal Color Palette</h2>
+        <span>Click any swatch to copy its hex value</span>
+      </div>
+      <div class="swatches" id="swatch-grid"></div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>3. Cartographic Dark Map Tokens</h2>
+        <span><code>MapPalette</code> in <code>ui/PinMapView.kt</code> — keeps chartreuse pins the brightest layer</span>
+      </div>
+      <div class="map-strip" id="map-grid"></div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>4. Typography Scale</h2>
+        <span>System <code>SansSerif</code> (Roboto / Noto Sans) — zero external font requests</span>
+      </div>
+      <div class="card" style="overflow-x: auto;">
+        <table class="type-table">
+          <thead>
+            <tr>
+              <th>Token</th>
+              <th>Spec</th>
+              <th>Specimen</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="code-tag">displayLarge</td>
+              <td class="code-tag">46sp / 49 · Bold · -1.7</td>
+              <td style="font-size: 38px; font-weight: 700; letter-spacing: -1.5px; line-height: 1.08;">Every place has a song.</td>
+            </tr>
+            <tr>
+              <td class="code-tag">headlineMedium</td>
+              <td class="code-tag">27sp / 32 · Bold · -0.7</td>
+              <td style="font-size: 27px; font-weight: 700; letter-spacing: -0.7px;">Your Sound Map</td>
+            </tr>
+            <tr>
+              <td class="code-tag">wordmark</td>
+              <td class="code-tag">21sp / 26 · Bold · -0.7</td>
+              <td style="font-size: 21px; font-weight: 700; letter-spacing: -0.7px;">soundtrail</td>
+            </tr>
+            <tr>
+              <td class="code-tag">titleLarge</td>
+              <td class="code-tag">21sp / 26 · SemiBold</td>
+              <td style="font-size: 21px; font-weight: 600;">Around you</td>
+            </tr>
+            <tr>
+              <td class="code-tag">titleMedium</td>
+              <td class="code-tag">16sp / 22 · SemiBold</td>
+              <td style="font-size: 16px; font-weight: 600;">Midnight City · M83</td>
+            </tr>
+            <tr>
+              <td class="code-tag">bodyMedium</td>
+              <td class="code-tag">14sp / 20 · Regular</td>
+              <td style="font-size: 14px; color: var(--secondary);">Late walk across the Williamsburg Bridge after rain.</td>
+            </tr>
+            <tr>
+              <td class="code-tag">eyebrow</td>
+              <td class="code-tag">12.5sp / 17 · SemiBold · +1.7</td>
+              <td style="font-size: 12.5px; font-weight: 600; letter-spacing: 1.7px; color: var(--primary); text-transform: uppercase;">MUSIC, TIED TO PLACE</td>
+            </tr>
+            <tr>
+              <td class="code-tag">labelMedium</td>
+              <td class="code-tag">12.5sp / 17 · SemiBold</td>
+              <td style="font-size: 12.5px; font-weight: 600; color: var(--muted);">320 m away · Saved place</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>5. Component Language</h2>
+        <span>18dp cards, 1dp hairline borders, stadium provider pills, zero drop shadows</span>
+      </div>
+      <div class="specimens">
+        <div class="card">
+          <div class="pin-demo-top">
+            <div class="art-tile" aria-hidden="true">♪</div>
+            <div>
+              <div style="font-size: 16px; font-weight: 600;">Nightcall</div>
+              <div style="font-size: 14px; color: var(--secondary);">Kavinsky</div>
+            </div>
+            <div class="play-circle" aria-hidden="true">▶</div>
+          </div>
+          <div style="display: flex; align-items: center; justify-content: space-between; margin: 15px 0 12px;">
+            <span class="pill" style="background: rgba(216,161,242,0.13); color: var(--jellyfin);">Jellyfin</span>
+            <span style="font-size: 12.5px; font-weight: 600; color: var(--secondary);">● 240 m away</span>
+          </div>
+          <div style="font-size: 14px;">Observatory Overlook</div>
+          <div style="font-size: 14px; color: var(--secondary); margin-top: 4px;">City lights right after sunset.</div>
+        </div>
+
+        <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 14px;">
+          <div>
+            <p class="eyebrow" style="margin-bottom: 6px;">PROVIDER &amp; STATUS PILLS</p>
+            <div class="badge-row" style="margin-top: 10px;">
+              <span class="pill" style="background: rgba(255,136,136,0.13); color: var(--ytmusic);">YouTube Music</span>
+              <span class="pill" style="background: rgba(216,161,242,0.13); color: var(--jellyfin);">Jellyfin</span>
+              <span class="pill" style="background: rgba(207,192,252,0.16); color: var(--lilac);">Sleep 30m</span>
+              <span class="pill" style="background: rgba(217,246,122,0.16); color: var(--primary);">Walk mode</span>
+            </div>
+          </div>
+          <div style="border: 1px solid rgba(74,80,90,0.7); border-radius: 14px; overflow: hidden; background: var(--surface);">
+            <div style="height: 3px; background: var(--elevated);">
+              <div style="width: 62%; height: 3px; background: var(--ytmusic);"></div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">
+              <div style="width: 34px; height: 34px; border-radius: 50%; background: rgba(255,136,136,0.18); color: var(--ytmusic); display: flex; align-items: center; justify-content: center; font-weight: 700;">♪</div>
+              <div style="flex: 1; min-width: 0;">
+                <div style="font-size: 14px; font-weight: 600;">Holocene</div>
+                <div style="font-size: 12px; color: var(--secondary);">Bon Iver · 3:21 / 5:36 · Sleep 18m</div>
+              </div>
+              <span style="color: var(--primary); font-weight: 700;">❚❚</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast">Copied</div>
+
+  <script>
+    const SWATCHES = [
+      { token: "Palette.background", name: "Nocturnal Ink", hex: "#101114", darkText: false, desc: "Primary app canvas, system bars & icon tile" },
+      { token: "Palette.surface", name: "Obsidian Card", hex: "#1B1D22", darkText: false, desc: "SurfaceCard, TrackRow, dialogs & sheets" },
+      { token: "Palette.elevated", name: "Elevated Slate", hex: "#24272D", darkText: false, desc: "Selected nav tab, floating pills & controls" },
+      { token: "Palette.controlTrack", name: "Control Track", hex: "#2D3139", darkText: false, desc: "Switch track & highest container tier" },
+      { token: "Palette.border", name: "Hairline Slate", hex: "#4A505A", darkText: false, desc: "1dp card & chrome borders (42%–70% alpha)" },
+      { token: "Palette.outline", name: "Interactive Outline", hex: "#868E9A", darkText: true, desc: "Input borders & off-state switch thumbs", cSurface: "5.10:1" },
+      { token: "Palette.primary", name: "Electric Chartreuse", hex: "#D9F67A", darkText: true, desc: "Pin mark, primary CTAs, eyebrows & trails", cBg: "15.66:1", cSurface: "13.98:1" },
+      { token: "Palette.primaryDark", name: "Deep Olive", hex: "#303D19", darkText: false, desc: "Primary container backdrop behind chartreuse" },
+      { token: "Palette.text", name: "Warm Ivory", hex: "#F7F7F4", darkText: true, desc: "Headlines, wordmark, titles & primary text", cBg: "17.59:1", cSurface: "15.71:1" },
+      { token: "Palette.secondary", name: "Mist Grey", hex: "#C9CDCC", darkText: true, desc: "Artist names, supporting prose & tab labels", cBg: "11.77:1", cSurface: "10.51:1" },
+      { token: "Palette.muted", name: "Slate Caption", hex: "#A4AAA8", darkText: true, desc: "Captions, timestamps & secondary actions", cBg: "8.00:1", cSurface: "7.14:1" },
+      { token: "Palette.lilac", name: "Soft Lavender", hex: "#CFC0FC", darkText: true, desc: "Sleep timer, E2EE sync & local audio accent", cBg: "11.33:1", cSurface: "10.12:1" },
+      { token: "Palette.coral", name: "Warm Peach-Coral", hex: "#FFB69A", darkText: true, desc: "Mood warmth, errors & destructive actions", cBg: "11.16:1", cSurface: "9.96:1" },
+      { token: "Palette.ember", name: "Warm Ember", hex: "#FF7A75", darkText: true, desc: "Mood reading energy & tempo bars", cBg: "7.46:1", cSurface: "6.66:1" },
+      { token: "Palette.jellyfin", name: "Orchid Purple", hex: "#D8A1F2", darkText: true, desc: "Self-hosted Jellyfin pills & progress bar", cBg: "9.26:1", cSurface: "8.27:1" },
+      { token: "Palette.youTubeMusic", name: "Coral Red", hex: "#FF8888", darkText: true, desc: "YouTube Music pills & progress bar", cBg: "8.21:1", cSurface: "7.33:1" }
+    ];
+
+    const MAP_TOKENS = [
+      ["waterArea", "#12263A", "#90BEEA"],
+      ["waterway", "#1E3E5C", "#F7F7F4"],
+      ["waterLabel", "#90BEEA", "#101114"],
+      ["park", "#17261C", "#D2DCCE"],
+      ["graticule", "#17191E", "#C9CDCC"],
+      ["buildingFill", "#1C2028", "#C9CDCC"],
+      ["roadMinor", "#252932", "#F7F7F4"],
+      ["roadResidential", "#313642", "#F7F7F4"],
+      ["roadTertiary", "#3E4554", "#F7F7F4"],
+      ["roadSecondary", "#4D5668", "#F7F7F4"],
+      ["roadPrimary", "#606B80", "#101114"],
+      ["roadMotorway", "#77849E", "#101114"]
+    ];
+
+    const toast = document.getElementById("toast");
+    let timer = null;
+    function copyHex(hex) {
+      if (navigator.clipboard) navigator.clipboard.writeText(hex);
+      toast.textContent = "Copied " + hex;
+      toast.classList.add("show");
+      clearTimeout(timer);
+      timer = setTimeout(() => toast.classList.remove("show"), 1400);
+    }
+
+    const grid = document.getElementById("swatch-grid");
+    SWATCHES.forEach(s => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "swatch";
+      btn.onclick = () => copyHex(s.hex);
+      const fg = s.darkText ? "#101114" : "#F7F7F4";
+      const pills = [];
+      if (s.cBg) pills.push('<span class="contrast-pill">bg ' + s.cBg + "</span>");
+      if (s.cSurface) pills.push('<span class="contrast-pill">card ' + s.cSurface + "</span>");
+      btn.innerHTML =
+        '<div class="swatch-chip" style="background:' + s.hex + ';color:' + fg + ';"><span>' + s.hex + '</span><span>Copy</span></div>' +
+        '<div class="swatch-body">' +
+          '<div class="swatch-title"><span>' + s.name + "</span></div>" +
+          '<div class="swatch-token">' + s.token + "</div>" +
+          '<p class="swatch-desc">' + s.desc + "</p>" +
+          (pills.length ? '<div class="contrast-bar">' + pills.join("") + "</div>" : "") +
+        "</div>";
+      grid.appendChild(btn);
+    });
+
+    const mapGrid = document.getElementById("map-grid");
+    MAP_TOKENS.forEach(([name, hex, fg]) => {
+      const cell = document.createElement("div");
+      cell.className = "map-cell";
+      cell.style.background = hex;
+      cell.style.color = fg;
+      cell.style.cursor = "pointer";
+      cell.onclick = () => copyHex(hex);
+      cell.innerHTML = '<div style="font-weight:600;">' + name + '</div><div style="font-family:var(--mono);opacity:0.88;margin-top:4px;">' + hex + "</div>";
+      mapGrid.appendChild(cell);
+    });
+  </script>
+</body>
+</html>

@@ -18,7 +18,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tech.egrie.soundtrail.automation.AutomationRule
 import tech.egrie.soundtrail.automation.AutomationStore
+import tech.egrie.soundtrail.automation.HomePlace
 import tech.egrie.soundtrail.automation.LocationWatchService
+import tech.egrie.soundtrail.automation.PinArrivalDecision
+import tech.egrie.soundtrail.automation.PinArrivalPolicy
+import tech.egrie.soundtrail.automation.PinArrivalStateStore
 import tech.egrie.soundtrail.data.AppSettingsPolicy
 import tech.egrie.soundtrail.data.AppSettingsStore
 import tech.egrie.soundtrail.data.BackupContents
@@ -199,7 +203,15 @@ internal data class AppState(
     /** True when album cover images should be loaded and shown across lists and playback. */
     val showAlbumCovers: Boolean = CoverArtPolicy.DEFAULT_SHOW_ALBUM_COVERS,
     /** Which InnerTube stream client to try first for YouTube Music ("auto" or a client key). */
-    val youTubePreferredClient: String = AppSettingsPolicy.DEFAULT_YOUTUBE_CLIENT
+    val youTubePreferredClient: String = AppSettingsPolicy.DEFAULT_YOUTUBE_CLIENT,
+    /** True when arriving at a pin should send a playlist prompt (or auto-play if pre-approved). */
+    val pinArrivalAlerts: Boolean = AppSettingsPolicy.DEFAULT_PIN_ARRIVAL_ALERTS,
+    /** Active in-app prompt asking whether to play a place's playlist on arrival. */
+    val arrivalPrompt: PinArrivalDecision? = null,
+    /** On-device Home spot used to restrict time-based automations so they fire only at home. */
+    val homePlace: HomePlace? = null,
+    /** True when all time-window automations (without a separate custom place) require being at [homePlace]. */
+    val timeRulesOnlyAtHome: Boolean = AppSettingsPolicy.DEFAULT_TIME_RULES_ONLY_AT_HOME
 )
 
 /**
@@ -345,12 +357,14 @@ internal data class PinInput(
     val place: String,
     val note: String,
     val url: String,
-    val point: GeoPoint?
+    val point: GeoPoint?,
+    val autoPlayOnArrival: Boolean = false
 )
 
 internal class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** The rolling snapshots; declared before the stores whose writes schedule them. */
     private val localBackups = ManagedBackupStore(application)
+    private val arrivalState = PinArrivalStateStore(application)
 
     // Every store write — a pin, a playlist edit, a sync merge, an import — schedules one
     // debounced managed snapshot. Individual call sites do not have to remember to.
@@ -467,6 +481,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             listenBrainzStatus = scrobbles.currentTrackStatusMessage(),
             showAlbumCovers = coverArt.enabled.value,
             youTubePreferredClient = AppSettingsPolicy.normalizeYouTubeClient(youTubeMusic.preferredClient()),
+            pinArrivalAlerts = appSettings.pinArrivalAlerts,
+            homePlace = appSettings.homePlace,
+            timeRulesOnlyAtHome = appSettings.timeRulesOnlyAtHome,
             taste = tasteStore.profile().let { saved ->
                 TasteUiState(
                     completed = tasteStore.completed,
@@ -528,6 +545,21 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         refreshDeviceStatus()
         viewModelScope.launch {
             LocationWatchService.status.collect { live -> _state.update { it.copy(watchStatus = live) } }
+        }
+        viewModelScope.launch {
+            LocationWatchService.pinApprovalChanges.collect { changedPinId ->
+                val fresh = pins.all()
+                _state.update { current ->
+                    current.copy(
+                        pins = fresh,
+                        arrivalPrompt = current.arrivalPrompt?.takeUnless {
+                            it.pin.id == changedPinId || changedPinId in it.clusterPinIds
+                        }
+                    )
+                }
+                scheduleManagedBackup()
+                recordCloudSyncChanges()
+            }
         }
         // Playback lives in the hub, so the Mood tab follows the song that is playing rather
         // than owning a queue of its own: the mix that plays in the car lights up here too.
@@ -592,6 +624,12 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 val point = locationReader.locate()
                 _state.update { it.copy(location = point) }
                 advanceWalkModeIfArrived(point)
+                if (_state.value.walkModeTrailId == null &&
+                    _state.value.pinArrivalAlerts &&
+                    !watchRunning
+                ) {
+                    checkForegroundPinArrival(point)
+                }
                 notify("Location ready. Coordinates are used only for your saved pins and opt-in automations.")
             } catch (e: Exception) {
                 notify(e.message ?: "Couldn't find your location.")
@@ -2514,7 +2552,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             _state.value.playlists.none { it.id == rule.playlistId } -> {
                 notify("Pick a playlist that still exists."); return false
             }
-            !rule.hasCondition -> { notify("Set a place, a motion, or a time window."); return false }
+            !rule.hasCondition -> { notify("Set a place, Home, a motion, or a time window."); return false }
+            rule.onlyAtHome && _state.value.homePlace == null -> {
+                notify("Set your Home location first before saving an \"Only at Home\" automation.")
+                return false
+            }
             rule.place != null && (rule.radiusMeters < 20.0 || rule.radiusMeters > 2000.0) -> {
                 notify("Trigger radius must be 20–2000 meters."); return false
             }
@@ -3342,18 +3384,189 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             url = link.url,
             provider = link.provider,
             point = point,
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            autoPlayOnArrival = input.autoPlayOnArrival
         )
         return try {
             val updated = (_state.value.pins + pin).sortedByDescending { it.createdAt }
             pins.replaceAll(updated)
+            if (_state.value.location?.let { it.distanceTo(point) <= PinArrivalPolicy.EXIT_RADIUS_METERS } == true) {
+                arrivalState.markPresent(pin.id)
+            }
             _state.update { it.copy(pins = updated) }
             recordCloudSyncChanges()
-            notify("Pinned ${pin.title} to ${pin.place}.")
+            val suffix = if (pin.autoPlayOnArrival) " (pre-approved to always play on arrival)" else ""
+            notify("Pinned ${pin.title} to ${pin.place}$suffix.")
             true
         } catch (_: Exception) {
             notify("Couldn't save this pin. Please try again.")
             false
+        }
+    }
+
+    fun togglePinAutoPlay(id: String) {
+        if (rejectMutationWhileSyncing()) return
+        val currentPins = _state.value.pins
+        val target = currentPins.firstOrNull { it.id == id } ?: return
+        val nextApproved = !target.autoPlayOnArrival
+        try {
+            val updated = currentPins.map { pin ->
+                if (pin.id == id) pin.copy(autoPlayOnArrival = nextApproved) else pin
+            }
+            pins.replaceAll(updated)
+            _state.update { it.copy(pins = updated) }
+            recordCloudSyncChanges()
+            val label = if (PinArrivalPolicy.isGenericPlace(target.place)) target.title else target.place
+            if (nextApproved) {
+                val watchHint = if (watchRunning) "" else " Turn on Arrival watch to trigger automatically in the background."
+                notify("Pre-approved $label to always play on arrival.$watchHint")
+            } else {
+                notify("Soundtrail will ask before playing when you arrive at $label.")
+            }
+        } catch (_: Exception) {
+            notify("Couldn't update that pin.")
+        }
+    }
+
+    fun setPinArrivalAlerts(enabled: Boolean) {
+        appSettings.pinArrivalAlerts = enabled
+        _state.update {
+            it.copy(
+                pinArrivalAlerts = enabled,
+                arrivalPrompt = if (enabled) it.arrivalPrompt else null
+            )
+        }
+        notify(
+            if (enabled) "Pin arrival notifications enabled."
+            else "Pin arrival notifications turned off."
+        )
+    }
+
+    fun saveHomePlace(point: GeoPoint, label: String, radiusMeters: Double): Boolean {
+        if (!point.isValid()) {
+            notify("Pick an address, find your location, or enter valid Home coordinates.")
+            return false
+        }
+        if (!radiusMeters.isFinite() ||
+            radiusMeters !in HomePlace.MIN_RADIUS_METERS..HomePlace.MAX_RADIUS_METERS
+        ) {
+            notify("Home radius must be 20–2000 meters.")
+            return false
+        }
+        val cleanLabel = label.trim().ifBlank { HomePlace.DEFAULT_LABEL }.take(80)
+        val wasUnset = _state.value.homePlace == null
+        val home = HomePlace(point = point, label = cleanLabel, radiusMeters = radiusMeters)
+        appSettings.homePlace = home
+        val nextTimeOnly = if (wasUnset) {
+            appSettings.timeRulesOnlyAtHome = true
+            true
+        } else {
+            appSettings.timeRulesOnlyAtHome
+        }
+        _state.update {
+            it.copy(
+                homePlace = home,
+                timeRulesOnlyAtHome = nextTimeOnly
+            )
+        }
+        val note = if (nextTimeOnly) " Time-based triggers will fire only there." else ""
+        notify("Home set to ${home.label} (${home.radiusMeters.toInt()} m).$note")
+        return true
+    }
+
+    fun clearHomePlace() {
+        appSettings.homePlace = null
+        appSettings.timeRulesOnlyAtHome = false
+        _state.update { it.copy(homePlace = null, timeRulesOnlyAtHome = false) }
+        notify("Home location cleared. Time-based triggers are no longer restricted to Home.")
+    }
+
+    fun setTimeRulesOnlyAtHome(enabled: Boolean) {
+        val home = _state.value.homePlace
+        if (enabled && home == null) {
+            notify("Set your Home location first so Soundtrail knows where Home is.")
+            return
+        }
+        appSettings.timeRulesOnlyAtHome = enabled
+        _state.update { it.copy(timeRulesOnlyAtHome = enabled) }
+        val homeLabel = home?.label ?: HomePlace.DEFAULT_LABEL
+        notify(
+            if (enabled) "Time-based triggers will now go off only at $homeLabel."
+            else "Time-based triggers can now go off anywhere."
+        )
+    }
+
+    fun openArrivalPromptForPin(pinId: String) {
+        val current = _state.value
+        val allPins = current.pins.ifEmpty { pins.all() }
+        val target = allPins.firstOrNull { it.id == pinId } ?: return
+        val decision = PinArrivalPolicy.resolveForPin(
+            pin = target,
+            pins = allPins,
+            playlists = current.playlists,
+            automations = current.automations,
+            trails = current.trails,
+            autoPlayOverride = false
+        ) ?: return
+        _state.update { it.copy(arrivalPrompt = decision) }
+    }
+
+    fun answerArrivalPrompt(play: Boolean, alwaysApprove: Boolean = false) {
+        val prompt = _state.value.arrivalPrompt ?: return
+        _state.update { it.copy(arrivalPrompt = null) }
+        LocationWatchService.cancelArrivalNotification(getApplication(), prompt.pin.id)
+        if (alwaysApprove && !rejectMutationWhileSyncing()) {
+            val clusterSet = prompt.clusterPinIds.toSet()
+            val updated = _state.value.pins.map { pin ->
+                if (pin.id in clusterSet) pin.copy(autoPlayOnArrival = true) else pin
+            }
+            runCatching {
+                pins.replaceAll(updated)
+                _state.update { it.copy(pins = updated) }
+                recordCloudSyncChanges()
+            }
+        }
+        if (play || alwaysApprove) {
+            hub.play(prompt.entries, 0)
+            notify(
+                if (alwaysApprove) {
+                    "Playing ${prompt.playlistLabel} — pre-approved to always play on arrival."
+                } else {
+                    "Playing ${prompt.playlistLabel}."
+                }
+            )
+        }
+    }
+
+    private fun checkForegroundPinArrival(point: GeoPoint) {
+        val current = _state.value
+        val now = System.currentTimeMillis()
+        val nowPlaying = player.state.value
+        val activeIds = if (nowPlaying != null && (nowPlaying.playing || nowPlaying.buffering)) {
+            hub.queueState.value.entries.mapTo(HashSet()) { it.mediaId }
+        } else {
+            emptySet()
+        }
+        val outcome = PinArrivalPolicy.evaluate(
+            location = point,
+            pins = current.pins,
+            playlists = current.playlists,
+            automations = current.automations,
+            trails = current.trails,
+            previousInsidePinIds = arrivalState.insidePinIds(),
+            nowMs = now,
+            lastFiredAt = arrivalState::lastFiredAt,
+            activePlayingMediaIds = activeIds
+        )
+        arrivalState.saveInsidePinIds(outcome.insidePinIds)
+        val decision = outcome.decision ?: return
+        arrivalState.markFired(decision.clusterPinIds, now)
+        LocationWatchService.postArrivalNotification(getApplication(), decision)
+        if (decision.autoPlay) {
+            hub.play(decision.entries, 0)
+            notify(decision.notificationBody)
+        } else {
+            _state.update { it.copy(arrivalPrompt = decision) }
         }
     }
 

@@ -34,6 +34,24 @@ class AppSettingsTest {
         assertEquals("Automatic", AppSettingsPolicy.youTubeClientOption("unknown").label)
     }
 
+    @Test fun `parseHomePlace validates coordinates, defaults label and radius, and clamps bounds`() {
+        assertEquals(null, AppSettingsPolicy.parseHomePlace(null, "-73.99", "Home", "150"))
+        assertEquals(null, AppSettingsPolicy.parseHomePlace("95.0", "-73.99", "Home", "150"))
+        assertEquals(null, AppSettingsPolicy.parseHomePlace("not-a-number", "0.0", "Home", "150"))
+
+        val parsed = AppSettingsPolicy.parseHomePlace(" 40.7500 ", " -73.9900 ", "  ", null)
+        assertTrue(parsed != null && parsed.isValid)
+        assertEquals("Home", parsed!!.label)
+        assertEquals(150.0, parsed.radiusMeters, 0.001)
+
+        val clampedSmall = AppSettingsPolicy.parseHomePlace("40.75", "-73.99", "Loft", "5")
+        assertEquals(20.0, clampedSmall!!.radiusMeters, 0.001)
+        assertEquals("Loft", clampedSmall.label)
+
+        val clampedLarge = AppSettingsPolicy.parseHomePlace("40.75", "-73.99", "Farm", "9999")
+        assertEquals(2000.0, clampedLarge!!.radiusMeters, 0.001)
+    }
+
     @Test fun `app settings reuse soundtrail_settings so no new file enters backup rules`() {
         assertEquals("soundtrail_settings", AppSettingsPolicy.SETTINGS_PREFS)
         val source = MainSources.read("data/AppSettings.kt")
@@ -77,7 +95,9 @@ class AppSettingsTest {
             "MoodTagLookupCard(",
             "MoodReadingCard(",
             "VoiceSettingsCard(",
+            "HomeSettingsCard(",
             "LocationSettingsCard(",
+            "PinArrivalSettingsCard(",
             "WatchCard(",
             "AutomationsSettingsCard(",
             "CloudSyncSettingsCard(",

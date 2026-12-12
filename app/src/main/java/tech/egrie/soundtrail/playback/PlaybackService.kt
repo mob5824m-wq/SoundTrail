@@ -119,6 +119,11 @@ class PlaybackService : Service() {
                     else publish(state)
                 }
             }
+            scope.launch {
+                hub.currentArtwork.collect {
+                    hub.player.state.value?.let(::publish)
+                }
+            }
         }
         return START_NOT_STICKY
     }
@@ -143,9 +148,11 @@ class PlaybackService : Service() {
 
     /** Mirrors the player's own state onto the notification. */
     private fun publish(state: NowPlaying) {
+        val artwork = hub.currentArtwork.value
         val signature = listOf(
             state.playing, state.buffering, state.error, state.title, state.artist,
-            hub.canSkipNext(), hub.canSkipPrevious()
+            hub.canSkipNext(), hub.canSkipPrevious(),
+            artwork?.generationId ?: 0
         ).joinToString("|")
         if (signature == notifiedSignature) return
         notifiedSignature = signature
@@ -179,6 +186,7 @@ class PlaybackService : Service() {
             .setShowWhen(false)
             // Only a live stream pins itself; paused or finished rows can be swiped away.
             .setOngoing(playing || buffering)
+        hub.currentArtwork.value?.takeIf { !it.isRecycled }?.let(builder::setLargeIcon)
 
         val compact = mutableListOf<Int>()
         if (state != null) {

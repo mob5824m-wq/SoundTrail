@@ -19,6 +19,8 @@ import kotlinx.coroutines.withContext
 import tech.egrie.soundtrail.automation.AutomationRule
 import tech.egrie.soundtrail.automation.AutomationStore
 import tech.egrie.soundtrail.automation.LocationWatchService
+import tech.egrie.soundtrail.data.AppSettingsPolicy
+import tech.egrie.soundtrail.data.AppSettingsStore
 import tech.egrie.soundtrail.data.BackupContents
 import tech.egrie.soundtrail.data.BackupException
 import tech.egrie.soundtrail.data.BackupFormat
@@ -52,6 +54,8 @@ import tech.egrie.soundtrail.integrations.JellyfinService
 import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
 import tech.egrie.soundtrail.integrations.YouTubeMusicService
 import tech.egrie.soundtrail.integrations.MusicLink
+import tech.egrie.soundtrail.integrations.CoverArtLoader
+import tech.egrie.soundtrail.integrations.CoverArtPolicy
 import tech.egrie.soundtrail.integrations.MusicLinkParser
 import tech.egrie.soundtrail.integrations.MusicProvider
 import tech.egrie.soundtrail.integrations.MusicSearchFilter
@@ -185,12 +189,17 @@ internal data class AppState(
     val assistant: AssistantUiState = AssistantUiState(),
     // ListenBrainz scrobbling (opt-in, off by default)
     val listenBrainzEnabled: Boolean = false,
+    val listenBrainzNowPlaying: Boolean = true,
     val listenBrainzTokenMasked: String = "",
     val listenBrainzUser: String = "",
     val listenBrainzConfigured: Boolean = false,
     val listenBrainzPending: Int = 0,
     val listenBrainzError: String = "",
-    val listenBrainzStatus: String = ""
+    val listenBrainzStatus: String = "",
+    /** True when album cover images should be loaded and shown across lists and playback. */
+    val showAlbumCovers: Boolean = CoverArtPolicy.DEFAULT_SHOW_ALBUM_COVERS,
+    /** Which InnerTube stream client to try first for YouTube Music ("auto" or a client key). */
+    val youTubePreferredClient: String = AppSettingsPolicy.DEFAULT_YOUTUBE_CLIENT
 )
 
 /**
@@ -381,6 +390,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
      * different song.
      */
     private val hub = PlaybackHub.shared(application)
+    private val coverArt = CoverArtLoader.shared(application)
+    private val appSettings = AppSettingsStore(application)
     private val moodPicks = MoodPickResolver(jellyfin, youTubeMusic)
 
     /**
@@ -418,6 +429,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             jellyfinServer = jellyfin.serverUrl,
             jellyfinName = jellyfin.userName,
             jellyfinServerName = jellyfin.serverName,
+            searchProvider = appSettings.searchProvider,
             managedBackups = ManagedBackupStatus(enabled = localBackups.enabled),
             syncServer = cloudSync.serverUrl,
             syncEffectiveServer = cloudSync.effectiveServerUrl,
@@ -445,13 +457,17 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 aiReady = moodAi.configured,
                 enrichEnabled = moodPrefs.tagLookupEnabled
             ),
+            assistant = AssistantUiState(speakReplies = appSettings.speakReplies),
             listenBrainzEnabled = scrobbles.settings().enabled,
+            listenBrainzNowPlaying = scrobbles.settings().announceNowPlaying,
             listenBrainzTokenMasked = scrobbles.settings().maskedToken(),
             listenBrainzUser = scrobbles.settings().userName,
             listenBrainzConfigured = scrobbles.settings().isConfigured(),
             listenBrainzPending = scrobbles.pendingCount(),
-            listenBrainzError = scrobbles.lastError,
+            listenBrainzError = scrobbles.lastError.ifBlank { scrobbles.nowPlayingError },
             listenBrainzStatus = scrobbles.currentTrackStatusMessage(),
+            showAlbumCovers = coverArt.enabled.value,
+            youTubePreferredClient = AppSettingsPolicy.normalizeYouTubeClient(youTubeMusic.preferredClient()),
             taste = tasteStore.profile().let { saved ->
                 TasteUiState(
                     completed = tasteStore.completed,
@@ -838,6 +854,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     /** Whether answers are read out loud. Off means the reply is only on screen. */
     fun setAssistantSpeakReplies(enabled: Boolean) {
+        appSettings.speakReplies = enabled
         _state.update { it.copy(assistant = it.assistant.copy(speakReplies = enabled)) }
     }
 
@@ -2059,6 +2076,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setSearchProvider(provider: MusicProvider) {
+        appSettings.searchProvider = provider
         _state.update {
             it.copy(
                 searchProvider = provider,
@@ -3426,11 +3444,12 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         _state.update {
             it.copy(
                 listenBrainzEnabled = s.enabled,
+                listenBrainzNowPlaying = s.announceNowPlaying,
                 listenBrainzTokenMasked = s.maskedToken(),
                 listenBrainzUser = s.userName,
                 listenBrainzConfigured = s.isConfigured(),
                 listenBrainzPending = scrobbles.pendingCount(),
-                listenBrainzError = scrobbles.lastError,
+                listenBrainzError = scrobbles.lastError.ifBlank { scrobbles.nowPlayingError },
                 listenBrainzStatus = scrobbles.currentTrackStatusMessage()
             )
         }
@@ -3440,6 +3459,17 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         scrobbles.settings().enabled = enabled
         if (enabled) scrobbles.flush()
         refreshListenBrainzState()
+    }
+
+    fun setListenBrainzNowPlaying(enabled: Boolean) {
+        scrobbles.settings().announceNowPlaying = enabled
+        refreshListenBrainzState()
+    }
+
+    fun clearListenBrainzPending() {
+        scrobbles.clearPending()
+        refreshListenBrainzState()
+        notify("Cleared queued ListenBrainz listens.")
     }
 
     fun saveListenBrainzToken(rawToken: String) {
@@ -3482,5 +3512,19 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         s.userName = ""
         refreshListenBrainzState()
         notify("ListenBrainz disconnected on this device.")
+    }
+
+    // ----- Display & playback settings -----
+
+    fun setShowAlbumCovers(enabled: Boolean) {
+        coverArt.setEnabled(enabled)
+        _state.update { it.copy(showAlbumCovers = enabled) }
+        hub.refresh()
+    }
+
+    fun setYouTubePreferredClient(clientKey: String) {
+        val normalized = AppSettingsPolicy.normalizeYouTubeClient(clientKey)
+        youTubeMusic.setPreferredClient(normalized)
+        _state.update { it.copy(youTubePreferredClient = normalized) }
     }
 }

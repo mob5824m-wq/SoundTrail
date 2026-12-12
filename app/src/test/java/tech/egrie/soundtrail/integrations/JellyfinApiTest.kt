@@ -214,5 +214,29 @@ class JellyfinApiTest {
         )
     }
 
+    @Test fun `primary image path validates ids, clamps dimensions and never embeds a token`() {
+        val path = JellyfinApi.primaryImagePath(itemId, maxPx = 256)
+        assertEquals("/Items/$itemId/Images/Primary?maxWidth=256&maxHeight=256&quality=85", path)
+        assertFalse(path!!.contains("api_key"))
+        assertFalse(path.contains("Token", ignoreCase = true))
+        assertEquals(
+            "/Items/$itemId/Images/Primary?maxWidth=64&maxHeight=64&quality=85",
+            JellyfinApi.primaryImagePath(itemId, maxPx = 8)
+        )
+        assertNull(JellyfinApi.primaryImagePath("../../private"))
+        assertNull(JellyfinApi.primaryImagePath("short"))
+    }
+
+    @Test fun `parent album id is extracted only when it is a valid jellyfin item id`() {
+        val albumId = "00112233445566778899aabbccddeeff"
+        val items = JellyfinApi.items(
+            """{"Items":[{"Id":"$itemId","Name":"Song","AlbumId":"$albumId"}]}"""
+        )
+        assertEquals(albumId, items.single().albumId)
+        assertEquals(albumId, JellyfinApi.albumId("""{"Id":"$itemId","AlbumId":"$albumId"}"""))
+        assertNull(JellyfinApi.albumId("""{"Id":"$itemId","AlbumId":"../bad"}"""))
+        assertNull(JellyfinApi.albumId("""{"Id":"$itemId"}"""))
+    }
+
     private fun userIdOf() = "0123456789abcdef0123456789abcdef"
 }

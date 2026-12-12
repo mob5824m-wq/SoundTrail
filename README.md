@@ -8,7 +8,8 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 
 ## Highlights
 
-- **Two music sources, plus local audio** — Stream directly from **YouTube Music** (no account or sign-in required) or connect your own self-hosted **Jellyfin** server (with optional offline downloads), or attach local audio files from your device.
+- **Two music sources, plus local audio** — Stream directly from **YouTube Music** (no account or sign-in required) or connect your own self-hosted **Jellyfin** server (with optional offline downloads), or attach local audio files from your device. Album covers load in memory from each track's own source (YouTube Music thumbnails, your Jellyfin server, or embedded local audio tags) and can be toggled off anytime in **Settings → Album covers** to save data and make no cover requests.
+- **One-tap Settings on every screen** — Tap the top-right **Settings** gear in the header of any tab to manage display & playback preferences (album covers, default search source, sleep timer, offline audio files), music sources (YouTube Music stream client, Jellyfin, ListenBrainz & `playing_now`), mood engine & AI models, spoken replies, location & automations, cloud sync, backups, and local play history in one place.
 - **Interactive in-app map & quick pin search** — View all your soundspots on an OpenStreetMap vector tile map powered by [OpenFreeMap](https://openfreemap.org/) (with [VersaTiles](https://versatiles.org/) fallback, no API key), search pins by title/artist/place, or long-press anywhere to drop a pin. When adding a pin, type to search YouTube Music directly in a narrowing dropdown (no link required) and pick a spot by street address, GPS, or coordinates.
 - **Sound Trails** — Group two or more soundspots into an ordered walking or driving route, draw the path and numbered stops directly on the map, play the route in order, or enable **Walk mode** to advance tracks as you reach each stop.
 - **Mood mixes & entry taste quiz** — Describe how you feel (or tap a quick pick) to build a ranked mix on-device, search **YouTube Music**, **Jellyfin**, or **My library** for matching tracks, and optionally pair with a local **Ollama** server, **OpenAI-compatible** endpoint (including Arena), or **Google AI Studio** with explicit destination approval. A skippable, strictly local onboarding quiz (36 genres + type-to-pick on-device artist dropdown) gently tilts mixes by up to 12%.
@@ -25,15 +26,15 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 
 | Service | How it works |
 | --- | --- |
-| **YouTube Music** | **Built-in, no account required.** Searches and resolves audio streams on demand via InnerTube and plays inside Soundtrail. Tracks are stored as `ytmusic:track:<videoId>` references only; streams are never downloaded for keeps. Public playlists can be imported as snapshots. |
-| **Jellyfin** | Sign in to **your own** server (HTTPS or plain HTTP on a local network). Read-only search, in-app/background streaming, and authenticated offline downloads (capped at 250 MiB, governed by your server's permissions). Your password is never stored; the access token is encrypted in Android Keystore. |
+| **YouTube Music** | **Built-in, no account required.** Searches and resolves audio streams on demand via InnerTube and plays inside Soundtrail (with optional in-memory thumbnails from `i.ytimg.com` / `lh3.googleusercontent.com` while **Album covers** is enabled). Tracks are stored as `ytmusic:track:<videoId>` references only; streams are never downloaded for keeps. Public playlists can be imported as snapshots. |
+| **Jellyfin** | Sign in to **your own** server (HTTPS or plain HTTP on a local network). Read-only search, in-app/background streaming, optional in-memory cover art, and authenticated offline downloads (capped at 250 MiB, governed by your server's permissions). Your password is never stored; the access token is encrypted in Android Keystore. |
 | **Local audio** | Attach audio files you own (`♪`) into private app storage for fully offline playback. Never cloud-synced or backed up. |
 | **Map tiles (OpenFreeMap / VersaTiles)** | Draws OpenStreetMap vector tiles fetched over HTTPS from [OpenFreeMap](https://openfreemap.org/) (`https://tiles.openfreemap.org/planet`, MIT, no API key) with automatic failover to [VersaTiles](https://versatiles.org/) (`https://tiles.versatiles.org/tiles/osm/tiles.json`, CC0/MIT), cached in memory. Requests carry only public `{z}/{x}/{y}` tile coordinates — pin coordinates stay strictly on-device. |
 | **Address search (Photon / Nominatim)** | Optional, free, no API key. When you type an address or place name in the pin editor, resolves coordinates over HTTPS via OpenStreetMap's [Photon](https://photon.komoot.io/) (Apache-2.0) with fallback to [Nominatim](https://nominatim.openstreetmap.org/) (GPLv2). Sends only the typed query text — never device GPS or saved pins. |
 | **Song lookup (TheAudioDB)** | Optional, free, no account. Looks up artist + title metadata (album, genre/mood tags) for prefilling pins or tagging untagged songs in mood mixes. |
 | **Mood AI (optional)** | Off by default. Supports **Ollama**, any **OpenAI-compatible** endpoint (OpenAI, OpenRouter, Arena, self-hosted), or **Google AI Studio** over HTTPS. Always asks explicit approval naming the provider and normalized endpoint before sending your mood prompt. Your library never leaves the phone. |
 | **Cloud sync (optional)** | End-to-end encrypted (AES-256-GCM) two-way sync for pins, playlists, and automations using a user-held 256-bit recovery key. Points to `https://soundtrail.duckdns.org` by default or any self-hosted instance (`server/`). HTTPS only. |
-| **ListenBrainz (optional)** | Off by default. Paste your user token in **Connect → ListenBrainz** to submit finished listens (50% or 4 min) and optional `playing_now` updates, with an offline retry queue and rate-limit backoff. |
+| **ListenBrainz (optional)** | Off by default. Paste your user token in **Settings → ListenBrainz** (or **Connect**) to submit finished listens (50% or 4 min) and optional `playing_now` updates, with an offline retry queue and rate-limit backoff. |
 
 ---
 
@@ -104,7 +105,7 @@ cd server
 python3 run.py
 ```
 
-Place it behind a TLS reverse proxy (see [`server/README.md`](server/README.md) and [`server/Caddyfile.example`](server/Caddyfile.example)), then enter your `https://` URL in **Connect → Cloud sync**. The server also writes automatic integrity-checked SQLite snapshots under `server/data/backups`.
+Place it behind a TLS reverse proxy (see [`server/README.md`](server/README.md) and [`server/Caddyfile.example`](server/Caddyfile.example)), then enter your `https://` URL in **Settings → Cloud sync** (or **Connect → Cloud sync**). The server also writes automatic integrity-checked SQLite snapshots under `server/data/backups`.
 
 ---
 

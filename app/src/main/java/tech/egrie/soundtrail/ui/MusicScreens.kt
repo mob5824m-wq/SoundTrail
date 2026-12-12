@@ -1,5 +1,6 @@
 package tech.egrie.soundtrail.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -73,11 +75,13 @@ import tech.egrie.soundtrail.AppState
 import tech.egrie.soundtrail.sync.CloudSyncService
 import tech.egrie.soundtrail.sync.SessionPolicy
 import tech.egrie.soundtrail.integrations.JellyfinCollection
+import tech.egrie.soundtrail.integrations.JellyfinRef
 import tech.egrie.soundtrail.integrations.MusicProvider
 import tech.egrie.soundtrail.integrations.MusicSearchFilter
 import tech.egrie.soundtrail.integrations.SongInfo
 import tech.egrie.soundtrail.integrations.TrackResult
 import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
+import tech.egrie.soundtrail.data.AppSettingsPolicy
 import tech.egrie.soundtrail.data.ManagedBackupStatus
 import tech.egrie.soundtrail.data.ManagedBackupStore
 import java.text.SimpleDateFormat
@@ -530,19 +534,30 @@ private fun CollectionRow(
     filter: MusicSearchFilter,
     onOpen: () -> Unit
 ) {
+    val cover = rememberCoverBitmap(url = JellyfinRef.link(collection.id)?.url)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.surface)
             .clickable(onClick = onOpen).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(46.dp).background(Palette.jellyfin.copy(alpha = .16f), RoundedCornerShape(12.dp)),
+            Modifier.size(46.dp).clip(RoundedCornerShape(12.dp))
+                .background(Palette.jellyfin.copy(alpha = .16f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                if (filter == MusicSearchFilter.ARTIST) Icons.Rounded.Person else Icons.Rounded.Album,
-                null, tint = Palette.jellyfin, modifier = Modifier.size(22.dp)
-            )
+            if (cover != null) {
+                Image(
+                    bitmap = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+            } else {
+                Icon(
+                    if (filter == MusicSearchFilter.ARTIST) Icons.Rounded.Person else Icons.Rounded.Album,
+                    null, tint = Palette.jellyfin, modifier = Modifier.size(22.dp)
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -595,6 +610,7 @@ internal fun ConnectionsScreen(
     onConnectJellyfin: (String, String, String) -> Unit, onDisconnectJellyfin: () -> Unit,
     onOpenJellyfin: () -> Unit,
     onOpenYouTubeMusicSearch: () -> Unit = {},
+    onSetYouTubePreferredClient: (String) -> Unit = {},
     backupBusy: Boolean, onExportBackup: () -> Unit, onImportBackup: () -> Unit,
     managedBackups: ManagedBackupControls,
     syncBusy: Boolean,
@@ -616,8 +632,330 @@ internal fun ConnectionsScreen(
     onDisconnectCloudSync: () -> Unit,
     onDeleteCloudSyncAccount: () -> Unit,
     onSetListenBrainzEnabled: (Boolean) -> Unit,
+    onSetListenBrainzNowPlaying: (Boolean) -> Unit = {},
     onSaveListenBrainzToken: (String) -> Unit,
-    onDisconnectListenBrainz: () -> Unit
+    onClearListenBrainzPending: () -> Unit = {},
+    onDisconnectListenBrainz: () -> Unit,
+    onSetShowAlbumCovers: (Boolean) -> Unit = {}
+) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
+    ) {
+        Spacer(Modifier.height(18.dp))
+        BrandHeader()
+        Spacer(Modifier.height(20.dp))
+        Eyebrow("YOUR SERVICES")
+        Spacer(Modifier.height(5.dp))
+        Text("Connections", style = MaterialTheme.typography.headlineLarge)
+        Spacer(Modifier.height(4.dp))
+        Text("YouTube Music works out of the box with no account. Connect a Jellyfin server you " +
+            "run yourself for your own library. Pins and playlists stay on this device unless " +
+            "you enable optional, end-to-end encrypted sync.",
+            color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(16.dp))
+
+        YouTubeMusicSettingsCard(
+            preferredClient = state.youTubePreferredClient,
+            onSetPreferredClient = onSetYouTubePreferredClient,
+            onOpenYouTubeMusicSearch = onOpenYouTubeMusicSearch
+        )
+        Spacer(Modifier.height(13.dp))
+        JellyfinSettingsCard(
+            state = state,
+            onConnectJellyfin = onConnectJellyfin,
+            onDisconnectJellyfin = onDisconnectJellyfin,
+            onOpenJellyfin = onOpenJellyfin
+        )
+        Spacer(Modifier.height(13.dp))
+        AlbumCoversSettingsCard(
+            showAlbumCovers = state.showAlbumCovers,
+            onSetShowAlbumCovers = onSetShowAlbumCovers
+        )
+        Spacer(Modifier.height(13.dp))
+        CloudSyncSettingsCard(
+            state = state,
+            syncBusy = syncBusy,
+            onCreateCloudSyncAccount = onCreateCloudSyncAccount,
+            onSignInCloudSync = onSignInCloudSync,
+            onUnlockCloudSync = onUnlockCloudSync,
+            onSyncCloudData = onSyncCloudData,
+            onShowCloudRecoveryKey = onShowCloudRecoveryKey,
+            onCopyRecoveryKey = onCopyRecoveryKey,
+            onForgetCloudRecoveryKey = onForgetCloudRecoveryKey,
+            onDismissCloudRecoveryKey = onDismissCloudRecoveryKey,
+            onSetCloudSyncAutoEnabled = onSetCloudSyncAutoEnabled,
+            onLoadSyncSessions = onLoadSyncSessions,
+            onSignOutSyncSession = onSignOutSyncSession,
+            onChangeSyncPassword = onChangeSyncPassword,
+            onRepushSyncJournal = onRepushSyncJournal,
+            onDisconnectCloudSync = onDisconnectCloudSync,
+            onDeleteCloudSyncAccount = onDeleteCloudSyncAccount
+        )
+        Spacer(Modifier.height(13.dp))
+        BackupSettingsCard(
+            backupBusy = backupBusy,
+            onExportBackup = onExportBackup,
+            onImportBackup = onImportBackup,
+            managedBackups = managedBackups
+        )
+        Spacer(Modifier.height(13.dp))
+        ListenBrainzSettingsCard(
+            state = state,
+            onSetListenBrainzEnabled = onSetListenBrainzEnabled,
+            onSetListenBrainzNowPlaying = onSetListenBrainzNowPlaying,
+            onSaveListenBrainzToken = onSaveListenBrainzToken,
+            onClearListenBrainzPending = onClearListenBrainzPending,
+            onDisconnectListenBrainz = onDisconnectListenBrainz
+        )
+        Spacer(Modifier.height(13.dp))
+        PrivacySummaryCard()
+        Spacer(Modifier.height(27.dp))
+    }
+}
+
+@Composable
+internal fun YouTubeMusicSettingsCard(
+    preferredClient: String,
+    onSetPreferredClient: (String) -> Unit,
+    onOpenYouTubeMusicSearch: () -> Unit,
+    initiallyExpanded: Boolean = false
+) {
+    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    val selectedOption = AppSettingsPolicy.youTubeClientOption(preferredClient)
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                expanded = !expanded
+            }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(43.dp).background(Palette.youTubeMusic.copy(alpha = .18f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.MusicNote, null, tint = Palette.youTubeMusic)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("YouTube Music", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Built-in · Ready without an account · ${selectedOption.label}",
+                    color = Palette.youTubeMusic,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Icon(Icons.Rounded.Check, "Ready", tint = Palette.youTubeMusic)
+            Icon(
+                if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "Collapse YouTube Music" else "About YouTube Music",
+                tint = Palette.muted
+            )
+        }
+        if (expanded) {
+            Spacer(Modifier.height(13.dp))
+            Text(
+                "Search, stream, import public playlists, and pin songs directly from YouTube " +
+                    "Music without signing in or installing another app. Playback stays inside " +
+                    "Soundtrail.",
+                color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("Preferred stream client", style = MaterialTheme.typography.labelMedium, color = Palette.muted)
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppSettingsPolicy.youTubeClientOptions.forEach { option ->
+                    val chosen = option.key == selectedOption.key
+                    val chipShape = RoundedCornerShape(50)
+                    Text(
+                        option.label,
+                        color = if (chosen) Palette.background else Palette.secondary,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier
+                            .clip(chipShape)
+                            .background(if (chosen) Palette.youTubeMusic else Palette.elevated)
+                            .border(
+                                1.dp,
+                                if (chosen) Palette.youTubeMusic else Palette.border,
+                                chipShape
+                            )
+                            .clickable { onSetPreferredClient(option.key) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(selectedOption.summary, color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(13.dp))
+            PrimaryButton("Search YouTube Music", onOpenYouTubeMusicSearch, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+internal fun JellyfinSettingsCard(
+    state: AppState,
+    onConnectJellyfin: (String, String, String) -> Unit,
+    onDisconnectJellyfin: () -> Unit,
+    onOpenJellyfin: () -> Unit,
+    initiallyExpanded: Boolean = false
+) {
+    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    var jellyfinServer by rememberSaveable(state.jellyfinServer) { mutableStateOf(state.jellyfinServer) }
+    var jellyfinUser by rememberSaveable(state.jellyfinName) { mutableStateOf(state.jellyfinName) }
+    var jellyfinPassword by rememberSaveable { mutableStateOf("") }
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                expanded = !expanded
+            }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(43.dp).background(Palette.jellyfin.copy(alpha = .18f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Dns, null, tint = Palette.jellyfin)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Jellyfin", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    when {
+                        state.jellyfinConnected -> "Connected"
+                        state.connectingJellyfin -> "Connecting…"
+                        else -> "Tap to set up"
+                    },
+                    color = if (state.jellyfinConnected) Palette.jellyfin else Palette.secondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            if (state.jellyfinConnected) Icon(Icons.Rounded.Check, "Connected", tint = Palette.jellyfin)
+            Icon(
+                if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "Collapse Jellyfin" else "Set up Jellyfin",
+                tint = Palette.muted
+            )
+        }
+        if (expanded) {
+            Spacer(Modifier.height(15.dp))
+            if (state.jellyfinConnected) {
+                Text(
+                    state.jellyfinServerName.ifBlank { "Your server" } +
+                        if (state.jellyfinName.isBlank()) "" else " · signed in as ${state.jellyfinName}",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(state.jellyfinServer, color = Palette.secondary,
+                    style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(8.dp))
+                Text("Search and stream this library, or download eligible tracks to this device " +
+                    "for offline playback. The server checks download permissions; Soundtrail never " +
+                    "changes your library, and audio files are not cloud-synced.",
+                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(13.dp))
+                PrimaryButton("Open Jellyfin  ↗", onOpenJellyfin, Modifier.fillMaxWidth())
+                TextButton(onClick = onDisconnectJellyfin) {
+                    Text("Disconnect on this device", color = Palette.coral)
+                }
+            } else {
+                Text("Point Soundtrail at the Jellyfin server you run yourself to search, stream, " +
+                    "and download eligible tracks for offline play. Jellyfin enforces your account's " +
+                    "permissions; Soundtrail never changes items in the library.",
+                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(13.dp))
+                OutlinedTextField(
+                    value = jellyfinServer, onValueChange = { jellyfinServer = it.trim().take(200) },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Server address") },
+                    placeholder = { Text("http://192.168.1.20:8096") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = jellyfinUser, onValueChange = { jellyfinUser = it.trim().take(80) },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Jellyfin username") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = jellyfinPassword, onValueChange = { jellyfinPassword = it.take(200) },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Jellyfin password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password, imeAction = ImeAction.Done
+                    )
+                )
+                Spacer(Modifier.height(12.dp))
+                PrimaryButton(
+                    if (state.connectingJellyfin) "Connecting…" else "Connect Jellyfin",
+                    { onConnectJellyfin(jellyfinServer, jellyfinUser, jellyfinPassword) },
+                    Modifier.fillMaxWidth(),
+                    enabled = !state.connectingJellyfin && jellyfinServer.isNotBlank() &&
+                        jellyfinUser.isNotBlank() && jellyfinPassword.isNotEmpty()
+                )
+                Text("The password goes only to that server and is never stored; Jellyfin returns " +
+                    "an access token instead, kept encrypted with Android Keystore. Servers on " +
+                    "your own network usually speak plain http://.",
+                    style = MaterialTheme.typography.labelMedium, color = Palette.muted)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AlbumCoversSettingsCard(
+    showAlbumCovers: Boolean,
+    onSetShowAlbumCovers: (Boolean) -> Unit
+) {
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(43.dp).background(Palette.primary.copy(alpha = .15f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Album, null, tint = Palette.primary)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Album covers", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    if (showAlbumCovers) "Shown on pins, search, playlists, and playback"
+                    else "Off · source icons only",
+                    color = if (showAlbumCovers) Palette.primary else Palette.secondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Switch(checked = showAlbumCovers, onCheckedChange = onSetShowAlbumCovers)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Load cover art from each track's own source — YouTube Music thumbnails, your " +
+                "Jellyfin server, or embedded tags in local audio files. Cached in memory " +
+                "only; turn off to save data and make no cover requests.",
+            color = Palette.secondary,
+            style = MaterialTheme.typography.bodyMedium
+        )
+    }
+}
+
+@Composable
+internal fun CloudSyncSettingsCard(
+    state: AppState,
+    syncBusy: Boolean,
+    onCreateCloudSyncAccount: (String, String, String) -> Unit,
+    onSignInCloudSync: (String, String, String) -> Unit,
+    onUnlockCloudSync: (String) -> Unit,
+    onSyncCloudData: () -> Unit,
+    onShowCloudRecoveryKey: () -> Unit,
+    onCopyRecoveryKey: (String) -> Unit,
+    onForgetCloudRecoveryKey: () -> Unit,
+    onDismissCloudRecoveryKey: () -> Unit,
+    onSetCloudSyncAutoEnabled: (Boolean) -> Unit,
+    onLoadSyncSessions: () -> Unit,
+    onSignOutSyncSession: (String) -> Unit,
+    onChangeSyncPassword: (String, String, String) -> Unit,
+    onRepushSyncJournal: () -> Unit,
+    onDisconnectCloudSync: () -> Unit,
+    onDeleteCloudSyncAccount: () -> Unit
 ) {
     // When the user has no saved server, pre-fill the field with the default public server so
     // that sign-up and sign-in just work; self-hosters overwrite it with their own URL.
@@ -645,759 +983,646 @@ internal fun ConnectionsScreen(
             passwordConfirm = ""
         }
     }
-    var lbToken by remember { mutableStateOf("") }
-    var jellyfinServer by rememberSaveable(state.jellyfinServer) { mutableStateOf(state.jellyfinServer) }
-    var jellyfinUser by rememberSaveable(state.jellyfinName) { mutableStateOf(state.jellyfinName) }
-    var jellyfinPassword by rememberSaveable { mutableStateOf("") }
-    var expandedService by rememberSaveable { mutableStateOf<String?>(null) }
-    var showManagedRestore by rememberSaveable { mutableStateOf(false) }
-    var confirmDeleteManaged by rememberSaveable { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
-    ) {
-        Spacer(Modifier.height(18.dp))
-        BrandHeader()
-        Spacer(Modifier.height(20.dp))
-        Eyebrow("YOUR SERVICES")
-        Spacer(Modifier.height(5.dp))
-        Text("Connections", style = MaterialTheme.typography.headlineLarge)
-        Spacer(Modifier.height(4.dp))
-        Text("YouTube Music works out of the box with no account. Connect a Jellyfin server you " +
-            "run yourself for your own library. Pins and playlists stay on this device unless " +
-            "you enable optional, end-to-end encrypted sync.",
-            color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(16.dp))
-
-        // Built-in YouTube Music source card — always ready without sign-in.
-        SurfaceCard(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
-                    expandedService = if (expandedService == "ytmusic") null else "ytmusic"
-                }.padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(43.dp).background(Palette.youTubeMusic.copy(alpha = .18f), CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.MusicNote, null, tint = Palette.youTubeMusic)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("YouTube Music", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "Built-in · Ready without an account",
-                        color = Palette.youTubeMusic,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                Icon(Icons.Rounded.Check, "Ready", tint = Palette.youTubeMusic)
-                Icon(
-                    if (expandedService == "ytmusic") Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expandedService == "ytmusic") "Collapse YouTube Music" else "About YouTube Music",
-                    tint = Palette.muted
-                )
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(43.dp).background(Palette.lilac.copy(alpha = .17f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Cloud, null, tint = Palette.lilac)
             }
-            if (expandedService == "ytmusic") {
-                Spacer(Modifier.height(13.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Cloud sync", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "Search, stream, import public playlists, and pin songs directly from YouTube " +
-                        "Music without signing in or installing another app. Playback stays inside " +
-                        "Soundtrail.",
-                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(Modifier.height(13.dp))
-                PrimaryButton("Search YouTube Music", onOpenYouTubeMusicSearch, Modifier.fillMaxWidth())
-            }
-        }
-        Spacer(Modifier.height(13.dp))
-
-        SurfaceCard(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
-                    expandedService = if (expandedService == "jellyfin") null else "jellyfin"
-                }.padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(43.dp).background(Palette.jellyfin.copy(alpha = .18f), CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Dns, null, tint = Palette.jellyfin)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Jellyfin", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        when {
-                            state.jellyfinConnected -> "Connected"
-                            state.connectingJellyfin -> "Connecting…"
-                            else -> "Tap to set up"
-                        },
-                        color = if (state.jellyfinConnected) Palette.jellyfin else Palette.secondary,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                if (state.jellyfinConnected) Icon(Icons.Rounded.Check, "Connected", tint = Palette.jellyfin)
-                Icon(
-                    if (expandedService == "jellyfin") Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expandedService == "jellyfin") "Collapse Jellyfin" else "Set up Jellyfin",
-                    tint = Palette.muted
-                )
-            }
-            if (expandedService == "jellyfin") {
-                Spacer(Modifier.height(15.dp))
-                if (state.jellyfinConnected) {
-                    Text(
-                        state.jellyfinServerName.ifBlank { "Your server" } +
-                            if (state.jellyfinName.isBlank()) "" else " · signed in as ${state.jellyfinName}",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(state.jellyfinServer, color = Palette.secondary,
-                        style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Search and stream this library, or download eligible tracks to this device " +
-                        "for offline playback. The server checks download permissions; Soundtrail never " +
-                        "changes your library, and audio files are not cloud-synced.",
-                        color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(13.dp))
-                    PrimaryButton("Open Jellyfin  ↗", onOpenJellyfin, Modifier.fillMaxWidth())
-                    TextButton(onClick = onDisconnectJellyfin) {
-                        Text("Disconnect on this device", color = Palette.coral)
-                    }
-                } else {
-                    Text("Point Soundtrail at the Jellyfin server you run yourself to search, stream, " +
-                        "and download eligible tracks for offline play. Jellyfin enforces your account's " +
-                        "permissions; Soundtrail never changes items in the library.",
-                        color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(13.dp))
-                    OutlinedTextField(
-                        value = jellyfinServer, onValueChange = { jellyfinServer = it.trim().take(200) },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("Server address") },
-                        placeholder = { Text("http://192.168.1.20:8096") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = jellyfinUser, onValueChange = { jellyfinUser = it.trim().take(80) },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("Jellyfin username") },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = jellyfinPassword, onValueChange = { jellyfinPassword = it.take(200) },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("Jellyfin password") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password, imeAction = ImeAction.Done
-                        )
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    PrimaryButton(
-                        if (state.connectingJellyfin) "Connecting…" else "Connect Jellyfin",
-                        { onConnectJellyfin(jellyfinServer, jellyfinUser, jellyfinPassword) },
-                        Modifier.fillMaxWidth(),
-                        enabled = !state.connectingJellyfin && jellyfinServer.isNotBlank() &&
-                            jellyfinUser.isNotBlank() && jellyfinPassword.isNotEmpty()
-                    )
-                    Text("The password goes only to that server and is never stored; Jellyfin returns " +
-                        "an access token instead, kept encrypted with Android Keystore. Servers on " +
-                        "your own network usually speak plain http://.",
-                        style = MaterialTheme.typography.labelMedium, color = Palette.muted)
-                }
-            }
-        }
-        Spacer(Modifier.height(13.dp))
-        SurfaceCard(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(43.dp).background(Palette.lilac.copy(alpha = .17f), CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Cloud, null, tint = Palette.lilac)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Cloud sync", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        if (state.syncConnected) {
-                            "Connected · ${state.syncEmail}${if (state.syncUsingCustomServer) " · self-hosted" else " · public server"}"
-                        } else {
-                            "Default public server · self-host your own anytime"
-                        },
-                        color = if (state.syncConnected) Palette.primary else Palette.secondary,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                if (syncBusy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            }
-            Spacer(Modifier.height(13.dp))
-            Text(
-                "Sync pins, playlists, automations, edits, and deletions between devices. Out of " +
-                    "the box the app connects to the public Soundtrail server " +
-                    "(${CloudSyncService.DEFAULT_SYNC_SERVER.removePrefix("https://")}). You can instead point it at " +
-                    "your own self-hosted server by changing the URL below. Library data is " +
-                    "encrypted on this device; the server stores ciphertext plus account metadata. " +
-                    "The recovery key is yours alone. A password reset cannot restore synced data " +
-                    "without that key.",
-                color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
-            )
-            Spacer(Modifier.height(13.dp))
-            if (!state.syncConnected) {
-                OutlinedTextField(
-                    value = syncServer, onValueChange = { syncServer = it },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Sync server URL (HTTPS)") },
-                    placeholder = { Text(CloudSyncService.DEFAULT_SYNC_SERVER) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
-                )
-                Spacer(Modifier.height(4.dp))
-                Row {
-                    TextButton(
-                        onClick = { syncServer = CloudSyncService.DEFAULT_SYNC_SERVER },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        Text("Use public server", color = Palette.lilac, style = MaterialTheme.typography.labelMedium)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Self-hosters: replace with your own server's HTTPS URL.",
-                        color = Palette.muted,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.align(Alignment.CenterVertically)
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = syncEmail, onValueChange = { syncEmail = it },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Account email") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next)
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = syncPassword, onValueChange = { syncPassword = it },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Account password") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done)
-                )
-                Spacer(Modifier.height(6.dp))
-                Text("Use a unique password (10–128 characters). The server stores a salted scrypt hash, never your plaintext password.",
-                    color = Palette.muted, style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(11.dp))
-                PrimaryButton(
-                    if (syncBusy) "Creating account…" else "Create account and recovery key",
-                    onClick = {
-                        onCreateCloudSyncAccount(syncServer, syncEmail, syncPassword)
-                        syncPassword = ""
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !syncBusy && syncServer.isNotBlank() && syncEmail.isNotBlank() && syncPassword.isNotBlank()
-                )
-                Spacer(Modifier.height(5.dp))
-                TextButton(
-                    onClick = {
-                        onSignInCloudSync(syncServer, syncEmail, syncPassword)
-                        syncPassword = ""
-                    }, enabled = !syncBusy && syncServer.isNotBlank() && syncEmail.isNotBlank() && syncPassword.isNotBlank()
-                ) { Text("Already have an account? Sign in", color = Palette.lilac) }
-            } else {
-                Text(
-                    if (state.syncUsingCustomServer)
-                        "Self-hosted server: ${state.syncEffectiveServer}"
-                    else
-                        "Public server: ${state.syncEffectiveServer}",
-                    color = Palette.muted, style = MaterialTheme.typography.labelMedium
-                )
-                if (state.syncLastSyncAt > 0L) {
-                    Spacer(Modifier.height(4.dp))
-                    Text("Last synced ${formatSyncTime(state.syncLastSyncAt)}",
-                        color = Palette.muted, style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.height(4.dp))
-                } else {
-                    Spacer(Modifier.height(4.dp))
-                }
-                val syncStatus = when {
-                    syncBusy -> if (state.syncPendingChanges > 0) "Syncing · ${state.syncPendingChanges} changes in the local queue" else "Syncing your library…"
-                    state.syncFailed -> if (state.syncPendingChanges > 0) "Sync failed · ${state.syncPendingChanges} local changes remain queued" else "Sync failed · retry to check the server"
-                    state.syncLastSyncAt == 0L -> "First sync will merge this device's library with the server."
-                    state.syncPendingChanges > 0 -> "${state.syncPendingChanges} ${if (state.syncPendingChanges == 1) "change" else "changes"} waiting to sync"
-                    else -> "All changes are synced on this device."
-                }
-                Text(syncStatus, color = if (state.syncFailed) Palette.coral else Palette.muted,
-                    style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(7.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Sync automatically when Soundtrail opens", style = MaterialTheme.typography.titleMedium)
-                        Text("It will not sync in the background while the app is closed.",
-                            color = Palette.muted, style = MaterialTheme.typography.labelMedium)
-                    }
-                    Switch(checked = state.syncAutoEnabled, onCheckedChange = onSetCloudSyncAutoEnabled)
-                }
-                state.syncError?.let { error ->
-                    Spacer(Modifier.height(5.dp))
-                    Text(if (state.syncFailed) "Sync failed: $error" else "Sync notice: $error",
-                        color = if (state.syncFailed) Palette.coral else Palette.secondary,
-                        style = MaterialTheme.typography.labelMedium)
-                }
-                Spacer(Modifier.height(8.dp))
-                if (state.syncHasRecoveryKey) {
-                    PrimaryButton(
-                        when {
-                            syncBusy -> "Syncing…"
-                            state.syncFailed -> "Retry sync"
-                            else -> "Sync now"
-                        },
-                        onSyncCloudData, Modifier.fillMaxWidth(), enabled = !syncBusy
-                    )
-                    Spacer(Modifier.height(5.dp))
-                    TextButton(onClick = onShowCloudRecoveryKey, enabled = !syncBusy) {
-                        Text("Show saved recovery key", color = Palette.lilac)
-                    }
-                    TextButton(onClick = onForgetCloudRecoveryKey, enabled = !syncBusy) {
-                        Text("Use a different recovery key", color = Palette.secondary)
-                    }
-                } else {
-                    Text("Enter the recovery key created with this account. It is never uploaded.",
-                        color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = syncRecoveryInput, onValueChange = { syncRecoveryInput = it.trim() },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("Recovery key") },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    PrimaryButton(
-                        "Unlock and sync",
-                        onClick = { onUnlockCloudSync(syncRecoveryInput); syncRecoveryInput = "" },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !syncBusy && syncRecoveryInput.isNotBlank()
-                    )
-                }
-                state.syncRecoveryKey?.let { key ->
-                    Spacer(Modifier.height(9.dp))
-                    Text("Save this 256-bit recovery key somewhere private. Anyone with it and your account can decrypt your synced library; Soundtrail cannot recover it.",
-                        color = Palette.coral, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(6.dp))
-                    // No SelectionContainer here on purpose. A long-press copy goes through the
-                    // system's own clipboard path, which this app cannot mark sensitive; the one
-                    // button below can, so it is the only way to copy the key.
-                    Text(key, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        color = Palette.primary, fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.titleMedium)
-                    PrimaryButton("Copy recovery key", { onCopyRecoveryKey(key) },
-                        Modifier.fillMaxWidth())
-                    Text("Copied as a sensitive item, and cleared from the clipboard shortly " +
-                        "afterwards where Android allows it.",
-                        color = Palette.muted, style = MaterialTheme.typography.labelMedium)
-                    TextButton(onClick = onDismissCloudRecoveryKey) {
-                        Text("Hide recovery key", color = Palette.secondary)
-                    }
-                }
-                if (state.syncRollbackWarning) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        "This server's history is older than this device's last sync. It may have " +
-                            "been restored from a backup. Your library here is intact, but changes " +
-                            "this device had already sent may be missing from the server.",
-                        color = Palette.coral, style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    PrimaryButton(
-                        if (state.syncRepushBusy) "Re-pushing…" else "Re-push my library to this server",
-                        onRepushSyncJournal, Modifier.fillMaxWidth(),
-                        enabled = !state.syncRepushBusy && !syncBusy
-                    )
-                    Text(
-                        "A restore is a legitimate thing for whoever runs the server to have done, " +
-                            "so this is a warning and not a failure — and nothing is re-pushed " +
-                            "without you asking. Re-pushing sends every stored record with the " +
-                            "clocks and ciphertext it already has, so a record the server still " +
-                            "has merges to the same winner and one it lost comes back.",
-                        color = Palette.muted, style = MaterialTheme.typography.labelMedium
-                    )
-                }
-
-                if (state.syncConnected) {
-                    Spacer(Modifier.height(14.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Signed-in devices", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "Every device signed in to this account. The server stores no " +
-                                    "device name — only a token, an address and a time — so a row " +
-                                    "is either this device or the date it signed in.",
-                                color = Palette.muted, style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                        TextButton(onClick = onLoadSyncSessions, enabled = !state.syncSessionsLoading) {
-                            Text(if (state.syncSessionsLoading) "Loading…" else "Refresh",
-                                color = Palette.lilac)
-                        }
-                    }
-                    state.syncSessionsError?.let { error ->
-                        Text(error, color = Palette.coral, style = MaterialTheme.typography.labelMedium)
-                    }
-                    if (state.syncSessions.isEmpty() && !state.syncSessionsLoading &&
-                        state.syncSessionsError == null
-                    ) {
-                        Text("Not loaded yet. Tap Refresh to list the devices on this account.",
-                            color = Palette.muted, style = MaterialTheme.typography.labelMedium)
-                    }
-                    state.syncSessions.forEach { session ->
-                        val thisDevice = session.id == state.syncSessionId
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(session.label(thisDevice),
-                                    style = MaterialTheme.typography.bodyMedium)
-                                if (session.expiresAt > 0L) {
-                                    Text("Expires ${formatSyncTime(session.expiresAt)}",
-                                        color = Palette.muted,
-                                        style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                            // No sign-out beside this device's own row: that is what "Sign out on
-                            // this device" below is for, and two ways to do the same destructive
-                            // thing is one too many.
-                            if (!session.current && !thisDevice) {
-                                TextButton(
-                                    onClick = { onSignOutSyncSession(session.id) },
-                                    enabled = !syncBusy
-                                ) { Text("Sign out", color = Palette.coral) }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-                    Text("Change password", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Changing your password signs every other device out — including this one, " +
-                            "which is then given the one session that survives. Your recovery key " +
-                            "is NOT rotated: the password only signs you in, it has never decrypted " +
-                            "anything, so nobody should read a password change as a new key.",
-                        color = Palette.muted, style = MaterialTheme.typography.labelMedium
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = passwordCurrent, onValueChange = { passwordCurrent = it },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("Current password") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password, imeAction = ImeAction.Next
-                        )
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = passwordNext,
-                        onValueChange = { passwordNext = it.take(SessionPolicy.PASSWORD_MAX_LENGTH) },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("New password") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password, imeAction = ImeAction.Next
-                        )
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = passwordConfirm,
-                        onValueChange = { passwordConfirm = it.take(SessionPolicy.PASSWORD_MAX_LENGTH) },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("Confirm new password") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password, imeAction = ImeAction.Done
-                        )
-                    )
-                    // The server's own rules, read from the same place the service reads them, so
-                    // what this form says and what a refusal would have said cannot disagree. An
-                    // untouched field is not complained about; that is this form's decision, not
-                    // the rule's.
-                    val passwordProblem = if (passwordNext.isEmpty()) {
-                        null
+                    if (state.syncConnected) {
+                        "Connected · ${state.syncEmail}${if (state.syncUsingCustomServer) " · self-hosted" else " · public server"}"
                     } else {
-                        SessionPolicy.passwordProblem(passwordCurrent, passwordNext)
-                            ?: if (passwordConfirm.isNotEmpty() && passwordConfirm != passwordNext) {
-                                "The two new passwords do not match."
-                            } else {
-                                null
-                            }
-                    }
-                    passwordProblem?.let { problem ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(problem, color = Palette.coral, style = MaterialTheme.typography.labelMedium)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    PrimaryButton(
-                        if (state.syncPasswordBusy) "Changing…" else "Change password",
-                        onClick = { onChangeSyncPassword(passwordCurrent, passwordNext, passwordConfirm) },
-                        modifier = Modifier.fillMaxWidth(),
-                        // A null problem is the whole rule: in range, different from the current
-                        // password, and confirmed. Restating the numbers here is how they drift.
-                        enabled = !state.syncPasswordBusy && !syncBusy && passwordProblem == null &&
-                            passwordCurrent.isNotEmpty() && passwordNext.isNotEmpty() &&
-                            passwordNext == passwordConfirm
-                    )
-                }
-
-                Spacer(Modifier.height(6.dp))
-                TextButton(onClick = onDisconnectCloudSync, enabled = !syncBusy) {
-                    Text("Sign out on this device", color = Palette.coral)
-                }
-                TextButton(onClick = { confirmDeleteCloudAccount = true }, enabled = !syncBusy) {
-                    Text("Delete account and remote sync data…", color = Palette.coral)
-                }
+                        "Default public server · self-host your own anytime"
+                    },
+                    color = if (state.syncConnected) Palette.primary else Palette.secondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
             }
-        }
-        if (confirmDeleteCloudAccount) {
-            AlertDialog(
-                onDismissRequest = { confirmDeleteCloudAccount = false },
-                title = { Text("Delete sync account?") },
-                text = { Text("This permanently deletes the account and encrypted sync history from your server. It does not delete this device's pins, playlists, automations, or audio files.") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        confirmDeleteCloudAccount = false
-                        onDeleteCloudSyncAccount()
-                    }, enabled = !syncBusy) {
-                        Text("Delete remote account", color = Palette.coral)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { confirmDeleteCloudAccount = false }) { Text("Cancel") }
-                },
-                containerColor = Palette.elevated
-            )
-        }
-        if (showManagedRestore) {
-            AlertDialog(
-                onDismissRequest = { showManagedRestore = false },
-                title = { Text("Restore an on-device backup?") },
-                text = {
-                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                        Text(
-                            "Restoring merges the snapshot into what is here now: missing items " +
-                                "come back, and anything edited since is kept.",
-                            color = Palette.secondary,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        managedBackups.status.backups.forEach { backup ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        formatSyncTime(backup.createdAt),
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    Text(
-                                        "${backup.pins} pins · ${backup.playlists} playlists · " +
-                                            "${backup.automations} automations · " +
-                                            "${backup.sizeBytes / 1024} KiB",
-                                        color = Palette.muted,
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                }
-                                TextButton(
-                                    onClick = {
-                                        showManagedRestore = false
-                                        managedBackups.onRestore(backup.fileName)
-                                    },
-                                    enabled = !managedBackups.status.busy
-                                ) { Text("Restore") }
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { showManagedRestore = false }) { Text("Close") }
-                },
-                containerColor = Palette.elevated
-            )
-        }
-        if (confirmDeleteManaged) {
-            AlertDialog(
-                onDismissRequest = { confirmDeleteManaged = false },
-                title = { Text("Delete on-device backups?") },
-                text = {
-                    Text(
-                        "Removes all ${managedBackups.status.backups.size} managed snapshot" +
-                            "${if (managedBackups.status.backups.size == 1) "" else "s"}. " +
-                            "Pins, playlists, and automations already here are not affected.",
-                        color = Palette.secondary
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            confirmDeleteManaged = false
-                            managedBackups.onDeleteAll()
-                        }
-                    ) { Text("Delete all", color = Palette.coral) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { confirmDeleteManaged = false }) { Text("Cancel") }
-                },
-                containerColor = Palette.elevated
-            )
+            if (syncBusy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
         Spacer(Modifier.height(13.dp))
-        SurfaceCard(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(43.dp).background(Palette.primary.copy(alpha = .15f), CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Backup, null, tint = Palette.primary)
+        Text(
+            "Sync pins, playlists, automations, edits, and deletions between devices. Out of " +
+                "the box the app connects to the public Soundtrail server " +
+                "(${CloudSyncService.DEFAULT_SYNC_SERVER.removePrefix("https://")}). You can instead point it at " +
+                "your own self-hosted server by changing the URL below. Library data is " +
+                "encrypted on this device; the server stores ciphertext plus account metadata. " +
+                "The recovery key is yours alone. A password reset cannot restore synced data " +
+                "without that key.",
+            color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
+        )
+        Spacer(Modifier.height(13.dp))
+        if (!state.syncConnected) {
+            OutlinedTextField(
+                value = syncServer, onValueChange = { syncServer = it },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Sync server URL (HTTPS)") },
+                placeholder = { Text(CloudSyncService.DEFAULT_SYNC_SERVER) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
+            )
+            Spacer(Modifier.height(4.dp))
+            Row {
+                TextButton(
+                    onClick = { syncServer = CloudSyncService.DEFAULT_SYNC_SERVER },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    Text("Use public server", color = Palette.lilac, style = MaterialTheme.typography.labelMedium)
                 }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Backup & restore", style = MaterialTheme.typography.titleLarge)
-                    Text(if (backupBusy) "Working…" else "Everything local, in one file",
-                        color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
-                }
-                if (backupBusy) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Self-hosters: replace with your own server's HTTPS URL.",
+                    color = Palette.muted,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
             }
-            Spacer(Modifier.height(13.dp))
-            Text("Write every pin, playlist, and automation to a JSON file you own — or read " +
-                "one back on this or another device. The file goes only where you send it; " +
-                "Soundtrail uploads nothing.",
-                color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
-
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Managed on this device", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        managedBackups.status.latest?.let { latest ->
-                            "Last ${formatSyncTime(latest.createdAt)} · " +
-                                "${managedBackups.status.backups.size} kept"
-                        } ?: "No snapshot yet",
-                        color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                if (managedBackups.status.busy) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    Switch(
-                        checked = managedBackups.status.enabled,
-                        onCheckedChange = managedBackups.onToggleEnabled
-                    )
-                }
-            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = syncEmail, onValueChange = { syncEmail = it },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Account email") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next)
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = syncPassword, onValueChange = { syncPassword = it },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Account password") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done)
+            )
+            Spacer(Modifier.height(6.dp))
+            Text("Use a unique password (10–128 characters). The server stores a salted scrypt hash, never your plaintext password.",
+                color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(11.dp))
+            PrimaryButton(
+                if (syncBusy) "Creating account…" else "Create account and recovery key",
+                onClick = {
+                    onCreateCloudSyncAccount(syncServer, syncEmail, syncPassword)
+                    syncPassword = ""
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !syncBusy && syncServer.isNotBlank() && syncEmail.isNotBlank() && syncPassword.isNotBlank()
+            )
+            Spacer(Modifier.height(5.dp))
+            TextButton(
+                onClick = {
+                    onSignInCloudSync(syncServer, syncEmail, syncPassword)
+                    syncPassword = ""
+                }, enabled = !syncBusy && syncServer.isNotBlank() && syncEmail.isNotBlank() && syncPassword.isNotBlank()
+            ) { Text("Already have an account? Sign in", color = Palette.lilac) }
+        } else {
             Text(
-                "Soundtrail writes a snapshot automatically after a change and keeps the newest " +
-                    "${ManagedBackupStore.MAX_KEPT} in private app storage. Nothing is uploaded. " +
-                    "Android's own system backup may separately copy pins, playlists, and " +
-                    "automations to your Google account; tokens, mood text, and audio are never " +
-                    "included.",
+                if (state.syncUsingCustomServer)
+                    "Self-hosted server: ${state.syncEffectiveServer}"
+                else
+                    "Public server: ${state.syncEffectiveServer}",
                 color = Palette.muted, style = MaterialTheme.typography.labelMedium
             )
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                TextButton(
-                    onClick = managedBackups.onBackupNow,
-                    enabled = !managedBackups.status.busy
-                ) { Text("Back up now") }
-                TextButton(
-                    onClick = { showManagedRestore = true },
-                    enabled = managedBackups.status.backups.isNotEmpty() &&
-                        !managedBackups.status.busy
-                ) { Text("Restore…") }
-                TextButton(
-                    onClick = { confirmDeleteManaged = true },
-                    enabled = managedBackups.status.backups.isNotEmpty() &&
-                        !managedBackups.status.busy
-                ) { Text("Delete…", color = Palette.coral) }
+            if (state.syncLastSyncAt > 0L) {
+                Spacer(Modifier.height(4.dp))
+                Text("Last synced ${formatSyncTime(state.syncLastSyncAt)}",
+                    color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(4.dp))
+            } else {
+                Spacer(Modifier.height(4.dp))
             }
-
-            Spacer(Modifier.height(6.dp))
-            Text("A file you choose", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(6.dp))
-            PrimaryButton(if (backupBusy) "Working…" else "Export backup",
-                onExportBackup, Modifier.fillMaxWidth(), enabled = !backupBusy)
-            Spacer(Modifier.height(10.dp))
-            PrimaryButton("Import backup",
-                onImportBackup, Modifier.fillMaxWidth(), enabled = !backupBusy)
-            Spacer(Modifier.height(9.dp))
-            Text("A backup carries pins, playlists with their song links, and automations. " +
-                "Account logins and imported audio files stay on this device — reconnect " +
-                "accounts and re-attach audio after a restore. Importing keeps everything " +
-                "already here and only adds what the file has.",
-                color = Palette.muted, style = MaterialTheme.typography.labelMedium)
-        }
-        Spacer(Modifier.height(13.dp))
-        SurfaceCard(Modifier.fillMaxWidth()) {
+            val syncStatus = when {
+                syncBusy -> if (state.syncPendingChanges > 0) "Syncing · ${state.syncPendingChanges} changes in the local queue" else "Syncing your library…"
+                state.syncFailed -> if (state.syncPendingChanges > 0) "Sync failed · ${state.syncPendingChanges} local changes remain queued" else "Sync failed · retry to check the server"
+                state.syncLastSyncAt == 0L -> "First sync will merge this device's library with the server."
+                state.syncPendingChanges > 0 -> "${state.syncPendingChanges} ${if (state.syncPendingChanges == 1) "change" else "changes"} waiting to sync"
+                else -> "All changes are synced on this device."
+            }
+            Text(syncStatus, color = if (state.syncFailed) Palette.coral else Palette.muted,
+                style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(7.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(43.dp).background(Palette.lilac.copy(alpha = .17f), CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.MusicNote, null, tint = Palette.lilac)
-                }
-                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("ListenBrainz", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        when {
-                            state.listenBrainzConfigured -> "Connected" + if (state.listenBrainzUser.isNotBlank()) " as ${state.listenBrainzUser}" else ""
-                            state.listenBrainzEnabled -> "Enabled · token needed"
-                            else -> "Off · opt-in scrobbling"
-                        },
-                        color = if (state.listenBrainzConfigured) Palette.primary else Palette.secondary,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                    Text("Sync automatically when Soundtrail opens", style = MaterialTheme.typography.titleMedium)
+                    Text("It will not sync in the background while the app is closed.",
+                        color = Palette.muted, style = MaterialTheme.typography.labelMedium)
                 }
-                Switch(checked = state.listenBrainzEnabled, onCheckedChange = onSetListenBrainzEnabled)
+                Switch(checked = state.syncAutoEnabled, onCheckedChange = onSetCloudSyncAutoEnabled)
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Scrobble what you play to ListenBrainz. Off by default. Your token stays on this device and is never logged.",
-                color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
-            )
-            if (state.listenBrainzConfigured) {
+            state.syncError?.let { error ->
+                Spacer(Modifier.height(5.dp))
+                Text(if (state.syncFailed) "Sync failed: $error" else "Sync notice: $error",
+                    color = if (state.syncFailed) Palette.coral else Palette.secondary,
+                    style = MaterialTheme.typography.labelMedium)
+            }
+            Spacer(Modifier.height(8.dp))
+            if (state.syncHasRecoveryKey) {
+                PrimaryButton(
+                    when {
+                        syncBusy -> "Syncing…"
+                        state.syncFailed -> "Retry sync"
+                        else -> "Sync now"
+                    },
+                    onSyncCloudData, Modifier.fillMaxWidth(), enabled = !syncBusy
+                )
+                Spacer(Modifier.height(5.dp))
+                TextButton(onClick = onShowCloudRecoveryKey, enabled = !syncBusy) {
+                    Text("Show saved recovery key", color = Palette.lilac)
+                }
+                TextButton(onClick = onForgetCloudRecoveryKey, enabled = !syncBusy) {
+                    Text("Use a different recovery key", color = Palette.secondary)
+                }
+            } else {
+                Text("Enter the recovery key created with this account. It is never uploaded.",
+                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
-                Text("Token: ${state.listenBrainzTokenMasked}", color = Palette.muted, style = MaterialTheme.typography.labelMedium)
-                if (state.listenBrainzPending > 0) {
-                    Text("${state.listenBrainzPending} listen${if (state.listenBrainzPending == 1) "" else "s"} pending submission", color = Palette.muted, style = MaterialTheme.typography.labelMedium)
-                }
-                if (state.listenBrainzStatus.isNotBlank()) {
-                    Text(state.listenBrainzStatus, color = Palette.muted, style = MaterialTheme.typography.labelMedium)
-                }
-                if (state.listenBrainzError.isNotBlank()) {
-                    Text(state.listenBrainzError, color = Palette.coral, style = MaterialTheme.typography.labelMedium)
-                }
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onDisconnectListenBrainz) { Text("Disconnect ListenBrainz", color = Palette.coral) }
-            } else if (state.listenBrainzEnabled) {
-                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
-                    value = lbToken, onValueChange = { lbToken = it.trim() },
+                    value = syncRecoveryInput, onValueChange = { syncRecoveryInput = it.trim() },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("ListenBrainz user token") },
+                    label = { Text("Recovery key") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
                 )
                 Spacer(Modifier.height(8.dp))
-                PrimaryButton("Save token", { onSaveListenBrainzToken(lbToken); lbToken = "" }, Modifier.fillMaxWidth(), enabled = lbToken.isNotBlank())
-                Spacer(Modifier.height(4.dp))
-                Text("Get your token from listenbrainz.org/settings.", color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+                PrimaryButton(
+                    "Unlock and sync",
+                    onClick = { onUnlockCloudSync(syncRecoveryInput); syncRecoveryInput = "" },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !syncBusy && syncRecoveryInput.isNotBlank()
+                )
+            }
+            state.syncRecoveryKey?.let { key ->
+                Spacer(Modifier.height(9.dp))
+                Text("Save this 256-bit recovery key somewhere private. Anyone with it and your account can decrypt your synced library; Soundtrail cannot recover it.",
+                    color = Palette.coral, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(6.dp))
+                // No SelectionContainer here on purpose. A long-press copy goes through the
+                // system's own clipboard path, which this app cannot mark sensitive; the one
+                // button below can, so it is the only way to copy the key.
+                Text(key, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    color = Palette.primary, fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.titleMedium)
+                PrimaryButton("Copy recovery key", { onCopyRecoveryKey(key) },
+                    Modifier.fillMaxWidth())
+                Text("Copied as a sensitive item, and cleared from the clipboard shortly " +
+                    "afterwards where Android allows it.",
+                    color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+                TextButton(onClick = onDismissCloudRecoveryKey) {
+                    Text("Hide recovery key", color = Palette.secondary)
+                }
+            }
+            if (state.syncRollbackWarning) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "This server's history is older than this device's last sync. It may have " +
+                        "been restored from a backup. Your library here is intact, but changes " +
+                        "this device had already sent may be missing from the server.",
+                    color = Palette.coral, style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                PrimaryButton(
+                    if (state.syncRepushBusy) "Re-pushing…" else "Re-push my library to this server",
+                    onRepushSyncJournal, Modifier.fillMaxWidth(),
+                    enabled = !state.syncRepushBusy && !syncBusy
+                )
+                Text(
+                    "A restore is a legitimate thing for whoever runs the server to have done, " +
+                        "so this is a warning and not a failure — and nothing is re-pushed " +
+                        "without you asking. Re-pushing sends every stored record with the " +
+                        "clocks and ciphertext it already has, so a record the server still " +
+                        "has merges to the same winner and one it lost comes back.",
+                    color = Palette.muted, style = MaterialTheme.typography.labelMedium
+                )
+            }
+
+            if (state.syncConnected) {
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Signed-in devices", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Every device signed in to this account. The server stores no " +
+                                "device name — only a token, an address and a time — so a row " +
+                                "is either this device or the date it signed in.",
+                            color = Palette.muted, style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    TextButton(onClick = onLoadSyncSessions, enabled = !state.syncSessionsLoading) {
+                        Text(if (state.syncSessionsLoading) "Loading…" else "Refresh",
+                            color = Palette.lilac)
+                    }
+                }
+                state.syncSessionsError?.let { error ->
+                    Text(error, color = Palette.coral, style = MaterialTheme.typography.labelMedium)
+                }
+                if (state.syncSessions.isEmpty() && !state.syncSessionsLoading &&
+                    state.syncSessionsError == null
+                ) {
+                    Text("Not loaded yet. Tap Refresh to list the devices on this account.",
+                        color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+                }
+                state.syncSessions.forEach { session ->
+                    val thisDevice = session.id == state.syncSessionId
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(session.label(thisDevice),
+                                style = MaterialTheme.typography.bodyMedium)
+                            if (session.expiresAt > 0L) {
+                                Text("Expires ${formatSyncTime(session.expiresAt)}",
+                                    color = Palette.muted,
+                                    style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        // No sign-out beside this device's own row: that is what "Sign out on
+                        // this device" below is for, and two ways to do the same destructive
+                        // thing is one too many.
+                        if (!session.current && !thisDevice) {
+                            TextButton(
+                                onClick = { onSignOutSyncSession(session.id) },
+                                enabled = !syncBusy
+                            ) { Text("Sign out", color = Palette.coral) }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Text("Change password", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Changing your password signs every other device out — including this one, " +
+                        "which is then given the one session that survives. Your recovery key " +
+                        "is NOT rotated: the password only signs you in, it has never decrypted " +
+                        "anything, so nobody should read a password change as a new key.",
+                    color = Palette.muted, style = MaterialTheme.typography.labelMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = passwordCurrent, onValueChange = { passwordCurrent = it },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Current password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password, imeAction = ImeAction.Next
+                    )
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = passwordNext,
+                    onValueChange = { passwordNext = it.take(SessionPolicy.PASSWORD_MAX_LENGTH) },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("New password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password, imeAction = ImeAction.Next
+                    )
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = passwordConfirm,
+                    onValueChange = { passwordConfirm = it.take(SessionPolicy.PASSWORD_MAX_LENGTH) },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Confirm new password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password, imeAction = ImeAction.Done
+                    )
+                )
+                // The server's own rules, read from the same place the service reads them, so
+                // what this form says and what a refusal would have said cannot disagree. An
+                // untouched field is not complained about; that is this form's decision, not
+                // the rule's.
+                val passwordProblem = if (passwordNext.isEmpty()) {
+                    null
+                } else {
+                    SessionPolicy.passwordProblem(passwordCurrent, passwordNext)
+                        ?: if (passwordConfirm.isNotEmpty() && passwordConfirm != passwordNext) {
+                            "The two new passwords do not match."
+                        } else {
+                            null
+                        }
+                }
+                passwordProblem?.let { problem ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(problem, color = Palette.coral, style = MaterialTheme.typography.labelMedium)
+                }
+                Spacer(Modifier.height(10.dp))
+                PrimaryButton(
+                    if (state.syncPasswordBusy) "Changing…" else "Change password",
+                    onClick = { onChangeSyncPassword(passwordCurrent, passwordNext, passwordConfirm) },
+                    modifier = Modifier.fillMaxWidth(),
+                    // A null problem is the whole rule: in range, different from the current
+                    // password, and confirmed. Restating the numbers here is how they drift.
+                    enabled = !state.syncPasswordBusy && !syncBusy && passwordProblem == null &&
+                        passwordCurrent.isNotEmpty() && passwordNext.isNotEmpty() &&
+                        passwordNext == passwordConfirm
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+            TextButton(onClick = onDisconnectCloudSync, enabled = !syncBusy) {
+                Text("Sign out on this device", color = Palette.coral)
+            }
+            TextButton(onClick = { confirmDeleteCloudAccount = true }, enabled = !syncBusy) {
+                Text("Delete account and remote sync data…", color = Palette.coral)
+            }
+        }
+    }
+    if (confirmDeleteCloudAccount) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteCloudAccount = false },
+            title = { Text("Delete sync account?") },
+            text = { Text("This permanently deletes the account and encrypted sync history from your server. It does not delete this device's pins, playlists, automations, or audio files.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDeleteCloudAccount = false
+                    onDeleteCloudSyncAccount()
+                }, enabled = !syncBusy) {
+                    Text("Delete remote account", color = Palette.coral)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteCloudAccount = false }) { Text("Cancel") }
+            },
+            containerColor = Palette.elevated
+        )
+    }
+}
+
+@Composable
+internal fun BackupSettingsCard(
+    backupBusy: Boolean,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
+    managedBackups: ManagedBackupControls
+) {
+    var showManagedRestore by rememberSaveable { mutableStateOf(false) }
+    var confirmDeleteManaged by rememberSaveable { mutableStateOf(false) }
+    if (showManagedRestore) {
+        AlertDialog(
+            onDismissRequest = { showManagedRestore = false },
+            title = { Text("Restore an on-device backup?") },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Restoring merges the snapshot into what is here now: missing items " +
+                            "come back, and anything edited since is kept.",
+                        color = Palette.secondary,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    managedBackups.status.backups.forEach { backup ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    formatSyncTime(backup.createdAt),
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    "${backup.pins} pins · ${backup.playlists} playlists · " +
+                                        "${backup.automations} automations · " +
+                                        "${backup.sizeBytes / 1024} KiB",
+                                    color = Palette.muted,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    showManagedRestore = false
+                                    managedBackups.onRestore(backup.fileName)
+                                },
+                                enabled = !managedBackups.status.busy
+                            ) { Text("Restore") }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showManagedRestore = false }) { Text("Close") }
+            },
+            containerColor = Palette.elevated
+        )
+    }
+    if (confirmDeleteManaged) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteManaged = false },
+            title = { Text("Delete on-device backups?") },
+            text = {
+                Text(
+                    "Removes all ${managedBackups.status.backups.size} managed snapshot" +
+                        "${if (managedBackups.status.backups.size == 1) "" else "s"}. " +
+                        "Pins, playlists, and automations already here are not affected.",
+                    color = Palette.secondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDeleteManaged = false
+                        managedBackups.onDeleteAll()
+                    }
+                ) { Text("Delete all", color = Palette.coral) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteManaged = false }) { Text("Cancel") }
+            },
+            containerColor = Palette.elevated
+        )
+    }
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(43.dp).background(Palette.primary.copy(alpha = .15f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Backup, null, tint = Palette.primary)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Backup & restore", style = MaterialTheme.typography.titleLarge)
+                Text(if (backupBusy) "Working…" else "Everything local, in one file",
+                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (backupBusy) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }
         }
         Spacer(Modifier.height(13.dp))
-        SurfaceCard(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Lock, null, tint = Palette.primary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(9.dp))
-                Text("Private by design", style = MaterialTheme.typography.titleMedium)
+        Text("Write every pin, playlist, and automation to a JSON file you own — or read " +
+            "one back on this or another device. The file goes only where you send it; " +
+            "Soundtrail uploads nothing.",
+            color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
+
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Managed on this device", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    managedBackups.status.latest?.let { latest ->
+                        "Last ${formatSyncTime(latest.createdAt)} · " +
+                            "${managedBackups.status.backups.size} kept"
+                    } ?: "No snapshot yet",
+                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
+                )
             }
-            Spacer(Modifier.height(7.dp))
-            Text("Location is requested only when you choose it. Saved pin locations enter sync " +
-                "only as end-to-end encrypted records when you enable sync. Pins are rendered " +
-                "on-device; map requests use public tile coordinates. Music is searched and " +
-                "streamed only from the Jellyfin server you connected, with that server's own " +
-                "permissions in charge of what comes back. No background location tracking.",
-                color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
+            if (managedBackups.status.busy) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+                Switch(
+                    checked = managedBackups.status.enabled,
+                    onCheckedChange = managedBackups.onToggleEnabled
+                )
+            }
         }
-        Spacer(Modifier.height(27.dp))
+        Text(
+            "Soundtrail writes a snapshot automatically after a change and keeps the newest " +
+                "${ManagedBackupStore.MAX_KEPT} in private app storage. Nothing is uploaded. " +
+                "Android's own system backup may separately copy pins, playlists, and " +
+                "automations to your Google account; tokens, mood text, and audio are never " +
+                "included.",
+            color = Palette.muted, style = MaterialTheme.typography.labelMedium
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TextButton(
+                onClick = managedBackups.onBackupNow,
+                enabled = !managedBackups.status.busy
+            ) { Text("Back up now") }
+            TextButton(
+                onClick = { showManagedRestore = true },
+                enabled = managedBackups.status.backups.isNotEmpty() &&
+                    !managedBackups.status.busy
+            ) { Text("Restore…") }
+            TextButton(
+                onClick = { confirmDeleteManaged = true },
+                enabled = managedBackups.status.backups.isNotEmpty() &&
+                    !managedBackups.status.busy
+            ) { Text("Delete…", color = Palette.coral) }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Text("A file you choose", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(6.dp))
+        PrimaryButton(if (backupBusy) "Working…" else "Export backup",
+            onExportBackup, Modifier.fillMaxWidth(), enabled = !backupBusy)
+        Spacer(Modifier.height(10.dp))
+        PrimaryButton("Import backup",
+            onImportBackup, Modifier.fillMaxWidth(), enabled = !backupBusy)
+        Spacer(Modifier.height(9.dp))
+        Text("A backup carries pins, playlists with their song links, and automations. " +
+            "Account logins and imported audio files stay on this device — reconnect " +
+            "accounts and re-attach audio after a restore. Importing keeps everything " +
+            "already here and only adds what the file has.",
+            color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+internal fun ListenBrainzSettingsCard(
+    state: AppState,
+    onSetListenBrainzEnabled: (Boolean) -> Unit,
+    onSetListenBrainzNowPlaying: (Boolean) -> Unit,
+    onSaveListenBrainzToken: (String) -> Unit,
+    onClearListenBrainzPending: () -> Unit,
+    onDisconnectListenBrainz: () -> Unit
+) {
+    var lbToken by remember { mutableStateOf("") }
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(43.dp).background(Palette.lilac.copy(alpha = .17f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.MusicNote, null, tint = Palette.lilac)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("ListenBrainz", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    when {
+                        state.listenBrainzConfigured -> "Connected" + if (state.listenBrainzUser.isNotBlank()) " as ${state.listenBrainzUser}" else ""
+                        state.listenBrainzEnabled -> "Enabled · token needed"
+                        else -> "Off · opt-in scrobbling"
+                    },
+                    color = if (state.listenBrainzConfigured) Palette.primary else Palette.secondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Switch(checked = state.listenBrainzEnabled, onCheckedChange = onSetListenBrainzEnabled)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Scrobble what you play to ListenBrainz after half the track or four minutes. " +
+                "Off by default. Your token stays on this device and is never logged.",
+            color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
+        )
+        if (state.listenBrainzEnabled) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Announce playing now", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Send a playing_now status when a song starts.",
+                        color = Palette.muted,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                Switch(
+                    checked = state.listenBrainzNowPlaying,
+                    onCheckedChange = onSetListenBrainzNowPlaying
+                )
+            }
+        }
+        if (state.listenBrainzConfigured) {
+            Spacer(Modifier.height(8.dp))
+            Text("Token: ${state.listenBrainzTokenMasked}", color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+            if (state.listenBrainzPending > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${state.listenBrainzPending} listen${if (state.listenBrainzPending == 1) "" else "s"} pending submission",
+                        color = Palette.muted,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onClearListenBrainzPending) {
+                        Text("Clear queue", color = Palette.coral)
+                    }
+                }
+            }
+            if (state.listenBrainzStatus.isNotBlank()) {
+                Text(state.listenBrainzStatus, color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+            }
+            if (state.listenBrainzError.isNotBlank()) {
+                Text(state.listenBrainzError, color = Palette.coral, style = MaterialTheme.typography.labelMedium)
+            }
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onDisconnectListenBrainz) { Text("Disconnect ListenBrainz", color = Palette.coral) }
+        } else if (state.listenBrainzEnabled) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = lbToken, onValueChange = { lbToken = it.trim() },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("ListenBrainz user token") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
+            )
+            Spacer(Modifier.height(8.dp))
+            PrimaryButton("Save token", { onSaveListenBrainzToken(lbToken); lbToken = "" }, Modifier.fillMaxWidth(), enabled = lbToken.isNotBlank())
+            Spacer(Modifier.height(4.dp))
+            Text("Get your token from listenbrainz.org/settings.", color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+internal fun PrivacySummaryCard() {
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Lock, null, tint = Palette.primary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(9.dp))
+            Text("Private by design", style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(Modifier.height(7.dp))
+        Text("Location is requested only when you choose it. Saved pin locations enter sync " +
+            "only as end-to-end encrypted records when you enable sync. Pins are rendered " +
+            "on-device; map requests use public tile coordinates. Music streams directly from " +
+            "public YouTube Music endpoints without an account, from the Jellyfin server you " +
+            "connected, or from local audio files. No background location tracking.",
+            color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

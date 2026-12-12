@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.SystemClock
 import android.support.v4.media.MediaDescriptionCompat
@@ -85,7 +86,7 @@ internal class NowPlayingSession(context: Context, private val transport: Sessio
      * position from `playbackSpeed = 1f` automatically and only needs updates on state changes
      * or seeks.
      */
-    fun publish(state: NowPlaying?, queue: QueueState) {
+    fun publish(state: NowPlaying?, queue: QueueState, artwork: Bitmap? = null) {
         val entry = queue.current
         val active = state != null || queue.entries.isNotEmpty()
         if (session.isActive != active) session.setActive(active)
@@ -95,11 +96,12 @@ internal class NowPlayingSession(context: Context, private val transport: Sessio
             state?.title ?: entry?.title.orEmpty(),
             state?.artist ?: entry?.artist.orEmpty(),
             (state?.provider ?: entry?.provider)?.name.orEmpty(),
-            state?.durationMs ?: 0L
+            state?.durationMs ?: 0L,
+            artwork?.generationId ?: 0
         ).joinToString("|")
         if (metaKey != lastMetadataKey) {
             lastMetadataKey = metaKey
-            session.setMetadata(metadata(state, entry))
+            session.setMetadata(metadata(state, entry, artwork))
         }
 
         val queueKey = queue.entries.joinToString(",") { it.mediaId }
@@ -138,7 +140,7 @@ internal class NowPlayingSession(context: Context, private val transport: Sessio
         }
     }
 
-    private fun metadata(state: NowPlaying?, entry: QueueEntry?): MediaMetadataCompat {
+    private fun metadata(state: NowPlaying?, entry: QueueEntry?, artwork: Bitmap?): MediaMetadataCompat {
         val title = state?.title ?: entry?.title ?: appName
         val artist = state?.artist ?: entry?.artist.orEmpty()
         val source = (state?.provider ?: entry?.provider).sourceLabel()
@@ -150,6 +152,10 @@ internal class NowPlayingSession(context: Context, private val transport: Sessio
             .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, artist)
             .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_DESCRIPTION, source)
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, state?.durationMs?.coerceAtLeast(0L) ?: 0L)
+        if (artwork != null && !artwork.isRecycled) {
+            builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artwork)
+            builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, artwork)
+        }
         (state?.itemId ?: entry?.mediaId)?.let { mediaId ->
             builder.putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, mediaId)
         }

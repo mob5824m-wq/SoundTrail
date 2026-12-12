@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
@@ -49,6 +50,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -179,8 +181,12 @@ internal fun SoundtrailApp(
     onDisconnectCloudSync: () -> Unit,
     onDeleteCloudSyncAccount: () -> Unit,
     onSetListenBrainzEnabled: (Boolean) -> Unit,
+    onSetListenBrainzNowPlaying: (Boolean) -> Unit = {},
     onSaveListenBrainzToken: (String) -> Unit,
+    onClearListenBrainzPending: () -> Unit = {},
     onDisconnectListenBrainz: () -> Unit,
+    onSetShowAlbumCovers: (Boolean) -> Unit = {},
+    onSetYouTubePreferredClient: (String) -> Unit = {},
     onTogglePlayback: () -> Unit,
     onStopPlayback: () -> Unit,
     onPlay: (MusicPin) -> Unit,
@@ -207,6 +213,7 @@ internal fun SoundtrailApp(
     var draft by rememberSaveable { mutableStateOf<PinDraft?>(null) }
     var showTrailCreator by rememberSaveable { mutableStateOf(false) }
     var showInsights by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     var showSleepTimer by rememberSaveable { mutableStateOf(false) }
     var insightsVersion by remember { mutableStateOf(0) }
     var pendingDelete by remember { mutableStateOf<MusicPin?>(null) }
@@ -214,11 +221,18 @@ internal fun SoundtrailApp(
     LaunchedEffect(messages) { messages.collectLatest { snackbars.showSnackbar(it) } }
     LaunchedEffect(incomingDraft?.nonce) {
         if (incomingDraft != null) {
+            showSettings = false
             draft = incomingDraft
             onIncomingConsumed()
         }
     }
-    LaunchedEffect(openListsSignal) { if (openListsSignal > 0) tab = Tab.LISTS }
+    LaunchedEffect(openListsSignal) {
+        if (openListsSignal > 0) {
+            showSettings = false
+            tab = Tab.LISTS
+        }
+    }
+    BackHandler(showSettings) { showSettings = false }
     BackHandler(draft != null) { draft = null }
     BackHandler(showTrailCreator) { showTrailCreator = false }
     BackHandler(showInsights) { showInsights = false }
@@ -261,6 +275,12 @@ internal fun SoundtrailApp(
         )
     }
 
+    val openSettingsAction: (() -> Unit)? =
+        if (showSettings || state.taste.open) null else ({ showSettings = true })
+    CompositionLocalProvider(
+        LocalShowAlbumCovers provides state.showAlbumCovers,
+        LocalOpenSettings provides openSettingsAction
+    ) {
     Scaffold(
         containerColor = Palette.background,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -278,7 +298,9 @@ internal fun SoundtrailApp(
                     onStop = onStopPlayback,
                     onOpenSleepTimer = { showSleepTimer = true }
                 )
-                if (draft == null && !showTrailCreator && !showInsights) BottomTabs(tab) { tab = it }
+                if (draft == null && !showTrailCreator && !showInsights && !showSettings) {
+                    BottomTabs(tab) { tab = it }
+                }
             }
         }
     ) { padding ->
@@ -337,6 +359,64 @@ internal fun SoundtrailApp(
                         insightsVersion += 1
                     }
                 )
+            } else if (showSettings) {
+                SettingsScreen(
+                    state = state,
+                    lists = lists,
+                    mood = mood,
+                    assistant = assistant.copy(onOpenMood = {
+                        showSettings = false
+                        tab = Tab.MOOD
+                    }),
+                    sleepTimer = sleepTimer,
+                    insights = insights,
+                    onBack = { showSettings = false },
+                    onLocate = onLocate,
+                    onSelectSearchProvider = onSelectSearchProvider,
+                    onOpenYouTubeMusicSearch = {
+                        onSelectSearchProvider(MusicProvider.YOUTUBE_MUSIC)
+                        showSettings = false
+                        tab = Tab.SEARCH
+                    },
+                    onSetYouTubePreferredClient = onSetYouTubePreferredClient,
+                    onConnectJellyfin = onConnectJellyfin,
+                    onDisconnectJellyfin = onDisconnectJellyfin,
+                    onOpenJellyfin = onOpenJellyfin,
+                    onOpenLists = {
+                        showSettings = false
+                        tab = Tab.LISTS
+                    },
+                    onOpenInsights = {
+                        insightsVersion += 1
+                        showInsights = true
+                    },
+                    backupBusy = backupBusy,
+                    onExportBackup = onExportBackup,
+                    onImportBackup = onImportBackup,
+                    managedBackups = managedBackups,
+                    onCreateCloudSyncAccount = onCreateCloudSyncAccount,
+                    onSignInCloudSync = onSignInCloudSync,
+                    onUnlockCloudSync = onUnlockCloudSync,
+                    onSyncCloudData = onSyncCloudData,
+                    onShowCloudRecoveryKey = onShowCloudRecoveryKey,
+                    onCopyRecoveryKey = onCopyRecoveryKey,
+                    onForgetCloudRecoveryKey = onForgetCloudRecoveryKey,
+                    onDismissCloudRecoveryKey = onDismissCloudRecoveryKey,
+                    onSetCloudSyncAutoEnabled = onSetCloudSyncAutoEnabled,
+                    onLoadSyncSessions = onLoadSyncSessions,
+                    onSignOutSyncSession = onSignOutSyncSession,
+                    onChangeSyncPassword = onChangeSyncPassword,
+                    onRepushSyncJournal = onRepushSyncJournal,
+                    onDisconnectCloudSync = onDisconnectCloudSync,
+                    onDeleteCloudSyncAccount = onDeleteCloudSyncAccount,
+                    onSetListenBrainzEnabled = onSetListenBrainzEnabled,
+                    onSetListenBrainzNowPlaying = onSetListenBrainzNowPlaying,
+                    onSaveListenBrainzToken = onSaveListenBrainzToken,
+                    onClearListenBrainzPending = onClearListenBrainzPending,
+                    onDisconnectListenBrainz = onDisconnectListenBrainz,
+                    onSetShowAlbumCovers = onSetShowAlbumCovers,
+                    onNotice = onNotice
+                )
             } else when (tab) {
                 Tab.HOME -> HomeScreen(
                     state, onNewPin = { draft = PinDraft() }, onLocate = onLocate,
@@ -389,19 +469,37 @@ internal fun SoundtrailApp(
                         onSelectSearchProvider(MusicProvider.YOUTUBE_MUSIC)
                         tab = Tab.SEARCH
                     },
-                    backupBusy, onExportBackup, onImportBackup,
-                    managedBackups,
-                    state.syncBusy, onCreateCloudSyncAccount, onSignInCloudSync,
-                    onUnlockCloudSync, onSyncCloudData, onShowCloudRecoveryKey,
-                    onCopyRecoveryKey,
-                    onForgetCloudRecoveryKey, onDismissCloudRecoveryKey, onSetCloudSyncAutoEnabled,
-                    onLoadSyncSessions, onSignOutSyncSession, onChangeSyncPassword,
-                    onRepushSyncJournal,
-                    onDisconnectCloudSync, onDeleteCloudSyncAccount,
-                    onSetListenBrainzEnabled, onSaveListenBrainzToken, onDisconnectListenBrainz
+                    onSetYouTubePreferredClient = onSetYouTubePreferredClient,
+                    backupBusy = backupBusy,
+                    onExportBackup = onExportBackup,
+                    onImportBackup = onImportBackup,
+                    managedBackups = managedBackups,
+                    syncBusy = state.syncBusy,
+                    onCreateCloudSyncAccount = onCreateCloudSyncAccount,
+                    onSignInCloudSync = onSignInCloudSync,
+                    onUnlockCloudSync = onUnlockCloudSync,
+                    onSyncCloudData = onSyncCloudData,
+                    onShowCloudRecoveryKey = onShowCloudRecoveryKey,
+                    onCopyRecoveryKey = onCopyRecoveryKey,
+                    onForgetCloudRecoveryKey = onForgetCloudRecoveryKey,
+                    onDismissCloudRecoveryKey = onDismissCloudRecoveryKey,
+                    onSetCloudSyncAutoEnabled = onSetCloudSyncAutoEnabled,
+                    onLoadSyncSessions = onLoadSyncSessions,
+                    onSignOutSyncSession = onSignOutSyncSession,
+                    onChangeSyncPassword = onChangeSyncPassword,
+                    onRepushSyncJournal = onRepushSyncJournal,
+                    onDisconnectCloudSync = onDisconnectCloudSync,
+                    onDeleteCloudSyncAccount = onDeleteCloudSyncAccount,
+                    onSetListenBrainzEnabled = onSetListenBrainzEnabled,
+                    onSetListenBrainzNowPlaying = onSetListenBrainzNowPlaying,
+                    onSaveListenBrainzToken = onSaveListenBrainzToken,
+                    onClearListenBrainzPending = onClearListenBrainzPending,
+                    onDisconnectListenBrainz = onDisconnectListenBrainz,
+                    onSetShowAlbumCovers = onSetShowAlbumCovers
                 )
             }
         }
+    }
     }
 }
 
@@ -443,7 +541,7 @@ private fun BottomTabs(selected: Tab, onSelect: (Tab) -> Unit) {
                 Tab.MOOD -> Icons.Rounded.Favorite
                 Tab.PINS -> Icons.Rounded.Bookmark
                 Tab.LISTS -> Icons.Rounded.QueueMusic
-                Tab.CONNECT -> Icons.Rounded.Settings
+                Tab.CONNECT -> Icons.Rounded.Link
             }
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(16.dp))

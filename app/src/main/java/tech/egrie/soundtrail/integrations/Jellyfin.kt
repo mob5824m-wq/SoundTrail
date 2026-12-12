@@ -28,7 +28,8 @@ data class JellyfinTrack(
     val title: String,
     val artist: String,
     val album: String,
-    val durationMs: Long
+    val durationMs: Long,
+    val albumId: String = ""
 )
 
 /**
@@ -200,7 +201,8 @@ internal object JellyfinApi {
                 title = title.take(120),
                 artist = item.artistText(),
                 album = item.text("Album").orEmpty(),
-                durationMs = item.optLong("RunTimeTicks", 0L) / 10_000L
+                durationMs = item.optLong("RunTimeTicks", 0L) / 10_000L,
+                albumId = item.text("AlbumId")?.takeIf(JellyfinRef::isItemId).orEmpty()
             )
         }.distinctBy(JellyfinTrack::id)
     }.getOrDefault(emptyList())
@@ -255,6 +257,23 @@ internal object JellyfinApi {
     fun downloadPath(rawItemId: String): String? = rawItemId.trim()
         .takeIf(JellyfinRef::isItemId)
         ?.let { "/Items/$it/Download" }
+
+    /**
+     * Authenticated cover-art path for a track or album item.
+     *
+     * Never carries an `api_key` in the query string: the caller passes the account's token in
+     * the `Authorization` header through [httpRequestBytes] with [TransportRule.JELLYFIN].
+     */
+    fun primaryImagePath(rawItemId: String, maxPx: Int = 256): String? {
+        val id = rawItemId.trim().takeIf(JellyfinRef::isItemId) ?: return null
+        val size = maxPx.coerceIn(64, 1024)
+        return "/Items/$id/Images/Primary?maxWidth=$size&maxHeight=$size&quality=85"
+    }
+
+    /** Extracts a valid parent `AlbumId` from a single `/Users/{userId}/Items/{id}` payload. */
+    fun albumId(body: String): String? = runCatching {
+        JSONObject(body).text("AlbumId")?.takeIf(JellyfinRef::isItemId)
+    }.getOrNull()
 
     /**
      * Direct play first — the server hands over the stored file untouched — then a transcode

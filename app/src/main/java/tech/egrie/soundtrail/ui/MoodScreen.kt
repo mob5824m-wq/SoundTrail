@@ -1,5 +1,6 @@
 package tech.egrie.soundtrail.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -45,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,7 +72,7 @@ import tech.egrie.soundtrail.mood.MoodSource
  * lost the place to answer" cannot happen.
  */
 @Composable
-private fun TasteCard(state: AppState, actions: MoodActions) {
+internal fun TasteCard(state: AppState, actions: MoodActions) {
     val taste = state.taste
     SurfaceCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -207,61 +209,66 @@ internal fun MoodScreen(state: AppState, actions: MoodActions, onNotice: (String
             Spacer(Modifier.height(10.dp))
         }
 
-        SurfaceCard(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(43.dp).background(Palette.lilac.copy(alpha = .16f), CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Cloud, null, tint = Palette.lilac)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Mood library", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "${mood.librarySize} song${if (mood.librarySize == 1) "" else "s"} scored · " +
-                            "${mood.untaggedCount} without sound tags",
-                        color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Look up genre & mood tags", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "TheAudioDB's free metadata API. Artist and title leave the device for that " +
-                            "lookup only; nothing is stored on their side.",
-                        color = Palette.muted, style = MaterialTheme.typography.labelMedium
-                    )
-                }
-                Switch(checked = mood.enrichEnabled, onCheckedChange = actions.onSetTagLookup)
-            }
-            Spacer(Modifier.height(8.dp))
-            if (mood.enriching) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        "Learning sound tags ${mood.enrichProgress} / ${mood.enrichTotal}…",
-                        color = Palette.secondary, style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            } else {
-                TextButton(
-                    onClick = actions.onImproveTags,
-                    enabled = mood.profile != null && mood.untaggedCount > 0
-                ) {
-                    Text(
-                        if (mood.untaggedCount == 0) "Every song already has sound tags"
-                        else "Improve this mix with ${minOf(mood.untaggedCount, 12)} lookups",
-                        color = Palette.primary
-                    )
-                }
-            }
-        }
+        MoodTagLookupCard(mood, actions)
         Spacer(Modifier.height(10.dp))
 
         MoodReadingCard(mood, actions, onNotice)
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+internal fun MoodTagLookupCard(mood: MoodUiState, actions: MoodActions) {
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(43.dp).background(Palette.lilac.copy(alpha = .16f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Cloud, null, tint = Palette.lilac)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Mood library", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "${mood.librarySize} song${if (mood.librarySize == 1) "" else "s"} scored · " +
+                        "${mood.untaggedCount} without sound tags",
+                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Look up genre & mood tags", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "TheAudioDB's free metadata API. Artist and title leave the device for that " +
+                        "lookup only; nothing is stored on their side.",
+                    color = Palette.muted, style = MaterialTheme.typography.labelMedium
+                )
+            }
+            Switch(checked = mood.enrichEnabled, onCheckedChange = actions.onSetTagLookup)
+        }
+        Spacer(Modifier.height(8.dp))
+        if (mood.enriching) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.primary)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "Learning sound tags ${mood.enrichProgress} / ${mood.enrichTotal}…",
+                    color = Palette.secondary, style = MaterialTheme.typography.labelMedium
+                )
+            }
+        } else {
+            TextButton(
+                onClick = actions.onImproveTags,
+                enabled = mood.profile != null && mood.untaggedCount > 0
+            ) {
+                Text(
+                    if (mood.untaggedCount == 0) "Every song already has sound tags"
+                    else "Improve this mix with ${minOf(mood.untaggedCount, 12)} lookups",
+                    color = Palette.primary
+                )
+            }
+        }
     }
 }
 
@@ -273,7 +280,7 @@ internal fun MoodScreen(state: AppState, actions: MoodActions, onNotice: (String
  * whichever is selected, because that is the whole reason to have a choice.
  */
 @Composable
-private fun MoodReadingCard(mood: MoodUiState, actions: MoodActions, onNotice: (String) -> Unit) {
+internal fun MoodReadingCard(mood: MoodUiState, actions: MoodActions, onNotice: (String) -> Unit) {
     var keyDraft by rememberSaveable(mood.aiProvider) { mutableStateOf("") }
     var showKeyField by rememberSaveable(mood.aiProvider) { mutableStateOf(false) }
     val provider = mood.aiProvider
@@ -607,20 +614,32 @@ private fun MoodFoundCard(mood: MoodUiState, actions: MoodActions) {
 /** One song a reading turned up: play it here, or open it where it lives. */
 @Composable
 private fun MoodFoundRow(hit: AssistantHit, actions: MoodActions) {
+    val cover = rememberCoverBitmap(url = hit.url, localFile = hit.localFile)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.surface)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(38.dp).clip(CircleShape).background(Palette.elevated),
+            Modifier.size(38.dp)
+                .clip(if (cover != null) RoundedCornerShape(10.dp) else CircleShape)
+                .background(Palette.elevated),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                Icons.Rounded.PlayArrow,
-                contentDescription = if (hit.playable) "Play ${hit.title}" else null,
-                tint = if (hit.playable) Palette.primary else Palette.muted
-            )
+            if (cover != null) {
+                Image(
+                    bitmap = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+            } else {
+                Icon(
+                    Icons.Rounded.PlayArrow,
+                    contentDescription = if (hit.playable) "Play ${hit.title}" else null,
+                    tint = if (hit.playable) Palette.primary else Palette.muted
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -870,6 +889,7 @@ private fun MoodResultCard(
 
 @Composable
 private fun MoodTrackRow(track: MoodMixTrack, playing: Boolean, onPlay: () -> Unit) {
+    val cover = rememberCoverBitmap(url = track.url)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.surface)
             .padding(12.dp),
@@ -877,14 +897,24 @@ private fun MoodTrackRow(track: MoodMixTrack, playing: Boolean, onPlay: () -> Un
     ) {
         Box(
             Modifier.size(44.dp)
-                .background(if (playing) Palette.primary else Palette.elevated, RoundedCornerShape(13.dp)),
+                .clip(RoundedCornerShape(13.dp))
+                .background(if (playing) Palette.primary else Palette.elevated),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                "${track.matchPercent}",
-                color = if (playing) Palette.background else Palette.primary,
-                style = MaterialTheme.typography.labelMedium
-            )
+            if (cover != null) {
+                Image(
+                    bitmap = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+            } else {
+                Text(
+                    "${track.matchPercent}",
+                    color = if (playing) Palette.background else Palette.primary,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -895,8 +925,9 @@ private fun MoodTrackRow(track: MoodMixTrack, playing: Boolean, onPlay: () -> Un
                 maxLines = 1, overflow = TextOverflow.Ellipsis, color = Palette.secondary,
                 style = MaterialTheme.typography.labelMedium
             )
+            val reasonPrefix = if (cover != null) listOf("${track.matchPercent}% match") else emptyList()
             Text(
-                track.reasons.joinToString(" \u00b7 "),
+                (reasonPrefix + track.reasons).joinToString(" \u00b7 "),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, color = Palette.muted,
                 style = MaterialTheme.typography.labelSmall
             )

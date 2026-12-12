@@ -56,7 +56,8 @@ data class YouTubeMusicPlayback(
  * bot checks) are surfaced as errors, never bypassed.
  */
 class YouTubeMusicService(context: Context) {
-    private val api = YouTubeMusicApi(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val api = YouTubeMusicApi(appContext)
 
     private companion object {
         /** How many artist pages one search may open, so a broad query stays a search. */
@@ -71,6 +72,13 @@ class YouTubeMusicService(context: Context) {
 
     /** True when YT Music can be queried; always true (no connection required), but kept for symmetry. */
     val available: Boolean get() = true
+
+    /** Preferred InnerTube player client tried first when resolving streams ("auto" or a client key). */
+    fun preferredClient(): String = api.preferredClient()
+
+    fun setPreferredClient(clientKey: String) {
+        api.setPreferredClient(clientKey)
+    }
 
     /**
      * Songs matching a query. The default filter, and the original behaviour.
@@ -107,10 +115,12 @@ class YouTubeMusicService(context: Context) {
 
     private fun searchSongs(query: String): List<TrackResult> {
         val items = api.search(query.trim().take(120), YouTubeMusicApi.MODE_SONGS)
+        val coverArt = CoverArtLoader.shared(appContext)
         return items.mapNotNull { item ->
             val id = item.id?.trim().orEmpty()
             if (id.length < 8 || item.isBrowsable) return@mapNotNull null
             val link = YouTubeMusicRef.link(id) ?: return@mapNotNull null
+            coverArt.hintYouTubeThumbnail(id, item.thumbnailUrl)
             TrackResult(
                 title = item.title?.trim().orEmpty().ifBlank { "Unknown track" }.take(120),
                 artist = item.author?.trim().orEmpty().ifBlank { "Unknown artist" }.take(120),
@@ -132,6 +142,7 @@ class YouTubeMusicService(context: Context) {
         val artists = api.search(query.trim().take(120), YouTubeMusicApi.MODE_ARTISTS)
             .filter { it.isArtist }
             .take(MAX_ARTISTS)
+        val coverArt = CoverArtLoader.shared(appContext)
         val out = LinkedHashMap<String, TrackResult>()
         for (artist in artists) {
             val name = artist.title?.trim().orEmpty()
@@ -147,6 +158,7 @@ class YouTubeMusicService(context: Context) {
                 val id = item.id?.trim().orEmpty()
                 if (item.isBrowsable || id.length < 8) continue
                 val link = YouTubeMusicRef.link(id) ?: continue
+                coverArt.hintYouTubeThumbnail(id, item.thumbnailUrl)
                 out.getOrPut(link.url) {
                     TrackResult(
                         title = item.title?.trim().orEmpty().ifBlank { "Unknown track" }.take(120),
@@ -175,6 +187,7 @@ class YouTubeMusicService(context: Context) {
         val albums = api.search(query.trim().take(120), YouTubeMusicApi.MODE_ALBUMS)
             .filter { it.isAlbum }
             .take(MAX_ALBUMS)
+        val coverArt = CoverArtLoader.shared(appContext)
         val out = LinkedHashMap<String, TrackResult>()
         for (album in albums) {
             val albumTitle = album.title?.trim().orEmpty()
@@ -191,6 +204,7 @@ class YouTubeMusicService(context: Context) {
                 val id = item.id?.trim().orEmpty()
                 if (item.isBrowsable || id.length < 8) continue
                 val link = YouTubeMusicRef.link(id) ?: continue
+                coverArt.hintYouTubeThumbnail(id, item.thumbnailUrl?.ifBlank { album.thumbnailUrl })
                 out.getOrPut(link.url) {
                     TrackResult(
                         title = item.title?.trim().orEmpty().ifBlank { "Unknown track" }.take(120),
@@ -266,6 +280,7 @@ class YouTubeMusicService(context: Context) {
         val stream: YtStream = api.resolve(videoId)
         val options = stream.allOptions()
         if (options.isEmpty()) throw IllegalStateException("No playable stream for this track.")
+        CoverArtLoader.shared(appContext).hintYouTubeThumbnail(videoId, stream.artworkUrl)
         YouTubeMusicPlayback(
             sources = options.map { option ->
                 YouTubeMusicStreamSource(url = option.url, headers = option.headers.toMap())

@@ -453,7 +453,12 @@ internal fun PinEditor(
                         .padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ProviderArtwork(provider, Modifier.size(40.dp))
+                    ProviderArtwork(
+                        provider = provider,
+                        modifier = Modifier.size(40.dp),
+                        url = url,
+                        shape = RoundedCornerShape(11.dp)
+                    )
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -865,7 +870,12 @@ private fun SongDropdownRow(track: TrackResult, onSelect: () -> Unit) {
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ProviderArtwork(track.provider, Modifier.size(38.dp))
+        ProviderArtwork(
+            provider = track.provider,
+            modifier = Modifier.size(38.dp),
+            url = track.url,
+            shape = RoundedCornerShape(10.dp)
+        )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(

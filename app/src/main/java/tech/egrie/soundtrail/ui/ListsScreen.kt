@@ -277,7 +277,7 @@ internal fun ListsScreen(state: AppState, actions: ListsActions, onNotice: (Stri
 }
 
 @Composable
-private fun OfflineAudioManagerDialog(
+internal fun OfflineAudioManagerDialog(
     state: AppState,
     onDismiss: () -> Unit,
     onRemoveFile: (String) -> Unit,
@@ -355,7 +355,7 @@ private fun OfflineAudioManagerDialog(
 }
 
 @Composable
-private fun WatchCard(state: AppState, actions: ListsActions) {
+internal fun WatchCard(state: AppState, actions: ListsActions) {
     var nowMinute by rememberSaveable { mutableStateOf(LocalTime.now().get(java.time.temporal.ChronoField.MINUTE_OF_DAY)) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -483,6 +483,14 @@ private fun PlaylistDetailCard(
                 Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                ProviderArtwork(
+                    provider = provider ?: item.provider,
+                    modifier = Modifier.size(40.dp),
+                    url = item.url,
+                    localFile = item.localFile,
+                    shape = RoundedCornerShape(11.dp)
+                )
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium)
@@ -575,7 +583,7 @@ private fun PlaylistDetailCard(
 }
 
 @Composable
-private fun AutomationRow(rule: AutomationRule, playlistName: String, onToggle: () -> Unit, onDelete: () -> Unit) {
+internal fun AutomationRow(rule: AutomationRule, playlistName: String, onToggle: () -> Unit, onDelete: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -734,7 +742,7 @@ private fun RuleForm(state: AppState, onNotice: (String) -> Unit, onSave: (Autom
     }
 }
 
-private fun formatAudioStorage(bytes: Long): String {
+internal fun formatAudioStorage(bytes: Long): String {
     if (bytes < 1_024L) return "$bytes B"
     val units = listOf("KiB", "MiB", "GiB", "TiB")
     var size = bytes.toDouble()

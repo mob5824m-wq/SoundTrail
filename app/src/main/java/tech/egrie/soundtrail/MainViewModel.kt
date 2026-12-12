@@ -286,9 +286,8 @@ internal data class MoodUiState(
     /** Models that endpoint listed on the last check. */
     val openAiModels: List<String> = emptyList(),
     /**
-     * What the endpoint calls those models, when it gave names of its own — Arena lists the model
-     * a request must ask for (`coding-router-preview`) as `(Arena) Coding Router`. Display only:
-     * the id is what gets sent.
+     * Optional display labels reported by an OpenAI-compatible `/models` endpoint when `name`
+     * differs from `id`. Display only: the id is what gets sent.
      */
     val openAiModelLabels: Map<String, String> = emptyMap(),
     /**
@@ -1660,40 +1659,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     /**
-     * Fills in Arena's gateway. Arena publishes an OpenAI-compatible API, so it needs no provider
-     * of its own — only the address and the router alias its own portal documents. The key still
-     * has to come from the listener: it is created on Arena's Keys page and pasted into the field
-     * below, then **Find models** lists whatever that key is enabled for.
-     */
-    fun useMoodArenaPreset() {
-        moodPrefs.aiProvider = MoodAiProvider.OPENAI_COMPATIBLE
-        moodPrefs.openAiUrl = MoodAiUrls.ARENA_BASE_URL
-        moodPrefs.openAiModel = MoodAiUrls.ARENA_MODEL
-        _state.update {
-            it.copy(
-                mood = it.mood.copy(
-                    aiProvider = MoodAiProvider.OPENAI_COMPATIBLE,
-                    openAiUrl = moodPrefs.openAiUrl,
-                    openAiModel = moodPrefs.openAiModel,
-                    aiKeySet = moodPrefs.keySet(MoodAiProvider.OPENAI_COMPATIBLE),
-                    aiKeySaved = moodPrefs.keySet(MoodAiProvider.OPENAI_COMPATIBLE),
-                    ollamaModels = emptyList(),
-                    openAiModels = emptyList(),
-                    openAiModelLabels = emptyMap(),
-                    aiReady = moodAi.configured,
-                    aiNote = "Arena's gateway is filled in. Paste a key from the Keys page below, " +
-                        "then press Test: on Arena that sends one short reading as well, because " +
-                        "a model list proves nothing there. Arena's free-router keys are issued " +
-                        "for its own coding harnesses (Claude Code, the Code tab in Claude " +
-                        "Desktop, OpenCode) and are refused to everything else, this app " +
-                        "included; a key from a workspace with API access reads here."
-                )
-            )
-        }
-        notify("Arena (preview) filled in. Create a key on Arena's Keys page, paste it below, then press Test.")
-    }
-
-    /**
      * Asks the selected endpoint which models it has, so the listener picks instead of guessing:
      * the tags an Ollama server has pulled, or the ids an OpenAI-compatible endpoint lists. A
      * server that publishes no list is told apart from one that cannot be reached, because the
@@ -1726,10 +1691,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             runCatching { moodAi.listModels() }
                 .onSuccess { listing ->
                     val models = listing.models
-                    val before = _state.value.mood
-                    val adapted = modelAfterList(before, models)
-                    val swapped = openAi && adapted.isNotBlank() && adapted != before.openAiModel
-                    if (swapped) moodPrefs.openAiModel = adapted
                     _state.update {
                         it.copy(
                             mood = it.mood.copy(
@@ -1737,16 +1698,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                                 ollamaModels = if (openAi) it.mood.ollamaModels else models,
                                 openAiModels = if (openAi) models else it.mood.openAiModels,
                                 openAiModelLabels = if (openAi) listing.labels else it.mood.openAiModelLabels,
-                                openAiModel = if (openAi) moodPrefs.openAiModel else it.mood.openAiModel,
                                 aiNote = when {
-                                    swapped && MoodAiUrls.isArenaRouter(adapted) ->
-                                        "Arena: \u201C${before.openAiModel}\u201D is not enabled for " +
-                                            "this key, so \u201C$adapted\u201D is selected — the same " +
-                                            "choice Arena's own setup script makes."
-                                    swapped ->
-                                        "Arena: this key has no router alias, so \u201C$adapted\u201D " +
-                                            "is selected from the models it is enabled for — the " +
-                                            "same choice Arena's own setup script makes."
                                     models.isEmpty() && openAi ->
                                         "That endpoint answered but lists no models. Type the name " +
                                             "of the one you want — the app will still use it."
@@ -1792,24 +1744,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    /**
-     * The model to keep once a list has arrived. A model already in the list is kept as it is, and
-     * Ollama's tags are left alone — they were typed or tapped deliberately. Arena is the one case
-     * that changes on its own: a key may have any of Arena's router aliases enabled, and Arena's
-     * own setup script picks whichever the key actually has, so the app picks the same one rather
-     * than leaving an alias that would fail the first real request.
-     */
-    private fun modelAfterList(mood: MoodUiState, models: List<String>): String {
-        if (models.isEmpty() || models.any { it == mood.openAiModel }) return mood.openAiModel
-        if (mood.aiProvider != MoodAiProvider.OPENAI_COMPATIBLE) return mood.openAiModel
-        if (!MoodAiUrls.isArena(MoodAiUrls.normalizeOpenAi(mood.openAiUrl))) return mood.openAiModel
-        // A name the listener typed themselves is theirs to keep; only the preset alias is Arena's
-        // to move, and it is moved only when the key turned out not to have it.
-        val presetAlias = MoodAiUrls.isArenaRouter(mood.openAiModel)
-        if (mood.openAiModel.isNotBlank() && !presetAlias) return mood.openAiModel
-        return MoodAiUrls.arenaModelFrom(models) ?: mood.openAiModel
-    }
-
     /** Probes the selected provider and reports exactly what happened. */
     fun testMoodAi() {
         val mood = _state.value.mood
@@ -1822,9 +1756,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             notify(missingProviderSetting(mood.aiProvider))
             return
         }
-        // A test asks the endpoint to read a short sample mood too — on Arena, that request is
-        // the one its usage page counts — so it leaves the device for the same destination and
-        // needs the same answer before it is sent.
+        // A test probe leaves the device for the selected destination, so it asks for the same
+        // destination approval before anything is sent.
         val destination = MoodAiConsent.destination(
             mood.aiProvider, mood.ollamaUrl, mood.openAiUrl
         )

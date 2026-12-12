@@ -15,11 +15,11 @@ signing key, and refuses anything that is not free software. Concretely:
 | Free-software license | `LICENSE` is MIT, and the recipe's `License: MIT` is an FSF/OSI approved SPDX tag. |
 | Store metadata in the repository | `fastlane/metadata/android/en-US/`: title, short and full description, a 512×512 icon, and a changelog per versionCode. |
 | Metadata inside fdroidserver's limits | name 50, summary 80, description 4000, whatsNew 500 characters. Checked by `tools/fdroid_check.py`, because fdroidserver truncates over-length text silently instead of failing. |
-| A build recipe fdroiddata can take as-is | `tech.egrie.soundtrail.yml` in this folder, byte-for-byte what `fdroid rewritemeta` writes. |
+| A build recipe fdroiddata can take as-is | `mob5824.soundtrail.app.yml` in this folder, byte-for-byte what `fdroid rewritemeta` writes. |
 | An unsigned release APK | The release build type sets no `signingConfig`, so `assembleRelease` produces `app-release-unsigned.apk` for F-Droid to sign. |
 | A build that works from a tag | Gradle wrapper committed, dependencies only from `google()` and `mavenCentral()`, `subdir: app` with the wrapper and settings at the root. |
 | Anti-features declared, not hidden | `NonFreeNet`, with an explanation, in the recipe. `NonFreeAdd` was dropped when the proprietary-player hand-offs were removed: nothing is handed to another app's player any more. |
-| Reviewer questions answered up front | `MaintainerNotes` in the recipe: the debug keystore, the Android Auto meta-data key, the one `<queries>` intent, and why cleartext HTTP is permitted for exactly one thing — the listener's own Jellyfin server — while the code requires HTTPS for every other address. |
+| Reviewer questions answered up front | `MaintainerNotes` in the recipe: the debug keystore, the unsigned Gradle release build vs out-of-tree GitHub Release signing, the Android Auto meta-data key, the opt-in `microphone` foreground service and `REQUEST_INSTALL_PACKAGES` updater (inactive on F-Droid installs), the `<queries>` speech intents, and why cleartext HTTP is permitted only for the listener's own Jellyfin server. |
 
 Google Play services is not a dependency, in the code, or in the manifest, and no
 third-party OAuth flow is left either: the Spotify and SoundCloud integrations were
@@ -39,7 +39,7 @@ Both of F-Droid's own tools were run against this tree with `fdroidserver` 2.4.5
 
 ```
 $ .venv-fdroid/bin/python tools/fdroid_lint.py
-== fdroid lint -f tech.egrie.soundtrail ==
+== fdroid lint -f mob5824.soundtrail.app ==
 clean: no lint findings, and the recipe is in `fdroid rewritemeta` format
 
 == fdroidserver.scanner.scan_source ==
@@ -119,7 +119,7 @@ Tags before `v1.0.16` still depend on proprietary Google libraries and must not 
 1. Merge to `main`. The release workflow publishes `v1.0.17` and tags it.
 2. Check the tag exists and matches the recipe: `python3 tools/fdroid_check.py` reports the
    tag as a note when it does, and as an error when the recipe names something else.
-3. Fork <https://gitlab.com/fdroid/fdroiddata>, copy `tech.egrie.soundtrail.yml` into its
+3. Fork <https://gitlab.com/fdroid/fdroiddata>, copy `mob5824.soundtrail.app.yml` into its
    `metadata/` folder unchanged, and open a merge request. F-Droid's reviewers and CI build
    the app from the tag there.
 4. Answer reviewer questions from the recipe's `MaintainerNotes`; the open items below are

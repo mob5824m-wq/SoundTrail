@@ -197,11 +197,14 @@ def main() -> int:
     # Reported even for a dry run: the workflow prints the version a real run would tag,
     # and the file itself is what a dry run leaves alone.
     asset_name = f"soundtrail-{version_name}-debug.apk"
+    release_asset_name = f"soundtrail-{version_name}.apk"
     output = os.environ.get("GITHUB_OUTPUT")
     if output:
         with open(output, "a", encoding="utf-8") as handle:
             handle.write(f"version={version_name}\n")
+            handle.write(f"version_code={version_code}\n")
             handle.write(f"asset={asset_name}\n")
+            handle.write(f"release_asset={release_asset_name}\n")
             handle.write(f"release_kind={kind}\n")
 
     return 0

@@ -124,11 +124,11 @@ class CommandLineTest(unittest.TestCase):
         (self.root / "app").mkdir()
         (self.root / "fdroid").mkdir()
         (self.root / "app" / "build.gradle.kts").write_text(
-            'android {\n    defaultConfig {\n        applicationId = "tech.egrie.soundtrail"\n'
+            'android {\n    defaultConfig {\n        applicationId = "mob5824.soundtrail.app"\n'
             '        versionCode = 19\n        versionName = "1.0.18"\n    }\n}\n',
             encoding="utf-8",
         )
-        self.recipe = self.root / "fdroid" / "tech.egrie.soundtrail.yml"
+        self.recipe = self.root / "fdroid" / "mob5824.soundtrail.app.yml"
         self.recipe.write_text(RECIPE, encoding="utf-8")
 
     def test_check_fails_when_the_recipe_lags(self) -> None:

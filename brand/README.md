@@ -4,7 +4,7 @@
 
 Official brand guidelines, scalable vector marks, and machine-readable design tokens for **Soundtrail** — the privacy-first, free-software Android app for pinning songs to places, walking routes, and building on-device mood mixes.
 
-Every logo SVG in [`brand/assets/`](assets/) and every token in [`brand/tokens.json`](tokens.json) is generated deterministically from [`tools/build_icon.py`](../tools/build_icon.py), [`ui/Theme.kt`](../app/src/main/java/tech/egrie/soundtrail/ui/Theme.kt), and [`ui/PinMapView.kt`](../app/src/main/java/tech/egrie/soundtrail/ui/PinMapView.kt) via [`tools/build_brand_kit.py`](../tools/build_brand_kit.py) so the brand kit and the shipped APK can never drift apart.
+Every logo SVG in [`brand/assets/`](assets/) and every token in [`brand/tokens.json`](tokens.json) is generated deterministically from [`tools/build_icon.py`](../tools/build_icon.py), [`ui/Theme.kt`](../app/src/main/java/mob5824/soundtrail/app/ui/Theme.kt), and [`ui/PinMapView.kt`](../app/src/main/java/mob5824/soundtrail/app/ui/PinMapView.kt) via [`tools/build_brand_kit.py`](../tools/build_brand_kit.py) so the brand kit and the shipped APK can never drift apart.
 
 - **Offline visual style sheet:** Open [`brand/brand-kit.html`](brand-kit.html) in any browser (100% offline, zero external CDNs or network requests).
 - **Design tokens (JSON):** [`brand/tokens.json`](tokens.json)
@@ -27,7 +27,7 @@ Every logo SVG in [`brand/assets/`](assets/) and every token in [`brand/tokens.j
 | --- | --- | --- |
 | **Prose, documentation & store listings** | **Soundtrail** | Single word, capital `S`, lowercase `t`. (Note: the GitHub repository slug `SoundTrail` uses historical CamelCase; user-facing prose always uses **Soundtrail**.) |
 | **In-app header wordmark (`BrandHeader`)** | **soundtrail** | Strictly lowercase, `SansSerif Bold`, tight `-0.7sp` (`-0.033em`) tracking, paired to the right of the app mark. |
-| **Application ID** | `tech.egrie.soundtrail` | Package & F-Droid metadata identifier. |
+| **Application ID** | `mob5824.soundtrail.app` | Package & F-Droid metadata identifier. |
 
 ### Taglines & Core Vocabulary
 
@@ -103,7 +103,7 @@ The Soundtrail mark unifies three ideas inside a single silhouette: a **map pin*
 
 ## 4. Color System & WCAG Contrast
 
-Soundtrail is **dark-only by design** (`android:forceDarkAllowed="false"` prevents OEM dark-mode inversion). Every foreground text and accent color in [`ui/Theme.kt`](../app/src/main/java/tech/egrie/soundtrail/ui/Theme.kt) is unit-tested by [`ThemeContrastTest.kt`](../app/src/test/java/tech/egrie/soundtrail/ui/ThemeContrastTest.kt) to exceed **WCAG 2.1 AA (4.5:1)** on every surface tier, with primary copy and brand chartreuse achieving **WCAG AAA (12.4:1–17.6:1)**.
+Soundtrail is **dark-only by design** (`android:forceDarkAllowed="false"` prevents OEM dark-mode inversion). Every foreground text and accent color in [`ui/Theme.kt`](../app/src/main/java/mob5824/soundtrail/app/ui/Theme.kt) is unit-tested by [`ThemeContrastTest.kt`](../app/src/test/java/mob5824/soundtrail/app/ui/ThemeContrastTest.kt) to exceed **WCAG 2.1 AA (4.5:1)** on every surface tier, with primary copy and brand chartreuse achieving **WCAG AAA (12.4:1–17.6:1)**.
 
 ### Surfaces & Structural Chrome
 
@@ -205,7 +205,7 @@ Soundtrail separates layers through **tonal surface steps and 1dp hairline borde
 
 ## 7. Regenerating & Verifying the Brand Kit
 
-Whenever [`tools/build_icon.py`](../tools/build_icon.py), [`ui/Theme.kt`](../app/src/main/java/tech/egrie/soundtrail/ui/Theme.kt), or [`ui/PinMapView.kt`](../app/src/main/java/tech/egrie/soundtrail/ui/PinMapView.kt) changes, regenerate and verify the brand kit from the repository root:
+Whenever [`tools/build_icon.py`](../tools/build_icon.py), [`ui/Theme.kt`](../app/src/main/java/mob5824/soundtrail/app/ui/Theme.kt), or [`ui/PinMapView.kt`](../app/src/main/java/mob5824/soundtrail/app/ui/PinMapView.kt) changes, regenerate and verify the brand kit from the repository root:
 
 ```bash
 # Regenerate brand/tokens.json and all 8 SVGs in brand/assets/

@@ -19,11 +19,11 @@ check(sharedDebugKeystore.isFile) {
 }
 
 android {
-    namespace = "tech.egrie.soundtrail"
+    namespace = "mob5824.soundtrail.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "tech.egrie.soundtrail"
+        applicationId = "mob5824.soundtrail.app"
         minSdk = 26
         targetSdk = 35
         versionCode = 26

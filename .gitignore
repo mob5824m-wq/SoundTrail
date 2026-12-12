@@ -10,6 +10,8 @@ local.properties
 # Signing keys and local credentials
 *.jks
 *.keystore
+*.p12
+!keystore/soundtrail-debug.p12
 *.properties.local
 # Note: keystore/soundtrail-debug.p12 is committed on purpose — every debug build,
 # local and CI, shares that one key so an APK installs as an update over the last one.

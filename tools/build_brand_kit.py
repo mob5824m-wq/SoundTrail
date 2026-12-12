@@ -26,8 +26,8 @@ if str(TOOLS_DIR) not in sys.path:
 
 import build_icon  # noqa: E402
 
-THEME_REL = pathlib.Path("app/src/main/java/tech/egrie/soundtrail/ui/Theme.kt")
-MAP_REL = pathlib.Path("app/src/main/java/tech/egrie/soundtrail/ui/PinMapView.kt")
+THEME_REL = pathlib.Path("app/src/main/java/mob5824/soundtrail/app/ui/Theme.kt")
+MAP_REL = pathlib.Path("app/src/main/java/mob5824/soundtrail/app/ui/PinMapView.kt")
 
 SYSTEM_SANS = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Ubuntu, Cantarell, Helvetica, Arial, sans-serif"
 SYSTEM_MONO = "ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', monospace"
@@ -445,7 +445,7 @@ def build_tokens(root: pathlib.Path) -> dict[str, object]:
         "brand": {
             "name": "Soundtrail",
             "wordmark": "soundtrail",
-            "applicationId": "tech.egrie.soundtrail",
+            "applicationId": "mob5824.soundtrail.app",
             "license": "MIT",
             "tagline": "Music for the places you love.",
             "heroEyebrow": "MUSIC, TIED TO PLACE",

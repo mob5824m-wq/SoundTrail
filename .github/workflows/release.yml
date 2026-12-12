@@ -42,9 +42,19 @@ on:
         required: false
         default: false
         type: boolean
+      require_release_signing:
+        description: >-
+          Fail the release if RELEASE_KEYSTORE_BASE64 / RELEASE_KEYSTORE_PASSWORD /
+          RELEASE_KEY_ALIAS repository secrets are missing (instead of falling back to
+          the shared debug key).
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 # Two manual runs in a row must not race for the same version number.
 concurrency:
@@ -154,6 +164,41 @@ jobs:
           test -f app/build/outputs/apk/release/app-release-unsigned.apk
           test ! -f app/build/outputs/apk/release/app-release.apk
 
+      # Sign app-release-unsigned.apk out-of-tree using GitHub Repository Secrets
+      # (RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS,
+      # RELEASE_KEY_PASSWORD) so app/build.gradle.kts keeps release unsigned for F-Droid
+      # while GitHub Releases and the in-app updater receive a V2/V3-signed production APK,
+      # SHA-256 checksum, and X.509-pinned release manifest.
+      - name: Sign and verify release APK with repository secrets
+        id: sign
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+          VERSION_CODE: ${{ steps.bump.outputs.version_code }}
+          REQUIRE_SIGNING: ${{ inputs.require_release_signing }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          changelog_file="fastlane/metadata/android/en-US/changelogs/${VERSION_CODE}.txt"
+          notes=""
+          if [ -f "$changelog_file" ]; then
+            notes="$(cat "$changelog_file")"
+          fi
+          extra_args=()
+          if [ "${REQUIRE_SIGNING:-false}" != "true" ]; then
+            extra_args+=(--allow-debug-fallback)
+          fi
+          python3 .github/scripts/sign_release.py \
+            --unsigned-apk app/build/outputs/apk/release/app-release-unsigned.apk \
+            --debug-apk app/build/outputs/apk/debug/app-debug.apk \
+            --out-dir "${RUNNER_TEMP:-/tmp}/signed-release" \
+            --version-name "$VERSION" \
+            --version-code "$VERSION_CODE" \
+            --release-notes "$notes" \
+            "${extra_args[@]}"
+
       # A dry run stops here: every check and both APKs have passed, and nothing has
       # been pushed or published.
       - name: Stop before publishing (dry run)
@@ -195,19 +240,39 @@ jobs:
           git tag "v$VERSION"
           git push origin "v$VERSION"
 
+      - name: Attest signed APK build provenance
+        if: ${{ !inputs.dry_run }}
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.sign.outputs.apk_path }}
+
       - name: Publish the release
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.bump.outputs.version }}
-          ASSET: ${{ steps.bump.outputs.asset }}
+          APK_PATH: ${{ steps.sign.outputs.apk_path }}
+          APK_NAME: ${{ steps.sign.outputs.apk_name }}
+          CHECKSUM_PATH: ${{ steps.sign.outputs.checksum_path }}
+          MANIFEST_PATH: ${{ steps.sign.outputs.manifest_path }}
+          SIGN_CHANNEL: ${{ steps.sign.outputs.channel }}
+          APK_SHA256: ${{ steps.sign.outputs.apk_sha256 }}
+          SIGNER_SHA256: ${{ steps.sign.outputs.signer_sha256 }}
           RELEASE_KIND: ${{ steps.bump.outputs.release_kind }}
           REF: ${{ inputs.ref || 'main' }}
         run: |
           set -euo pipefail
-          cp app/build/outputs/apk/debug/app-debug.apk "$ASSET"
-          notes="Soundtrail $VERSION ($RELEASE_KIND release) — published from a manual run after the release checks. Earlier releases (v1.0.1–v1.0.8) remain at https://github.com/egrie-tech/Geotagged-Music-App/releases. The attached APK is the debug build, signed with the shared debug key committed at keystore/soundtrail-debug.p12, so it installs as an update over earlier releases (an APK installed before that key existed needs one uninstall first — see the README)."
-          gh release create "v$VERSION" "$ASSET" \
+          if [ "$SIGN_CHANNEL" = "production" ]; then
+            signing_note="Signed with the repository's production release key (APK Signature Scheme v2/v3). APK SHA-256: \`$APK_SHA256\` · Signer X.509 SHA-256: \`$SIGNER_SHA256\`. Verified automatically by Soundtrail's in-app updater via \`soundtrail-release-manifest.json\`."
+          else
+            signing_note="Production release secrets (\`RELEASE_KEYSTORE_BASE64\`, \`RELEASE_KEYSTORE_PASSWORD\`, \`RELEASE_KEY_ALIAS\`) were not set, so this asset is the shared debug fallback (\`$APK_NAME\`). APK SHA-256: \`$APK_SHA256\`."
+          fi
+          notes="Soundtrail $VERSION ($RELEASE_KIND release) — published after all tests and F-Droid gates passed. $signing_note"
+          gh release create "v$VERSION" \
+            "$APK_PATH" \
+            "$CHECKSUM_PATH" \
+            "$MANIFEST_PATH" \
             --target "$REF" \
             --title "Soundtrail $VERSION" \
             --notes "$notes" \

@@ -9,7 +9,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- Background Jellyfin streaming: the playback notification's foreground service type. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Opt-in Car Play hands-free wake word ("Sound Trail" / "SoundTrail"): visible foreground service only. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Opt-in self-updater for verified GitHub releases (SHA-256 + X.509 signer verified before PackageInstaller). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Voice: asked for at the moment the microphone button is pressed, never at launch, and
          only while a listen is running. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -95,6 +99,11 @@
                 android:resource="@xml/soundtrail_widget_info" />
         </receiver>
 
+        <!-- Receives PackageInstaller session callbacks for verified self-updates. -->
+        <receiver
+            android:name=".update.UpdateInstallReceiver"
+            android:exported="false" />
+
         <!-- Opt-in automation watch: visible foreground service, location type declared. -->
         <service
             android:name=".automation.LocationWatchService"
@@ -106,6 +115,12 @@
             android:name=".playback.PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- Opt-in Car Play hands-free wake word ("Sound Trail" / "SoundTrail"), always shown in a persistent notification. -->
+        <service
+            android:name=".voice.CarWakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!--
           What Android Auto browses and drives. The car runs in another app, so this one has to

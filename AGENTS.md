@@ -53,7 +53,7 @@ than claiming a build passed. Do not guess that it compiled.
 ## Layout
 
 ```
-app/src/main/java/tech/egrie/soundtrail/
+app/src/main/java/mob5824/soundtrail/app/
   MainActivity.kt, MainViewModel.kt   Compose host and the one state holder for the whole app
   ui/                                 Screens and drawing (Compose). MapMath.kt is pure and tested.
   playback/                           PlaybackHub (queue), JellyfinPlayer, media session / Auto tree
@@ -181,7 +181,7 @@ failure anywhere in the chain leaves `main` and the tags untouched.
 
 Things that will bite you:
 
-- `fdroid/tech.egrie.soundtrail.yml` must stay **byte-for-byte** what `fdroid rewritemeta` writes.
+- `fdroid/mob5824.soundtrail.app.yml` must stay **byte-for-byte** what `fdroid rewritemeta` writes.
   `fdroid lint -f` fails otherwise. After editing the recipe, run
   `.venv-fdroid/bin/python tools/fdroid_lint.py --require` and paste rewritemeta's output rather
   than hand-wrapping prose.
@@ -205,7 +205,7 @@ A change is not done until these agree with the code:
 | --- | --- |
 | User-visible behaviour | `README.md` (feature prose, privacy/networking claims) |
 | Store listing facts | `fastlane/metadata/android/en-US/full_description.txt` |
-| New network destination or non-free service | `README.md` network section **and** the `NonFreeNet` text in `fdroid/tech.egrie.soundtrail.yml` |
+| New network destination or non-free service | `README.md` network section **and** the `NonFreeNet` text in `fdroid/mob5824.soundtrail.app.yml` |
 | New dependency or permission | `README.md`, `fdroid/README.md`, and the recipe's `MaintainerNotes` if a reviewer would ask |
 | New credential-bearing prefs file | The comments in both backup rule files |
 

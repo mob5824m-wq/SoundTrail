@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Imported songs are shared read-only with the user's chosen music player. -->
+<!-- Imported songs and user-triggered share postcards/cards are shared read-only via FileProvider. -->
 <paths>
     <files-path name="audio" path="audio/" />
+    <cache-path name="shares" path="shares/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

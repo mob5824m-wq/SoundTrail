@@ -1,0 +1,787 @@
+package mob5824.soundtrail.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import mob5824.soundtrail.app.AppState
+import mob5824.soundtrail.app.OfflineAudioItem
+import mob5824.soundtrail.app.automation.AutomationRule
+import mob5824.soundtrail.app.automation.HomePlace
+import mob5824.soundtrail.app.automation.MotionKind
+import mob5824.soundtrail.app.data.Playlist
+import mob5824.soundtrail.app.data.PlaylistItem
+import mob5824.soundtrail.app.integrations.MusicLinkParser
+import mob5824.soundtrail.app.integrations.MusicProvider
+import mob5824.soundtrail.app.integrations.YouTubeMusicCollection
+import java.time.LocalTime
+import java.util.Locale
+import java.util.UUID
+
+/** Everything the Lists tab can ask the app to do. */
+data class ListsActions(
+    val onToggleWatch: (Boolean) -> Unit,
+    val onNewPlaylist: (name: String, place: String) -> Unit,
+    val onSetPlaylistPlace: (playlistId: String, place: String) -> Unit,
+    val onPlayPlaylist: (String) -> Unit,
+    val onDeletePlaylist: (String) -> Unit,
+    val onAddSong: (playlistId: String, title: String, artist: String, url: String) -> Unit,
+    val onRemoveSong: (playlistId: String, itemId: String) -> Unit,
+    val onPlaySong: (PlaylistItem) -> Unit,
+    val onQueueSong: (PlaylistItem) -> Unit = {},
+    val onDownloadJellyfin: (playlistId: String, itemId: String) -> Unit,
+    val onRemoveOfflineAudio: (playlistId: String, itemId: String) -> Unit,
+    val onRemoveOfflineFile: (fileName: String) -> Unit,
+    val onClearAllOfflineAudio: () -> Unit,
+    val onImportAudio: (playlistId: String, item: PlaylistItem) -> Unit,
+    val onSaveRule: (AutomationRule) -> Unit,
+    val onDeleteRule: (String) -> Unit
+)
+
+@Composable
+internal fun ListsScreen(
+    state: AppState,
+    actions: ListsActions,
+    communityPlaylists: CommunityPlaylistActions,
+    onRequestSavePlaylist: (YouTubeMusicCollection, String?) -> Unit,
+    onNotice: (String) -> Unit,
+    onOpenSettings: () -> Unit = {}
+) {
+    var openPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
+    var newPlaylistName by rememberSaveable { mutableStateOf("") }
+    var newPlaylistPlace by rememberSaveable { mutableStateOf("") }
+
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Spacer(Modifier.height(18.dp))
+            BrandHeader()
+
+            Spacer(Modifier.height(20.dp))
+            Eyebrow("PLAYLISTS")
+            Spacer(Modifier.height(5.dp))
+            Text("Your music lists", style = MaterialTheme.typography.headlineLarge)
+            Spacer(Modifier.height(4.dp))
+            Text("Create playlists, search and use community playlists, link a list to a place, or attach offline audio.",
+                color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(12.dp))
+        }
+        val openList = openPlaylistId?.let { id -> state.playlists.firstOrNull { it.id == id } }
+        if (openList != null) {
+            item {
+                PlaylistDetailCard(
+                    playlist = openList, state = state, actions = actions, onNotice = onNotice,
+                    onBack = { openPlaylistId = null }
+                )
+            }
+            item {
+                CommunityPlaylistsCard(
+                    state = state,
+                    actions = communityPlaylists,
+                    onRequestSave = { collection -> onRequestSavePlaylist(collection, openList.id) },
+                    initiallyExpanded = false,
+                    targetPlaylistName = openList.name
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+        } else {
+            item {
+                SurfaceCard(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.QueueMusic, null, tint = Palette.primary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(9.dp))
+                        Text("Playlists", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (state.playlists.isEmpty()) {
+                        Text("No playlists yet. Make one, add songs, or link it to a place.",
+                            color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    state.playlists.forEach { playlist ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .clickable { openPlaylistId = playlist.id }
+                                .padding(vertical = 9.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(playlist.name, style = MaterialTheme.typography.titleMedium)
+                                val songCount = "${playlist.items.size} ${if (playlist.items.size == 1) "song" else "songs"}"
+                                val subtitle = if (playlist.place.isNotBlank()) "${playlist.place} · $songCount" else songCount
+                                Text(subtitle,
+                                    color = Palette.secondary, style = MaterialTheme.typography.labelMedium)
+                            }
+                            if (playlist.items.isNotEmpty()) {
+                                IconButton(onClick = { actions.onPlayPlaylist(playlist.id) }) {
+                                    Icon(Icons.Rounded.PlayArrow, "Play ${playlist.name}",
+                                        tint = Palette.primary, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            IconButton(onClick = { actions.onDeletePlaylist(playlist.id) }) {
+                                Icon(Icons.Rounded.Delete, "Delete ${playlist.name}",
+                                    tint = Palette.muted, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = newPlaylistName, onValueChange = { newPlaylistName = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("New playlist name") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = newPlaylistPlace, onValueChange = { newPlaylistPlace = it.take(80) },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Place (optional)") },
+                        placeholder = { Text("Gym, Work, Coffee shop…") },
+                        leadingIcon = { Icon(Icons.Rounded.LocationOn, null, tint = Palette.primary) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    PrimaryButton("Create playlist", {
+                        actions.onNewPlaylist(newPlaylistName, newPlaylistPlace)
+                        newPlaylistName = ""
+                        newPlaylistPlace = ""
+                    }, Modifier.fillMaxWidth(), enabled = newPlaylistName.isNotBlank())
+                }
+            }
+            item {
+                CommunityPlaylistsCard(
+                    state = state,
+                    actions = communityPlaylists,
+                    onRequestSave = { collection -> onRequestSavePlaylist(collection, null) },
+                    initiallyExpanded = state.playlists.isEmpty()
+                )
+            }
+        }
+        item {
+            TextButton(onClick = onOpenSettings) {
+                Icon(Icons.Rounded.Settings, null, tint = Palette.lilac, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Automations, location watch & offline storage", color = Palette.lilac)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+internal fun OfflineAudioManagerDialog(
+    state: AppState,
+    onDismiss: () -> Unit,
+    onRemoveFile: (String) -> Unit,
+    onRequestClearAll: () -> Unit
+) {
+    val blocked = state.offlineAudioBusy || state.syncBusy || state.backupBusy ||
+        state.jellyfinDownloads.isNotEmpty()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Offline audio") },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 430.dp).verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    "${state.offlineAudioFiles.size} files · ${formatAudioStorage(state.audioStorageBytes)}. " +
+                        "Sorted largest first; in-progress transfers are excluded.",
+                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
+                )
+                if (state.offlineAudioBusy) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(9.dp))
+                        Text("Updating local audio…", color = Palette.secondary)
+                    }
+                } else if (blocked) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Finish the current sync, backup, or download before changing offline storage.",
+                        color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+                }
+                if (state.offlineAudioFiles.isEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("No offline audio yet. Download an eligible track or attach a file you own.",
+                        color = Palette.muted, style = MaterialTheme.typography.bodyMedium)
+                }
+                state.offlineAudioFiles.forEach { file ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(file.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleSmall)
+                            Text(file.detail, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                color = Palette.muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(formatAudioStorage(file.sizeBytes), color = Palette.secondary,
+                            style = MaterialTheme.typography.labelSmall)
+                        IconButton(
+                            onClick = { onRemoveFile(file.fileName) },
+                            enabled = !blocked,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(Icons.Rounded.Delete, "Remove ${file.title} from this device",
+                                tint = if (blocked) Palette.muted else Palette.coral,
+                                modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, enabled = !state.offlineAudioBusy) { Text("Done") }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onRequestClearAll,
+                enabled = state.offlineAudioFiles.isNotEmpty() && !blocked
+            ) { Text("Remove all…", color = Palette.coral) }
+        },
+        containerColor = Palette.elevated
+    )
+}
+
+@Composable
+internal fun WatchCard(state: AppState, actions: ListsActions) {
+    var nowMinute by rememberSaveable { mutableStateOf(LocalTime.now().get(java.time.temporal.ChronoField.MINUTE_OF_DAY)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMinute = LocalTime.now().get(java.time.temporal.ChronoField.MINUTE_OF_DAY)
+            delay(30_000)
+        }
+    }
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).background(Palette.lilac.copy(alpha = .15f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.MyLocation, null, tint = Palette.lilac, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Arrival & location watch", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (state.watchStatus.running) {
+                        val fix = state.watchStatus.location
+                        "${state.watchStatus.motion.label} · ${state.watchStatus.clock()}" +
+                            fix?.let { " · ${"%.4f, %.4f".format(it.latitude, it.longitude)}" }.orEmpty()
+                    } else {
+                        "Off · ${"%02d:%02d".format(nowMinute / 60, nowMinute % 60)} now"
+                    },
+                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Switch(checked = state.watchStatus.running, onCheckedChange = actions.onToggleWatch)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Watches in the background (with a visible notification) to send a notification asking " +
+            "if you want to play a place's playlist when you arrive at a pin — or to auto-play " +
+            "pre-approved pins and custom rules. Coordinates never leave this device.",
+            color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+        Spacer(Modifier.height(10.dp))
+        Text("Every song plays inside Soundtrail: streamed from your own Jellyfin server, or from " +
+            "an audio file you attached yourself. Nothing is handed to another app.",
+            color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun PlaylistDetailCard(
+    playlist: Playlist, state: AppState, actions: ListsActions,
+    onNotice: (String) -> Unit, onBack: () -> Unit
+) {
+    var title by rememberSaveable(playlist.id) { mutableStateOf("") }
+    var artist by rememberSaveable(playlist.id) { mutableStateOf("") }
+    var url by rememberSaveable(playlist.id) { mutableStateOf("") }
+    var placeDraft by rememberSaveable(playlist.id, playlist.place) { mutableStateOf(playlist.place) }
+    val knownPinPlaces = remember(state.pins) {
+        state.pins.map { it.place.trim() }
+            .filter { it.isNotBlank() && !it.equals("Somewhere special", ignoreCase = true) }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .take(6)
+    }
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(playlist.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            if (playlist.items.isNotEmpty()) {
+                IconButton(onClick = { actions.onPlayPlaylist(playlist.id) }) {
+                    Icon(Icons.Rounded.PlayArrow, "Play ${playlist.name}", tint = Palette.primary)
+                }
+            }
+            IconButton(onClick = onBack) {
+                Icon(Icons.Rounded.Close, "Close ${playlist.name}", tint = Palette.muted)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = placeDraft,
+                onValueChange = { placeDraft = it.take(80) },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                label = { Text("Place for this playlist") },
+                placeholder = { Text("e.g. Gym, Work, Beach") },
+                leadingIcon = { Icon(Icons.Rounded.LocationOn, null, tint = Palette.primary) }
+            )
+            if (placeDraft.trim() != playlist.place) {
+                Spacer(Modifier.width(6.dp))
+                TextButton(onClick = { actions.onSetPlaylistPlace(playlist.id, placeDraft) }) {
+                    Text("Save", color = Palette.primary)
+                }
+            }
+        }
+        if (knownPinPlaces.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                knownPinPlaces.forEach { pinPlace ->
+                    val chosen = pinPlace.equals(placeDraft.trim(), ignoreCase = true)
+                    Text(
+                        pinPlace,
+                        color = if (chosen) Palette.background else Palette.secondary,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(if (chosen) Palette.primary else Palette.elevated)
+                            .clickable {
+                                placeDraft = pinPlace
+                                actions.onSetPlaylistPlace(playlist.id, pinPlace)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Say “I’m on my way to ${placeDraft.trim().ifBlank { "this place" }}” on the Ask tab to play this playlist.",
+            color = Palette.muted,
+            style = MaterialTheme.typography.labelMedium
+        )
+        Spacer(Modifier.height(10.dp))
+        if (playlist.items.isEmpty()) {
+            Text("Empty. Add a song below — a link is optional; all music plays directly in Soundtrail.",
+                color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(10.dp))
+        }
+        playlist.items.forEach { item ->
+            val provider = item.url?.let(MusicLinkParser::parse)?.provider
+            val isJellyfinItem = provider == MusicProvider.JELLYFIN
+            val download = state.jellyfinDownloads["${playlist.id}:${item.id}"]
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ProviderArtwork(
+                    provider = provider ?: item.provider,
+                    modifier = Modifier.size(40.dp),
+                    url = item.url,
+                    localFile = item.localFile,
+                    shape = RoundedCornerShape(11.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        when {
+                            item.localFile != null -> "On device · ${item.artist.ifBlank { "local audio" }}"
+                            download != null -> {
+                                val percent = if (download.totalBytes > 0L) " · ${(download.receivedBytes * 100L / download.totalBytes).coerceIn(0L, 100L)}%" else ""
+                                "Downloading from Jellyfin${percent}"
+                            }
+                            else -> item.artist.ifBlank { item.provider?.label ?: "Link not set" }
+                        },
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = Palette.secondary, style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                IconButton(onClick = { actions.onPlaySong(item) }, Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.PlayArrow, "Play ${item.title}", tint = Palette.primary)
+                }
+                IconButton(onClick = { actions.onQueueSong(item) }, Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.QueueMusic, "Add ${item.title} to queue", tint = Palette.lilac)
+                }
+                when {
+                    item.localFile != null -> {
+                        IconButton(onClick = { actions.onRemoveOfflineAudio(playlist.id, item.id) }, Modifier.size(38.dp)) {
+                            Icon(Icons.Rounded.Delete, "Remove offline copy of ${item.title}", tint = Palette.coral)
+                        }
+                    }
+                    isJellyfinItem -> {
+                        IconButton(
+                            onClick = {
+                                if (state.jellyfinConnected) actions.onDownloadJellyfin(playlist.id, item.id)
+                                else onNotice("Connect your Jellyfin server to download this track for offline playback.")
+                            },
+                            enabled = download == null,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            if (download != null) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.primary
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Rounded.Download,
+                                    if (state.jellyfinConnected) "Download ${item.title} from Jellyfin for offline playback"
+                                    else "Connect Jellyfin to download ${item.title}",
+                                    tint = if (state.jellyfinConnected) Palette.primary else Palette.muted
+                                )
+                            }
+                        }
+                    }
+                }
+                IconButton(onClick = { actions.onImportAudio(playlist.id, item) }, Modifier.size(38.dp)) {
+                    Icon(Icons.Rounded.AudioFile, "Attach audio file to ${item.title}", tint = Palette.primary)
+                }
+                IconButton(onClick = { actions.onRemoveSong(playlist.id, item.id) }, Modifier.size(38.dp)) {
+                    Icon(Icons.Rounded.Close, "Remove ${item.title}", tint = Palette.muted)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = title, onValueChange = { title = it }, modifier = Modifier.fillMaxWidth(),
+            singleLine = true, label = { Text("Song title *") }
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = artist, onValueChange = { artist = it }, modifier = Modifier.fillMaxWidth(),
+            singleLine = true, label = { Text("Artist (optional)") }
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = url, onValueChange = { url = it }, modifier = Modifier.fillMaxWidth(),
+            singleLine = true, label = { Text("Jellyfin song link (optional)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done)
+        )
+        if (url.isNotBlank() && MusicLinkParser.parse(url) == null) {
+            Spacer(Modifier.height(6.dp))
+            Text("That link is not a song this app can play, so it will be ignored. Pick a song " +
+                "from your Jellyfin server on the Search tab, or attach audio you own.",
+                color = Palette.coral, style = MaterialTheme.typography.labelMedium)
+        }
+        Spacer(Modifier.height(10.dp))
+        PrimaryButton("Add song", {
+            actions.onAddSong(playlist.id, title, artist, url)
+            title = ""; artist = ""; url = ""
+        }, Modifier.fillMaxWidth(), enabled = title.isNotBlank())
+        Spacer(Modifier.height(8.dp))
+        Text("All songs play directly in Soundtrail — add songs from a community playlist below, " +
+            "stream from YouTube Music or your Jellyfin server, or tap ♪ to attach audio you own.",
+            color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+internal fun AutomationRow(
+    rule: AutomationRule,
+    playlistName: String,
+    homePlace: HomePlace? = null,
+    timeRulesOnlyAtHome: Boolean = false,
+    onToggle: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(rule.name, style = MaterialTheme.typography.titleMedium,
+                color = if (rule.enabled) Palette.text else Palette.muted)
+            Text(rule.summary(playlistName, homePlace, timeRulesOnlyAtHome), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = Palette.secondary, style = MaterialTheme.typography.labelMedium)
+        }
+        Switch(checked = rule.enabled, onCheckedChange = { onToggle() })
+        IconButton(onClick = onDelete) {
+            Icon(Icons.Rounded.Delete, "Delete ${rule.name}", tint = Palette.muted, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+private fun AutomationRule.summary(
+    playlistName: String,
+    homePlace: HomePlace?,
+    timeRulesOnlyAtHome: Boolean
+): String {
+    val homeLabel = homePlace?.label?.takeIf { it.isNotBlank() } ?: HomePlace.DEFAULT_LABEL
+    val parts = buildList {
+        when {
+            onlyAtHome -> add("only at $homeLabel")
+            requiresHome(timeRulesOnlyAtHome) -> add("at $homeLabel")
+        }
+        place?.let { add("near a saved spot (${radiusMeters.toInt()} m)") }
+        activity?.let { add("while ${it.label.lowercase()}") }
+        if (fromMinute != null && toMinute != null) {
+            add("· %02d:%02d–%02d:%02d".format(fromMinute!! / 60, fromMinute!! % 60, toMinute!! / 60, toMinute!! % 60))
+        }
+    }
+    return "▶ $playlistName · " + (parts.joinToString(" ").ifBlank { "no conditions" })
+}
+
+@Composable
+internal fun RuleForm(state: AppState, onNotice: (String) -> Unit, onSave: (AutomationRule) -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var playlistId by rememberSaveable { mutableStateOf("") }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    var whereMode by rememberSaveable {
+        mutableStateOf(if (state.homePlace != null && state.timeRulesOnlyAtHome) "Only at Home" else "Anywhere")
+    }
+    var radius by rememberSaveable { mutableStateOf("150") }
+    var activityName by rememberSaveable { mutableStateOf("Any motion") }
+    var from by rememberSaveable { mutableStateOf("") }
+    var to by rememberSaveable { mutableStateOf("") }
+
+    if (playlistId.isBlank() && state.playlists.isNotEmpty()) playlistId = state.playlists.first().id
+
+    Column {
+        OutlinedTextField(
+            value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(),
+            singleLine = true, label = { Text("Automation name *") }
+        )
+        Spacer(Modifier.height(10.dp))
+        Box {
+            OutlinedTextField(
+                value = state.playlists.firstOrNull { it.id == playlistId }?.name.orEmpty(),
+                onValueChange = {}, readOnly = true, modifier = Modifier.fillMaxWidth(),
+                singleLine = true, label = { Text("Playlist") },
+                trailingIcon = {
+                    TextButton(onClick = { menuOpen = true }) { Text("Choose", color = Palette.primary) }
+                }
+            )
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                if (state.playlists.isEmpty()) {
+                    DropdownMenuItem(text = { Text("Create a playlist first") }, onClick = { menuOpen = false })
+                }
+                state.playlists.forEach { playlist ->
+                    DropdownMenuItem(
+                        text = { Text(playlist.name) },
+                        onClick = { playlistId = playlist.id; menuOpen = false }
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Where & when should it fire?", style = MaterialTheme.typography.labelMedium,
+            color = Palette.secondary)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Anywhere", "Only at Home", "Current spot").forEach { option ->
+                val selected = whereMode == option
+                val shape = RoundedCornerShape(50)
+                Text(
+                    option,
+                    modifier = Modifier
+                        .clip(shape)
+                        .background(if (selected) Palette.primary.copy(alpha = .18f) else Palette.elevated)
+                        .border(
+                            1.dp,
+                            if (selected) Palette.primary.copy(alpha = .7f) else Palette.border,
+                            shape
+                        )
+                        .clickable {
+                            if (option == "Current spot" && state.location == null) {
+                                onNotice("Find your location first (tap Locate above).")
+                            } else {
+                                whereMode = option
+                            }
+                        }
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                    color = if (selected) Palette.primary else Palette.secondary,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+        when (whereMode) {
+            "Only at Home" -> {
+                Spacer(Modifier.height(6.dp))
+                val home = state.homePlace
+                Text(
+                    if (home != null) {
+                        "Fires only within ${home.radiusMeters.toInt()} m of ${home.label}."
+                    } else {
+                        "Set your Home location in the Home card above before saving."
+                    },
+                    color = if (home != null) Palette.primary else Palette.coral,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+            "Current spot" -> {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = radius, onValueChange = { radius = it.take(4) }, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true, label = { Text("Trigger radius in meters (20–2000)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf<Pair<String, MotionKind?>>(
+                "Any motion" to null,
+                MotionKind.WALKING.label to MotionKind.WALKING,
+                MotionKind.RUNNING.label to MotionKind.RUNNING,
+                MotionKind.DRIVING.label to MotionKind.DRIVING
+            ).forEach { (label, _) ->
+                val on = activityName == label
+                Text(
+                    label,
+                    modifier = Modifier.clip(RoundedCornerShape(50))
+                        .background(if (on) Palette.lilac else Palette.elevated)
+                        .clickable { activityName = label }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    color = if (on) Palette.background else Palette.secondary,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = from, onValueChange = { from = it }, modifier = Modifier.weight(1f),
+                singleLine = true, label = { Text("From (HH:MM)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next)
+            )
+            OutlinedTextField(
+                value = to, onValueChange = { to = it }, modifier = Modifier.weight(1f),
+                singleLine = true, label = { Text("Until (HH:MM)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done)
+            )
+        }
+        if (whereMode == "Anywhere" &&
+            (from.isNotBlank() || to.isNotBlank()) &&
+            state.timeRulesOnlyAtHome &&
+            state.homePlace != null
+        ) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Home time filter is active — this time window will go off only at ${state.homePlace.label}.",
+                color = Palette.primary,
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        PrimaryButton("Save automation", {
+            val fromMinute = from.trim().parseMinutes()
+            val toMinute = to.trim().parseMinutes()
+            val useSpot = whereMode == "Current spot"
+            val useHome = whereMode == "Only at Home"
+            when {
+                name.isBlank() -> onNotice("Name this automation first.")
+                playlistId.isBlank() -> onNotice("Pick a playlist to trigger.")
+                !useSpot && !useHome && activityName == "Any motion" && fromMinute == null ->
+                    onNotice("Set Home, a place, a motion, or a time window.")
+                useHome && state.homePlace == null ->
+                    onNotice("Set your Home location in the Home card above first.")
+                useSpot && state.location == null ->
+                    onNotice("Find your location first (tap Locate above).")
+                from.isBlank() != to.isBlank() ->
+                    onNotice("Fill both time fields, or leave both empty.")
+                (fromMinute == null) != (toMinute == null) ->
+                    onNotice("Use HH:MM in both time fields, or leave both empty.")
+                useSpot && (radius.toIntOrNull()?.let { it in 20..2000 } != true) ->
+                    onNotice("Radius must be 20–2000 meters.")
+                else -> onSave(AutomationRule(
+                    id = UUID.randomUUID().toString(),
+                    name = name.trim().take(80),
+                    playlistId = playlistId,
+                    place = if (useSpot) state.location else null,
+                    radiusMeters = radius.toIntOrNull()?.coerceIn(20, 2000)?.toDouble() ?: 150.0,
+                    onlyAtHome = useHome,
+                    activity = MotionKind.entries.firstOrNull { it.label == activityName },
+                    fromMinute = fromMinute,
+                    toMinute = toMinute
+                ))
+            }
+        }, Modifier.fillMaxWidth())
+    }
+}
+
+internal fun formatAudioStorage(bytes: Long): String {
+    if (bytes < 1_024L) return "$bytes B"
+    val units = listOf("KiB", "MiB", "GiB", "TiB")
+    var size = bytes.toDouble()
+    units.forEach { unit ->
+        size /= 1_024.0
+        if (size < 1_024.0 || unit == units.last()) {
+            return String.format(Locale.ROOT, "%.1f %s", size, unit)
+        }
+    }
+    return "${bytes} B"
+}
+
+private fun String.parseMinutes(): Int? {
+    val parts = split(":")
+    if (parts.size != 2) return null
+    val h = parts[0].trim().toIntOrNull() ?: return null
+    val m = parts[1].trim().toIntOrNull() ?: return null
+    if (h !in 0..23 || m !in 0..59) return null
+    return h * 60 + m
+}

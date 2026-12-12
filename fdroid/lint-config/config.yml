@@ -14,7 +14,7 @@
 # 'exodus' or 'etip' here would need network access to those services.
 repo_url: https://f-droid.org/repo
 repo_name: Soundtrail recipe check
-repo_description: Stub configuration used only to lint fdroid/tech.egrie.soundtrail.yml
+repo_description: Stub configuration used only to lint fdroid/mob5824.soundtrail.app.yml
 repo_icon: fdroid-icon.png
 archive_older: 0
 scanner_signature_sources:

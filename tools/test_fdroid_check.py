@@ -24,7 +24,7 @@ import fdroid_check  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-APP_ID = "tech.egrie.soundtrail"
+APP_ID = "mob5824.soundtrail.app"
 VERSION_CODE = "18"
 VERSION_NAME = "1.0.17"
 
@@ -33,11 +33,11 @@ GRADLE = '''plugins {
 }
 
 android {
-    namespace = "tech.egrie.soundtrail"
+    namespace = "mob5824.soundtrail.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "tech.egrie.soundtrail"
+        applicationId = "mob5824.soundtrail.app"
         minSdk = 26
         targetSdk = 35
         versionCode = 18
@@ -68,7 +68,7 @@ Categories:
   - Multimedia
   - Navigation
 License: MIT
-AuthorName: egrie-tech
+AuthorName: mob5824m-wq
 SourceCode: https://github.com/example/soundtrail
 IssueTracker: https://github.com/example/soundtrail/issues
 Changelog: https://github.com/example/soundtrail/releases

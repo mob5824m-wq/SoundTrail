@@ -9,16 +9,16 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 ## Highlights
 
 - **Two music sources, plus local audio** — Stream directly from **YouTube Music** (no account or sign-in required) or connect your own self-hosted **Jellyfin** server (with optional offline downloads), or attach local audio files from your device. Album covers load in memory from each track's own source (YouTube Music thumbnails, your Jellyfin server, or embedded local audio tags) and can be toggled off anytime in **Settings → Album covers** to save data and make no cover requests.
-- **One-tap Settings on every screen** — Tap the top-right **Settings** gear in the header of any tab to manage display & playback preferences (album covers, default search source, sleep timer, offline audio files), music sources (YouTube Music stream client, Jellyfin, ListenBrainz & `playing_now`), mood engine & AI models, spoken replies, location & automations, cloud sync, backups, and local play history in one place.
-- **Interactive in-app map & quick pin search** — View all your soundspots on an OpenStreetMap vector tile map powered by [OpenFreeMap](https://openfreemap.org/) (with [VersaTiles](https://versatiles.org/) fallback, no API key), search pins by title/artist/place, or long-press anywhere to drop a pin. When adding a pin, type to search YouTube Music directly in a narrowing dropdown (no link required) and pick a spot by street address, GPS, or coordinates.
-- **Sound Trails** — Group two or more soundspots into an ordered walking or driving route, draw the path and numbered stops directly on the map, play the route in order, or enable **Walk mode** to advance tracks as you reach each stop.
+- **One-tap Settings on every screen** — Tap the top-right **Settings** gear in the header of any tab to manage display & playback preferences (album covers, opt-in synced lyrics, default search source, sleep timer, offline audio files), music sources (YouTube Music stream client, Jellyfin, ListenBrainz & `playing_now`), mood engine & AI models, spoken replies & **Car Play `"Sound Trail"` wake word**, location & automations, cloud sync, backups, and local play history in one place.
+- **Expandable Now-Playing sheet, Up Next queue & synced lyrics** — Tap the now-playing bar to open a full player with a draggable seek scrubber, **Shuffle**, **Repeat** (*Off* / *All* / *One*), 1-tap **Pin song here**, **Sleep timer** (15–60 min or *End of current track* with a 15-second volume fade-out), a reorderable **Up Next** queue (with 1-tap **Add to queue** across Search and Lists), and a live **Lyrics** tab with tap-line-to-seek — reading embedded ID3v2 / Vorbis / M4A tags 100% offline, plus opt-in HTTPS `.lrc` lookup via MIT-licensed [LRCLIB](https://lrclib.net/) (off by default).
+- **Interactive in-app map, pin editing & Place Stacks** — View all your soundspots on an OpenStreetMap vector tile map powered by [OpenFreeMap](https://openfreemap.org/) (with [VersaTiles](https://versatiles.org/) fallback, no API key), search pins by title/artist/place, or long-press anywhere to drop a pin. Edit any saved pin in place (song, place, coordinates, memory note, or arrival pre-approval) without losing its Sound Trail membership or sync history, and tap count-badged **Place Stacks** where multiple memories share a café, park, or venue to play them all together or inspect each card.
+- **Sound Trails, hands-free GPS Walk Mode & shareable postcards** — Group two or more soundspots into an ordered walking or driving route drawn on the map, enable **Walk Mode** to auto-advance stops hands-free in the background via GPS with a live next-stop distance banner, and share any pin or Sound Trail either as an offline Brand-Kit **PNG visual postcard** or as a privacy-safe **`.soundtrail.json` card** (no tokens, server URLs, or pre-approval flags) that imports additively in one tap.
 - **Mood mixes & entry taste quiz** — Describe how you feel (or tap a quick pick) to build a ranked mix on-device, search **YouTube Music**, **Jellyfin**, or **My library** for matching tracks, and optionally pair with a local **Ollama** server, **OpenAI-compatible** endpoint, or **Google AI Studio** with explicit destination approval. A skippable, strictly local onboarding quiz (36 genres + type-to-pick on-device artist dropdown) gently tilts mixes by up to 12%.
-- **Sleep timer with gentle fade-out** — Set a 15 / 30 / 45 / 60 min countdown or *End of current track* right from the now-playing bar; volume ramps smoothly down over the final 15 seconds before pausing.
 - **On-device Listening Insights ("Your Sound Map")** — See your top pinned places, top artists, mood vibes, time-of-day patterns, and monthly timeline computed strictly on your phone.
 - **Home-screen widget & 1-tap Quick Pin** — Control playback (Play/Pause, Next) from your home screen and tap **Pin** — or use the app-icon **Pin here** shortcut — to open the pin editor pre-filled with the current track and GPS location.
-- **Voice Ask, "On my way" place playlists & Android Auto** — Ask by voice or text (including *"play a chill lofi community playlist"*), tell Soundtrail you're on your way to a place (e.g. *"I'm on my way to the gym"*) to immediately start your playlist or pins for that spot, and control playback from the notification shade, lockscreen, Bluetooth, or **Android Auto** (one shared player and queue across every surface).
+- **Voice Ask, Car Play `"Sound Trail"` wake word, "On my way" place playlists & Android Auto** — Ask by voice or text (including *"play a chill lofi community playlist"*), turn on opt-in **Car Play hands-free listening** (or auto-start when **Android Auto** connects) so you can say **"Sound Trail"** or **"SoundTrail"** anytime (e.g. *"Sound Trail, play Midnight City"*, *"SoundTrail, I'm going to Sunset Overlook"*, *"Sound Trail, next song"*, or *"SoundTrail, pin this song"*), tell Soundtrail where you're going or on your way to immediately start your matching place playlist, Sound Trail, pin place, or named pin, and control playback from the notification shade, lockscreen, Bluetooth, or **Android Auto** (one shared player and queue across every surface).
 - **Community playlists, pin arrival prompts, Home time triggers & automations** — Search listener-made **YouTube Music community playlists** (or paste a public playlist link/ID) on the **Search** or **Lists** tab to stream them straight away, browse and pin individual songs from them, or save a local snapshot (optionally linked to a place or merged into an existing playlist). Build local playlists, get a push notification when arriving at a pin asking if you want to play that place's playlist (**Yes, play** / **Always play** / **Not now**), **pre-approve pins to always play automatically on arrival**, set an on-device **Home** location so time-based triggers go off **only while you're at Home**, or set custom geofence, GPS-speed motion, and time-window rules.
-- **Backups, optional E2EE cloud sync & ListenBrainz** — Automatic rolling on-device JSON snapshots, portable JSON export/import, optional end-to-end encrypted cloud sync (public server by default or self-hostable), and opt-in **ListenBrainz** scrobbling.
+- **Backups, verified in-app updates, optional E2EE cloud sync & ListenBrainz** — Automatic rolling on-device JSON snapshots, portable JSON export/import, opt-in **in-app updates** from GitHub Releases with Play-Store-grade verification (monotonic `versionCode`, constant-time SHA-256 digest, archive `applicationId`, and X.509 signing certificate pinning; automatically inactive on F-Droid installs), optional end-to-end encrypted cloud sync (public server by default or self-hostable), and opt-in **ListenBrainz** scrobbling.
 
 ---
 
@@ -32,9 +32,11 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 | **Map tiles (OpenFreeMap / VersaTiles)** | Draws OpenStreetMap vector tiles fetched over HTTPS from [OpenFreeMap](https://openfreemap.org/) (`https://tiles.openfreemap.org/planet`, MIT, no API key) with automatic failover to [VersaTiles](https://versatiles.org/) (`https://tiles.versatiles.org/tiles/osm/tiles.json`, CC0/MIT), cached in memory. Requests carry only public `{z}/{x}/{y}` tile coordinates — pin coordinates stay strictly on-device. |
 | **Address search (Photon / Nominatim)** | Optional, free, no API key. When you type an address or place name in the pin editor, resolves coordinates over HTTPS via OpenStreetMap's [Photon](https://photon.komoot.io/) (Apache-2.0) with fallback to [Nominatim](https://nominatim.openstreetmap.org/) (GPLv2). Sends only the typed query text — never device GPS or saved pins. |
 | **Song lookup (TheAudioDB)** | Optional, free, no account. Looks up artist + title metadata (album, genre/mood tags) for prefilling pins or tagging untagged songs in mood mixes. |
+| **Synced lyrics (LRCLIB, optional)** | **Off by default.** Embedded lyrics inside local MP3 (`USLT`/`TXXX`), FLAC/Ogg (`LYRICS`), and M4A (`©lyr`) files always work 100% offline with zero network requests. When enabled in **Settings → Synced lyrics** (or the player's **Lyrics** tab), queries [LRCLIB](https://lrclib.net/) (`https://lrclib.net`, MIT-licensed free software, no account or API key) over HTTPS with only the playing track's title, artist, and duration. |
 | **Mood AI (optional)** | Off by default. Supports **Ollama**, any **OpenAI-compatible** endpoint (OpenAI, OpenRouter, self-hosted), or **Google AI Studio** over HTTPS. Always asks explicit approval naming the provider and normalized endpoint before sending your mood prompt. Your library never leaves the phone. |
-| **Cloud sync (optional)** | End-to-end encrypted (AES-256-GCM) two-way sync for pins, playlists, and automations using a user-held 256-bit recovery key. Points to `https://soundtrail.duckdns.org` by default or any self-hosted instance (`server/`). HTTPS only. |
+| **Cloud sync (optional)** | End-to-end encrypted (AES-256-GCM) two-way sync for pins, playlists, and automations using a user-held 256-bit recovery key, with per-device session management, automatic near-expiry session renewal, and password rotation. Points to `https://soundtrail.duckdns.org` by default or any self-hosted instance (`server/`). An optional **Share anonymous app usage counts** switch (**off by default** in **Settings → Sync & Data**) sends only allowlisted feature counters without account tokens, song titles, coordinates, or quiz answers to `POST /v1/analytics` on the configured sync server. HTTPS only. |
 | **ListenBrainz (optional)** | Off by default. Paste your user token in **Settings → ListenBrainz** to submit finished listens (50% or 4 min) and optional `playing_now` updates, with an offline retry queue and rate-limit backoff. |
+| **App updates (GitHub Releases, optional)** | **Off by default** (and automatically disabled when installed from F-Droid or another store). When checked manually or enabled in **Settings → App updates & verification**, queries `api.github.com` / GitHub's HTTPS release CDN over `Http.kt` (allowlisted hosts only), verifies `soundtrail-release-manifest.json`, monotonic `versionCode`, byte length, SHA-256 digest, and the APK's X.509 v2/v3 signing certificate before handing the package to Android's `PackageInstaller`. |
 
 ---
 
@@ -44,7 +46,7 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 - **Hardware-backed secrets:** Jellyfin tokens, Mood AI API keys, and cloud sync credentials/recovery keys are encrypted with **Android Keystore AES-GCM** (no plaintext fallback).
 - **Strict backup allowlists:** `backup_rules.xml` and `data_extraction_rules.xml` allowlist only pins, playlists, and automations — secrets, mood settings, taste answers, local play history, and audio files are excluded by omission (verified by `BackupRulesTest`).
 - **HTTPS enforced in code:** `EndpointPolicy.kt` enforces HTTPS on every outgoing connection with a single explicit exception for a user's self-hosted Jellyfin server (`TransportRule.JELLYFIN`). Redirects are never followed automatically.
-- **Zero Play services & zero telemetry:** Motion detection for opt-in automations uses on-device GPS speed only — no Google Play services, no Activity Recognition SDK, and no analytics.
+- **Zero Play services & zero third-party telemetry:** Motion detection for opt-in automations uses on-device GPS speed only — no Google Play services, no Activity Recognition SDK, and no third-party tracking libraries. Optional anonymous app usage counts (**off by default**) send only coarse feature counters — never account tokens, song links, places, coordinates, or taste-quiz answers — to your configured sync server.
 - **Android Auto access control:** `AutoClientPolicy` restricts the exported `MediaBrowserService` by system UID to known car hosts, system UI, and callers holding `MEDIA_CONTENT_CONTROL`.
 
 ---
@@ -53,11 +55,13 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 
 | Permission | Why it's needed |
 | --- | --- |
-| `INTERNET` | YouTube Music, your Jellyfin server, OpenFreeMap/VersaTiles vector map tiles, optional cloud sync, ListenBrainz, TheAudioDB, or an opted-in mood model |
+| `INTERNET` | YouTube Music, your Jellyfin server, OpenFreeMap/VersaTiles vector map tiles, optional cloud sync, ListenBrainz, TheAudioDB, LRCLIB synced lyrics, or an opted-in mood model |
 | `ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION` | Dropping pins at your location, distance sorting, Walk Mode, and opt-in automations |
 | `FOREGROUND_SERVICE_LOCATION` | Visible persistent notification while the opt-in automation watch is enabled |
 | `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Background audio playback with notification, lockscreen, Bluetooth, and car controls |
-| `RECORD_AUDIO` | Requested only when tapping the microphone on the **Ask** tab; processed by the phone's speech recognizer and never stored |
+| `FOREGROUND_SERVICE_MICROPHONE` | Visible persistent notification (with **Pause** and **Turn off** controls) while opt-in Car Play `"Sound Trail"` / `"SoundTrail"` wake-word listening is active |
+| `RECORD_AUDIO` | Requested only when tapping the microphone on the **Ask** tab or enabling opt-in Car Play wake-word listening; processed by the phone's speech recognizer (on-device when available) and never stored |
+| `REQUEST_INSTALL_PACKAGES` | Hands a cryptographically verified update APK (SHA-256 + X.509 signing certificate matched) to Android's `PackageInstaller` when you install an update in **Settings → App updates & verification** |
 | `POST_NOTIFICATIONS` | Playback controls, pin arrival playlist prompts, and opt-in automation alerts (Android 13+) |
 
 ---
@@ -81,7 +85,7 @@ Debug builds are signed with the shared debug keystore at `keystore/soundtrail-d
 If `adb install` reports `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, your installed APK was signed with an older per-machine debug key. Export a JSON backup first (and confirm you have your cloud sync recovery key if using sync), then uninstall once and reinstall:
 
 ```bash
-adb uninstall tech.egrie.soundtrail
+adb uninstall mob5824.soundtrail.app
 adb install soundtrail-X.Y.Z-debug.apk
 ```
 
@@ -105,7 +109,7 @@ cd server
 python3 run.py
 ```
 
-Place it behind a TLS reverse proxy (see [`server/README.md`](server/README.md) and [`server/Caddyfile.example`](server/Caddyfile.example)), then enter your `https://` URL in **Settings → Cloud sync**. The server also writes automatic integrity-checked SQLite snapshots under `server/data/backups`.
+Place it behind a TLS reverse proxy (see [`server/README.md`](server/README.md) and [`server/Caddyfile.example`](server/Caddyfile.example)), then enter your `https://` URL in **Settings → Cloud sync**. The server writes automatic integrity-checked SQLite snapshots under `server/data/backups` and includes zero-PII operational and opt-in app analytics via `python3 run.py analytics` and an optional `SOUNDTRAIL_ADMIN_TOKEN`-gated dashboard at `/admin/analytics`.
 
 ---
 
@@ -119,14 +123,34 @@ Releases are published manually via **Actions → Release → Run workflow** (`.
 | **`version`** | Optional exact version override (`X.Y.Z`); overrides `release_type` when set. Existing tags are never moved. |
 | **`ref`** | Branch or tag to release from (default `main`). |
 | **`dry_run`** | Run all tests, F-Droid checks, and APK builds without committing, tagging, or publishing. |
+| **`require_release_signing`** | Fail the release if production signing secrets are not configured (default `false`, which warns and falls back to the shared debug key until secrets are set). |
 
-Every release runs server tests, release-script tests, Android unit tests, `:app:assembleDebug`, unsigned `:app:assembleRelease`, `tools/fdroid_recipe_sync.py`, `tools/fdroid_check.py`, and `tools/fdroid_lint.py` before committing the version bump, tagging `vX.Y.Z`, and publishing `soundtrail-X.Y.Z-debug.apk`.
+Every release runs server tests, release-script tests, Android unit tests, `:app:assembleDebug`, unsigned `:app:assembleRelease` (required by F-Droid), `tools/fdroid_recipe_sync.py`, `tools/fdroid_check.py`, and `tools/fdroid_lint.py`. It then signs `app-release-unsigned.apk` out-of-tree (`zipalign` + `apksigner` v1/v2/v3) using GitHub Repository Secrets, attests build provenance, and publishes `soundtrail-X.Y.Z.apk`, `soundtrail-X.Y.Z.apk.sha256`, and `soundtrail-release-manifest.json`.
+
+### Setting up production release signing secrets (Play Protect & verified auto-updates)
+
+`app/build.gradle.kts` deliberately leaves `release` unsigned so F-Droid can build `app-release-unsigned.apk` from the Git tag and sign with F-Droid's own key. For direct GitHub Releases and verified in-app updates, generate a private 4096-bit RSA PKCS#12 release keystore **outside** the repository and configure four GitHub Actions secrets:
+
+```bash
+# Generates ~/.soundtrail-signing/soundtrail-release.p12 (mode 0600, outside git)
+# and prints ready-to-run `gh secret set` commands + X.509 SHA-256 fingerprint:
+python3 tools/generate_release_keystore.py
+```
+
+Add these four secrets under **GitHub → Settings → Secrets and variables → Actions**:
+
+| Repository Secret | Value |
+| --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | Base64-encoded PKCS#12 release keystore (`~/.soundtrail-signing/soundtrail-release.p12.base64`). Never use `keystore/soundtrail-debug.p12` — `sign_release.py` rejects `CN=Android Debug`. |
+| `RELEASE_KEY_ALIAS` | Key alias inside the keystore (default: `soundtrail-release`). |
+| `RELEASE_KEYSTORE_PASSWORD` | Keystore password printed by `tools/generate_release_keystore.py`. |
+| `RELEASE_KEY_PASSWORD` | Private key password (same as `RELEASE_KEYSTORE_PASSWORD` for PKCS#12). |
 
 ---
 
 ## F-Droid
 
-Soundtrail has no proprietary dependencies and ships an F-Droid recipe at `fdroid/tech.egrie.soundtrail.yml` (see [`fdroid/README.md`](fdroid/README.md) for submission details).
+Soundtrail has no proprietary dependencies and ships an F-Droid recipe at `fdroid/mob5824.soundtrail.app.yml` (see [`fdroid/README.md`](fdroid/README.md) for submission details).
 
 - `python3 tools/fdroid_check.py` — Checks metadata character limits, changelog presence, recipe sync, FOSS compliance, and unsigned release builds.
 - `python3 tools/fdroid_recipe_sync.py --check` — Verifies the recipe matches `app/build.gradle.kts`.
@@ -144,10 +168,10 @@ python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v  # release ver
 python3 -m unittest discover -s tools -p 'test_*.py' -v            # F-Droid gates
 ```
 
-JVM tests cover music-link parsing, YouTube Music InnerTube playback & playlist import, MVT vector tile decoding & caching, Sound Trails & Walk Mode, Sleep Timer fade curves, Listening Insights aggregation, Taste Quiz & privacy invariants, Mood engine/resolver/consent, E2EE cloud sync, ListenBrainz scrobbling, Android Auto browse/policy rules, backup allowlists, and source-inspection security checks (`CredentialLoggingTest`, `SecretStoreTest`, `BackupRulesTest`, `TastePrivacyTest`).
+JVM tests cover music-link parsing, YouTube Music InnerTube playback & playlist import, playback queue shuffle/repeat/reordering, MVT vector tile decoding & Place Stack clustering, Sound Trails & hands-free Walk Mode progress, portable `.soundtrail` share cards, `.lrc` & embedded offline audio lyrics parsing, Sleep Timer fade curves, Listening Insights aggregation, Taste Quiz & privacy invariants, Mood engine/resolver/consent, E2EE cloud sync, ListenBrainz scrobbling, Android Auto browse/policy rules, backup allowlists, and source-inspection security checks (`CredentialLoggingTest`, `SecretStoreTest`, `BackupRulesTest`, `TastePrivacyTest`).
 
 ---
 
 **Brand Kit:** [`brand/`](brand/README.md) (SVG marks, wordmarks, feature banner, WCAG color tokens, and offline style sheet)
 
-**References:** [Jellyfin API](https://api.jellyfin.org/) · [TheAudioDB](https://www.theaudiodb.com/free_music_api) · [OpenStreetMap](https://www.openstreetmap.org/copyright) · [OpenFreeMap](https://openfreemap.org/) · [VersaTiles](https://versatiles.org/) · [ListenBrainz](https://listenbrainz.org/)
+**References:** [Jellyfin API](https://api.jellyfin.org/) · [TheAudioDB](https://www.theaudiodb.com/free_music_api) · [LRCLIB](https://lrclib.net/) · [OpenStreetMap](https://www.openstreetmap.org/copyright) · [OpenFreeMap](https://openfreemap.org/) · [VersaTiles](https://versatiles.org/) · [ListenBrainz](https://listenbrainz.org/)

@@ -286,7 +286,13 @@ internal fun SoundtrailApp(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = {
             SnackbarHost(snackbars) { data ->
-                Snackbar(data, containerColor = Palette.elevated, contentColor = Palette.text)
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = Palette.elevated,
+                    contentColor = Palette.text,
+                    actionColor = Palette.primary,
+                    dismissActionContentColor = Palette.secondary
+                )
             }
         },
         bottomBar = {
@@ -550,10 +556,10 @@ private fun BottomTabs(selected: Tab, onSelect: (Tab) -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(icon, contentDescription = tab.label,
-                    tint = if (selectedTab) Palette.primary else Palette.muted,
+                    tint = if (selectedTab) Palette.primary else Palette.secondary,
                     modifier = Modifier.size(23.dp))
                 Spacer(Modifier.height(3.dp))
-                Text(tab.label, color = if (selectedTab) Palette.text else Palette.muted,
+                Text(tab.label, color = if (selectedTab) Palette.text else Palette.secondary,
                     style = MaterialTheme.typography.labelMedium)
             }
         }

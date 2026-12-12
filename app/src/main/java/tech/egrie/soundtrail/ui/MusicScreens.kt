@@ -769,14 +769,18 @@ internal fun YouTubeMusicSettingsCard(
                     val chipShape = RoundedCornerShape(50)
                     Text(
                         option.label,
-                        color = if (chosen) Palette.background else Palette.secondary,
+                        color = if (chosen) Palette.youTubeMusic else Palette.text,
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier
                             .clip(chipShape)
-                            .background(if (chosen) Palette.youTubeMusic else Palette.elevated)
+                            .background(
+                                if (chosen) Palette.youTubeMusic.copy(alpha = .18f)
+                                else Palette.elevated
+                            )
                             .border(
                                 1.dp,
-                                if (chosen) Palette.youTubeMusic else Palette.border,
+                                if (chosen) Palette.youTubeMusic.copy(alpha = .7f)
+                                else Palette.border,
                                 chipShape
                             )
                             .clickable { onSetPreferredClient(option.key) }

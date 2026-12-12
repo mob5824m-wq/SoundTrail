@@ -115,7 +115,7 @@ class PinArrivalPolicyTest {
 
     @Test fun `multiple pins at the same place cluster into one prompt starting with the nearest pin`() {
         val cafePinA = pin("c1", "Morning Coffee", "Bean & Leaf Café", gymPoint)
-        val cafePinB = pin("c2", "Rainy Window", "Bean & Leaf Café", GeoPoint(40.7505, -73.9900))
+        val cafePinB = pin("c2", "Rainy Window", "Bean & Leaf Café", GeoPoint(40.7509, -73.9900))
         val now = 1_700_100_000_000L
 
         val outcome = PinArrivalPolicy.evaluate(

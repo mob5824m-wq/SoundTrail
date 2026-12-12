@@ -100,6 +100,12 @@ internal object CoverArtPolicy {
         return out
     }
 
+    /** Canonical in-memory cache key for a validated HTTPS YouTube playlist/collection thumbnail. */
+    fun youTubeThumbnailKey(rawUrl: String?): String? {
+        val clean = rawUrl?.trim() ?: return null
+        return if (isAllowedYouTubeThumbnail(clean)) "ytthumb:$clean" else null
+    }
+
     /** True only for direct HTTPS URLs on YouTube's public static image hosts. */
     fun isAllowedYouTubeThumbnail(rawUrl: String): Boolean {
         val trimmed = rawUrl.trim()
@@ -263,6 +269,66 @@ internal class CoverArtLoader private constructor(context: Context) {
         val key = CoverArtPolicy.cacheKey(url, localFile) ?: return null
         return synchronized(lock) { bitmapCache.get(key) }
     }
+
+    /** Synchronous cache lookup for a validated YouTube collection/playlist thumbnail. */
+    fun peekYouTubeThumbnail(rawUrl: String?): Bitmap? {
+        if (!_enabled.value) return null
+        val key = CoverArtPolicy.youTubeThumbnailKey(rawUrl) ?: return null
+        return synchronized(lock) { bitmapCache.get(key) }
+    }
+
+    /** Loads and caches a square YouTube collection/playlist thumbnail in memory when covers are on. */
+    suspend fun loadYouTubeThumbnail(rawUrl: String?): Bitmap? {
+        if (!_enabled.value) return null
+        val cleanUrl = rawUrl?.trim() ?: return null
+        val key = CoverArtPolicy.youTubeThumbnailKey(cleanUrl) ?: return null
+        val now = System.currentTimeMillis()
+        val job: Deferred<Bitmap?> = synchronized(lock) {
+            bitmapCache.get(key)?.let { return it }
+            val lastFailure = failedAtMs[key]
+            if (lastFailure != null && now - lastFailure < CoverArtPolicy.FAILURE_COOLDOWN_MS) {
+                return null
+            }
+            inFlight[key] ?: scope.async {
+                fetchDirectYouTubeThumbnail(cleanUrl)
+            }.also { inFlight[key] = it }
+        }
+        val decoded = runCatching { job.await() }.getOrNull()
+        synchronized(lock) {
+            if (inFlight[key] === job) {
+                inFlight.remove(key)
+            }
+            if (!_enabled.value) return null
+            if (decoded != null) {
+                failedAtMs.remove(key)
+                bitmapCache.put(key, decoded)
+            } else {
+                failedAtMs[key] = System.currentTimeMillis()
+            }
+        }
+        return decoded
+    }
+
+    private suspend fun fetchDirectYouTubeThumbnail(cleanUrl: String): Bitmap? =
+        withContext(Dispatchers.IO) {
+            if (!_enabled.value || !CoverArtPolicy.isAllowedYouTubeThumbnail(cleanUrl)) {
+                return@withContext null
+            }
+            val response = runCatching {
+                httpRequestBytes(
+                    address = cleanUrl,
+                    headers = mapOf("Accept" to "image/*"),
+                    connectTimeoutMs = 6_000,
+                    readTimeoutMs = 8_000,
+                    maxBytes = CoverArtPolicy.MAX_COVER_BYTES,
+                    acceptGzip = false,
+                    transport = TransportRule.HTTPS
+                )
+            }.getOrNull() ?: return@withContext null
+            if (response.code !in 200..299 || response.bytes.isEmpty()) return@withContext null
+            if (!CoverArtPolicy.isImageContentType(response.header("content-type"))) return@withContext null
+            decodeSquareBitmap(response.bytes)
+        }
 
     /** Resolves and caches a square album cover bitmap, or returns null when disabled or unavailable. */
     suspend fun load(url: String?, localFile: String? = null): Bitmap? {

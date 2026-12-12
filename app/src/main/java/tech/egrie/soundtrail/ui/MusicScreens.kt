@@ -92,8 +92,8 @@ import java.util.Locale
 internal fun MusicSearchScreen(
     state: AppState, onSearch: (String) -> Unit,
     onConnect: () -> Unit, onSelectTrack: (TrackResult) -> Unit, onPlayTrack: (TrackResult) -> Unit,
-    onSearchPlaylists: (String) -> Unit, onImportPlaylist: (YouTubeMusicCollection) -> Unit,
-    onClearPlaylistSearch: () -> Unit,
+    communityPlaylists: CommunityPlaylistActions,
+    onRequestSavePlaylist: (YouTubeMusicCollection) -> Unit,
     onLookup: (String, String) -> Unit, onSelectLookup: (SongInfo) -> Unit,
     onSelectProvider: (MusicProvider) -> Unit,
     onSelectFilter: (MusicSearchFilter) -> Unit,
@@ -105,6 +105,7 @@ internal fun MusicSearchScreen(
     var hasSearched by rememberSaveable { mutableStateOf(false) }
     var hasLookedUp by rememberSaveable { mutableStateOf(false) }
     var lookupExpanded by rememberSaveable { mutableStateOf(false) }
+    var communityFilterActive by rememberSaveable { mutableStateOf(false) }
     fun search() { hasSearched = query.isNotBlank(); onSearch(query) }
     fun lookUp() {
         hasLookedUp = lookupArtist.isNotBlank() && lookupTitle.isNotBlank()
@@ -112,10 +113,8 @@ internal fun MusicSearchScreen(
         onLookup(lookupArtist, lookupTitle)
     }
 
-    var playlistFinderOpen by rememberSaveable { mutableStateOf(false) }
-    var playlistQuery by rememberSaveable { mutableStateOf("") }
-
     val provider = state.searchProvider
+    val showingCommunityInMainCard = provider == MusicProvider.YOUTUBE_MUSIC && communityFilterActive
     val accent = when (provider) {
         MusicProvider.JELLYFIN -> Palette.jellyfin
         MusicProvider.YOUTUBE_MUSIC -> Palette.youTubeMusic
@@ -152,19 +151,39 @@ internal fun MusicSearchScreen(
                         onSelectProvider(MusicProvider.YOUTUBE_MUSIC)
                     }
                     ProviderChoiceChip("Jellyfin", provider == MusicProvider.JELLYFIN, Palette.jellyfin) {
+                        communityFilterActive = false
                         onSelectProvider(MusicProvider.JELLYFIN)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     MusicSearchFilter.entries.forEach { filter ->
-                        ProviderChoiceChip(filter.label, state.searchFilter == filter, accent) {
+                        ProviderChoiceChip(
+                            filter.label,
+                            !showingCommunityInMainCard && state.searchFilter == filter,
+                            accent
+                        ) {
+                            communityFilterActive = false
                             onSelectFilter(filter)
+                        }
+                    }
+                    if (provider == MusicProvider.YOUTUBE_MUSIC) {
+                        ProviderChoiceChip(
+                            "Community playlists",
+                            showingCommunityInMainCard,
+                            accent
+                        ) {
+                            communityFilterActive = true
                         }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                if (provider == MusicProvider.JELLYFIN && !connected) {
+                if (showingCommunityInMainCard) {
+                    CommunityPlaylistSearchControls(state = state, actions = communityPlaylists)
+                } else if (provider == MusicProvider.JELLYFIN && !connected) {
                     Text("Connect the Jellyfin server you run yourself to search its music library.",
                         color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(14.dp))
@@ -200,43 +219,65 @@ internal fun MusicSearchScreen(
                     )
                 }
             }
-            if (state.searching) {
-                Spacer(Modifier.height(19.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text("Finding tracks…", color = Palette.secondary)
+            if (showingCommunityInMainCard) {
+                if (state.playlistResults.isNotEmpty()) {
+                    Spacer(Modifier.height(18.dp))
+                    SectionHeading("${state.playlistScope.label} playlists")
+                    Spacer(Modifier.height(4.dp))
+                }
+            } else {
+                if (state.searching) {
+                    Spacer(Modifier.height(19.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Finding tracks…", color = Palette.secondary)
+                    }
+                }
+                if (state.searchError != null) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(state.searchError, color = Palette.coral, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (state.results.isNotEmpty()) {
+                    Spacer(Modifier.height(18.dp))
+                    SectionHeading(if (state.searchFilter == MusicSearchFilter.SONG) "Tracks"
+                        else "${state.searchFilter.label}’ songs")
+                    Spacer(Modifier.height(4.dp))
+                } else if (state.searchCollections.isNotEmpty()) {
+                    Spacer(Modifier.height(18.dp))
+                    SectionHeading(state.searchFilter.label)
+                    Spacer(Modifier.height(4.dp))
+                } else if (hasSearched && !state.searching && state.searchError == null &&
+                    (connected || provider == MusicProvider.YOUTUBE_MUSIC)) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(emptySearchMessage(state.searchFilter), color = Palette.secondary)
                 }
             }
-            if (state.searchError != null) {
-                Spacer(Modifier.height(14.dp))
-                Text(state.searchError, color = Palette.coral, style = MaterialTheme.typography.bodyMedium)
-            }
-            if (state.results.isNotEmpty()) {
-                Spacer(Modifier.height(18.dp))
-                SectionHeading(if (state.searchFilter == MusicSearchFilter.SONG) "Tracks"
-                    else "${state.searchFilter.label}’ songs")
-                Spacer(Modifier.height(4.dp))
-            } else if (state.searchCollections.isNotEmpty()) {
-                Spacer(Modifier.height(18.dp))
-                SectionHeading(state.searchFilter.label)
-                Spacer(Modifier.height(4.dp))
-            } else if (hasSearched && !state.searching && state.searchError == null &&
-                (connected || provider == MusicProvider.YOUTUBE_MUSIC)) {
-                Spacer(Modifier.height(14.dp))
-                Text(emptySearchMessage(state.searchFilter), color = Palette.secondary)
-            }
         }
-        items(state.searchCollections, key = { it.id }) { collection ->
-            CollectionRow(collection, state.searchFilter) { onOpenCollection(collection) }
-        }
-        items(state.results, key = { it.url }) { track ->
-            TrackRow(
-                track,
-                onPin = { onSelectTrack(track) },
-                // Every row is a song on the listener's own server, so every row plays here.
-                onPlay = { onPlayTrack(track) }
-            )
+        if (showingCommunityInMainCard) {
+            items(state.playlistResults, key = { it.browseId }) { collection ->
+                CommunityPlaylistResultRow(
+                    collection = collection,
+                    playing = state.playlistPlaying == collection.browseId,
+                    importing = state.playlistImporting == collection.browseId,
+                    busy = state.playlistImporting != null,
+                    onOpen = { communityPlaylists.onOpenPreview(collection) },
+                    onPlay = { communityPlaylists.onPlay(collection, 0) },
+                    onSave = { onRequestSavePlaylist(collection) }
+                )
+            }
+        } else {
+            items(state.searchCollections, key = { it.id }) { collection ->
+                CollectionRow(collection, state.searchFilter) { onOpenCollection(collection) }
+            }
+            items(state.results, key = { it.url }) { track ->
+                TrackRow(
+                    track,
+                    onPin = { onSelectTrack(track) },
+                    // Every row is a song on the listener's own server, so every row plays here.
+                    onPlay = { onPlayTrack(track) }
+                )
+            }
         }
         item {
             SurfaceCard(Modifier.fillMaxWidth()) {
@@ -309,121 +350,17 @@ internal fun MusicSearchScreen(
         items(state.lookupResults, key = { "${it.title}|${it.artist}|${it.album}" }) { song ->
             LookupRow(song) { onSelectLookup(song) }
         }
-        item {
-            SurfaceCard(Modifier.fillMaxWidth()) {
-                val summary = when {
-                    state.playlistSearching -> "Searching…"
-                    state.playlistResults.isNotEmpty() -> "${state.playlistResults.size} playlists"
-                    state.playlistSearchError != null -> "Couldn’t search playlists"
-                    else -> "Copy a YouTube Music playlist into yours"
-                }
-                DisclosureHeader(
-                    title = "YouTube Music playlists",
-                    subtitle = summary,
-                    icon = Icons.Rounded.QueueMusic,
-                    accent = Palette.youTubeMusic,
-                    expanded = playlistFinderOpen,
-                    onToggle = {
-                        playlistFinderOpen = !playlistFinderOpen
-                        if (!playlistFinderOpen) onClearPlaylistSearch()
-                    }
+        if (!showingCommunityInMainCard) {
+            item {
+                CommunityPlaylistsCard(
+                    state = state,
+                    actions = communityPlaylists,
+                    onRequestSave = onRequestSavePlaylist
                 )
-                if (playlistFinderOpen) {
-                    Spacer(Modifier.height(10.dp))
-                    Text("Search public YouTube Music playlists and copy one into a playlist of " +
-                        "your own. Every song lands here as an ordinary track, so it plays in the " +
-                        "app and syncs like any other. The copy is a snapshot: later changes to " +
-                        "the YouTube playlist are not followed.",
-                        color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = playlistQuery, onValueChange = { playlistQuery = it },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        placeholder = { Text("Playlist name or artist") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(
-                            onSearch = { onSearchPlaylists(playlistQuery) }
-                        )
-                    )
-                    Spacer(Modifier.height(9.dp))
-                    PrimaryButton(
-                        "Find playlists", { onSearchPlaylists(playlistQuery) },
-                        Modifier.fillMaxWidth(),
-                        enabled = !state.playlistSearching && playlistQuery.isNotBlank()
-                    )
-                    if (state.playlistSearching) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Text("Searching playlists…", color = Palette.secondary)
-                        }
-                    }
-                    if (state.playlistSearchError != null) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(state.playlistSearchError, color = Palette.coral,
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
-                    if (state.playlistResults.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        SectionHeading("Playlists")
-                    }
-                    state.playlistResults.forEach { collection ->
-                        Spacer(Modifier.height(8.dp))
-                        PlaylistResultRow(
-                            collection = collection,
-                            importing = state.playlistImporting == collection.browseId,
-                            busy = state.playlistImporting != null,
-                            onImport = { onImportPlaylist(collection) }
-                        )
-                    }
-                }
             }
         }
-    }
-}
-
-/**
- * One findable YouTube Music playlist, with the import action beside it.
- *
- * Importing is a network round trip that then writes to the playlist store, so the row shows its
- * own progress and every other row is disabled meanwhile — two imports racing would interleave
- * their writes into the same store.
- */
-@Composable
-private fun PlaylistResultRow(
-    collection: YouTubeMusicCollection,
-    importing: Boolean,
-    busy: Boolean,
-    onImport: () -> Unit
-) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.surface)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(40.dp).background(Palette.youTubeMusic.copy(alpha = .17f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Rounded.QueueMusic, null, tint = Palette.youTubeMusic,
-                modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(collection.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium)
-            if (collection.author.isNotBlank()) {
-                Text(collection.author, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = Palette.secondary, style = MaterialTheme.typography.labelMedium)
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        if (importing) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        } else {
-            TextButton(onClick = onImport, enabled = !busy) { Text("Import") }
+        item {
+            Spacer(Modifier.height(14.dp))
         }
     }
 }
@@ -643,9 +580,9 @@ internal fun YouTubeMusicSettingsCard(
         if (expanded) {
             Spacer(Modifier.height(13.dp))
             Text(
-                "Search, stream, import public playlists, and pin songs directly from YouTube " +
-                    "Music without signing in or installing another app. Playback stays inside " +
-                    "Soundtrail.",
+                "Search, stream, play or save community playlists, and pin songs directly from " +
+                    "YouTube Music without signing in or installing another app. Playback stays " +
+                    "inside Soundtrail.",
                 color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(12.dp))

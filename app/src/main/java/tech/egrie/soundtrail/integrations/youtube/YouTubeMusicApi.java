@@ -48,6 +48,14 @@ public final class YouTubeMusicApi {
      * ~129–131 kbps itag 140 (AAC-LC) so it is chosen instead of 48 kbps itag 139 (HE-AAC).
      */
     static final int DEFAULT_TARGET_BITRATE = 160000;
+    private static final int DEFAULT_MAX_SEARCH_ITEMS = 60;
+    private static final int MAX_COLLECTION_TRACKS = 250;
+    private static final Pattern TRACK_COUNT_PATTERN = Pattern.compile(
+            "^(\\d[\\d,]*)\\s+(?:songs?|tracks?|videos?)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern LIST_QUERY_PATTERN = Pattern.compile(
+            "(?:[?&]|^)list=([A-Za-z0-9_-]{12,120})(?:[&#]|$)");
+    private static final Pattern DIRECT_PLAYLIST_ID_PATTERN = Pattern.compile(
+            "^(?:VL)?(?:PL[A-Za-z0-9_-]{12,120}|RDCLAK5uy_[A-Za-z0-9_-]{10,120}|OLAK5uy_[A-Za-z0-9_-]{10,120})$");
 
     private final InnerTubeClient client;
     private final int targetBitrate;
@@ -156,28 +164,186 @@ public final class YouTubeMusicApi {
         if (item == null || !item.isCollection()) {
             throw new IOException("Choose an album or playlist");
         }
-        String browse = item.id;
-        if (!browse.matches("[A-Za-z0-9_-]{5,200}")) {
+        String browse = item.isPlaylist() ? normalizePlaylistBrowseId(item.id) : item.id;
+        if (browse.length() == 0 || !browse.matches("[A-Za-z0-9_-]{5,200}")) {
             throw new IOException("Invalid album or playlist id");
         }
-        JSONObject raw = client.browse(InnerTubeClient.WEB_REMIX, browse);
-        JSONObject shelf = findMusicShelf(raw, "musicPlaylistShelfRenderer", 0);
-        if (shelf == null) {
-            shelf = findMusicShelf(raw, "musicShelfRenderer", 0);
-        }
+        IOException remixError = null;
         List<YtTrack> tracks = new ArrayList<>();
-        if (shelf != null) {
-            for (YtTrack track : parseItems(shelf, true)) {
-                if (!track.isBrowsable() && track.id.length() > 0) {
-                    tracks.add(track);
+        try {
+            JSONObject raw = client.browse(InnerTubeClient.WEB_REMIX, browse);
+            tracks = parseCollectionTracks(raw, true);
+        } catch (IOException error) {
+            remixError = error;
+        }
+        // Community playlists often mix catalog songs with indie uploads, live sets, or remixes
+        // that WEB_REMIX hides; falling back to WEB's playlistVideoListRenderer recovers them.
+        if (tracks.isEmpty() && item.isPlaylist()) {
+            try {
+                JSONObject webRaw = client.browse(InnerTubeClient.WEB, browse);
+                tracks = parseCollectionTracks(webRaw, false);
+            } catch (IOException ignored) {
+                if (remixError != null) {
+                    throw remixError;
                 }
             }
+        } else if (remixError != null) {
+            throw remixError;
         }
         if (tracks.isEmpty()) {
             throw new IOException("No public tracks returned. The playlist may be private, "
                     + "empty, require sign-in or use an unsupported layout.");
         }
         return tracks;
+    }
+
+    /**
+     * Reads a public playlist's header metadata when the listener pastes or types a playlist ID
+     * or URL directly instead of a keyword query.
+     */
+    public YtTrack browsePlaylistSummary(String rawBrowseId) throws IOException {
+        String browse = normalizePlaylistBrowseId(rawBrowseId);
+        if (browse.length() == 0 || !browse.matches("[A-Za-z0-9_-]{5,200}")) {
+            throw new IOException("Invalid playlist id");
+        }
+        JSONObject raw = client.browse(InnerTubeClient.WEB_REMIX, browse);
+        YtTrack summary = parsePlaylistHeader(raw, browse);
+        List<YtTrack> tracks = parseCollectionTracks(raw, true);
+        if (tracks.isEmpty()) {
+            JSONObject webRaw = client.browse(InnerTubeClient.WEB, browse);
+            if (summary.title.length() == 0) {
+                summary = parsePlaylistHeader(webRaw, browse);
+            }
+            tracks = parseCollectionTracks(webRaw, false);
+        }
+        if (tracks.isEmpty()) {
+            throw new IOException("No public tracks returned. The playlist may be private, "
+                    + "empty, require sign-in or use an unsupported layout.");
+        }
+        if (summary.title.length() == 0) {
+            summary.title = "Community playlist";
+        }
+        if (summary.trackCount <= 0) {
+            summary.trackCount = tracks.size();
+        }
+        if (summary.thumbnailUrl.length() == 0 && tracks.get(0).thumbnailUrl.length() > 0) {
+            summary.thumbnailUrl = tracks.get(0).thumbnailUrl;
+        }
+        return summary;
+    }
+
+    static List<YtTrack> parseCollectionTracks(JSONObject raw, boolean musicMode) {
+        List<YtTrack> tracks = new ArrayList<>();
+        if (raw == null) {
+            return tracks;
+        }
+        JSONObject shelf = findMusicShelf(raw, "musicPlaylistShelfRenderer", 0);
+        if (shelf == null) {
+            shelf = findMusicShelf(raw, "musicShelfRenderer", 0);
+        }
+        if (shelf == null) {
+            shelf = findMusicShelf(raw, "playlistVideoListRenderer", 0);
+        }
+        if (shelf != null) {
+            for (YtTrack track : parseItems(shelf, musicMode, MAX_COLLECTION_TRACKS)) {
+                if (!track.isBrowsable() && track.id.length() > 0) {
+                    tracks.add(track);
+                }
+            }
+        }
+        return tracks;
+    }
+
+    static YtTrack parsePlaylistHeader(JSONObject raw, String browseId) {
+        YtTrack out = new YtTrack();
+        out.id = normalizePlaylistBrowseId(browseId);
+        out.kind = YtTrack.KIND_PLAYLIST;
+        if (raw == null) {
+            return out;
+        }
+        String[] headerKeys = {
+                "musicResponsiveHeaderRenderer",
+                "musicDetailHeaderRenderer",
+                "playlistHeaderRenderer"
+        };
+        for (String key : headerKeys) {
+            JSONObject header = findMusicShelfIncludingHeaders(raw, key, 0);
+            if (header == null) {
+                continue;
+            }
+            String title = readRunsText(header.optJSONObject("title"));
+            if (title.length() > 0) {
+                out.title = title;
+            }
+            String author = readRunsText(header.optJSONObject("straplineTextOne"));
+            if (author.length() == 0) {
+                author = readRunsText(header.optJSONObject("ownerText"));
+            }
+            String sub = readRunsText(header.optJSONObject("subtitle"));
+            String secondSub = readRunsText(header.optJSONObject("secondSubtitle"));
+            String combined = joinBulletParts(author, sub, secondSub);
+            applyPlaylistSubtitle(out, combined);
+            if (author.length() > 0 && out.author.length() == 0) {
+                out.author = author;
+            }
+            JSONObject thumb = header.optJSONObject("thumbnail");
+            if (thumb != null && thumb.optJSONObject("musicThumbnailRenderer") != null) {
+                thumb = thumb.optJSONObject("musicThumbnailRenderer").optJSONObject("thumbnail");
+            }
+            if (thumb != null && thumb.optJSONObject("croppedSquareThumbnailRenderer") != null) {
+                thumb = thumb.optJSONObject("croppedSquareThumbnailRenderer")
+                        .optJSONObject("thumbnail");
+            }
+            String best = bestThumb(thumb, "");
+            if (best.length() > 0) {
+                out.thumbnailUrl = best;
+            }
+            if (out.title.length() > 0) {
+                break;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Extracts a canonical {@code VL...} playlist browse id when {@code rawQuery} is a pasted
+     * YouTube / YouTube Music playlist URL or a bare public playlist identifier, or {@code ""}
+     * when {@code rawQuery} is an ordinary keyword search.
+     */
+    public static String extractPlaylistBrowseId(String rawQuery) {
+        if (rawQuery == null) {
+            return "";
+        }
+        String trimmed = rawQuery.trim();
+        if (trimmed.length() == 0 || trimmed.indexOf(' ') >= 0) {
+            return "";
+        }
+        Matcher listParam = LIST_QUERY_PATTERN.matcher(trimmed);
+        if (listParam.find()) {
+            String listId = listParam.group(1);
+            if (listId != null && !listId.startsWith("RDMM")) {
+                return normalizePlaylistBrowseId(listId);
+            }
+        }
+        if (DIRECT_PLAYLIST_ID_PATTERN.matcher(trimmed).matches()) {
+            return normalizePlaylistBrowseId(trimmed);
+        }
+        return "";
+    }
+
+    /** Ensures a playlist browse id carries the {@code VL} prefix InnerTube's browse endpoint expects. */
+    public static String normalizePlaylistBrowseId(String rawId) {
+        if (rawId == null) {
+            return "";
+        }
+        String clean = rawId.trim();
+        if (!clean.matches("[A-Za-z0-9_-]{5,200}")) {
+            return "";
+        }
+        if (clean.startsWith("VL") || clean.startsWith("MPRE") || clean.startsWith("UC")) {
+            return clean;
+        }
+        return "VL" + clean;
     }
 
     public List<YtTrack> browseArtist(YtTrack artist) throws IOException {
@@ -720,20 +886,30 @@ public final class YouTubeMusicApi {
     /* ================================================================ parsing */
 
     public static List<YtTrack> parseItems(JSONObject root, boolean musicMode) {
+        return parseItems(root, musicMode, DEFAULT_MAX_SEARCH_ITEMS);
+    }
+
+    public static List<YtTrack> parseItems(JSONObject root, boolean musicMode, int maxItems) {
+        int limit = maxItems > 0 ? maxItems : DEFAULT_MAX_SEARCH_ITEMS;
         LinkedHashMap<String, YtTrack> dedup = new LinkedHashMap<>();
-        walkRenderers(root, dedup, musicMode, 0);
+        walkRenderers(root, dedup, musicMode, 0, limit);
         return new ArrayList<>(dedup.values());
     }
 
     private static void walkRenderers(Object node, LinkedHashMap<String, YtTrack> out,
                                       boolean musicMode, int depth) {
-        if (node == null || depth > 28 || out.size() >= 60) {
+        walkRenderers(node, out, musicMode, depth, DEFAULT_MAX_SEARCH_ITEMS);
+    }
+
+    private static void walkRenderers(Object node, LinkedHashMap<String, YtTrack> out,
+                                      boolean musicMode, int depth, int maxItems) {
+        if (node == null || depth > 28 || out.size() >= maxItems) {
             return;
         }
         if (node instanceof JSONArray) {
             JSONArray array = (JSONArray) node;
             for (int i = 0; i < array.length(); i++) {
-                walkRenderers(array.opt(i), out, musicMode, depth + 1);
+                walkRenderers(array.opt(i), out, musicMode, depth + 1, maxItems);
             }
             return;
         }
@@ -757,6 +933,15 @@ public final class YouTubeMusicApi {
                 if (item != null && item.id.length() >= 8 && !out.containsKey(item.id)) {
                     out.put(item.id, item);
                 }
+            }
+        }
+
+        JSONObject webPlaylist = object.optJSONObject("playlistRenderer");
+        if (webPlaylist != null) {
+            YtTrack playlist = parseWebPlaylistRenderer(webPlaylist);
+            if (playlist != null && !out.containsKey(playlist.id)) {
+                out.put(playlist.id, playlist);
+                return;
             }
         }
 
@@ -792,7 +977,7 @@ public final class YouTubeMusicApi {
         if (names != null) {
             for (int i = 0; i < names.length(); i++) {
                 String key = names.optString(i, "");
-                walkRenderers(object.opt(key), out, musicMode, depth + 1);
+                walkRenderers(object.opt(key), out, musicMode, depth + 1, maxItems);
             }
         }
     }
@@ -841,11 +1026,15 @@ public final class YouTubeMusicApi {
             for (int i = 0; i < runs.length(); i++) {
                 JSONObject run = runs.optJSONObject(i);
                 JSONObject endpoint = run == null ? null : run.optJSONObject("navigationEndpoint");
-                if (endpoint != null && endpoint.optJSONObject("browseEndpoint") != null) {
+                if (endpoint != null && (endpoint.optJSONObject("browseEndpoint") != null
+                        || endpoint.optJSONObject("watchPlaylistEndpoint") != null)) {
                     navigation = endpoint;
                     break;
                 }
             }
+        }
+        if (navigation == null) {
+            navigation = findOverlayPlaylistNavigation(renderer);
         }
         if (navigation == null) {
             return null;
@@ -863,30 +1052,56 @@ public final class YouTubeMusicApi {
                 pageType = config.optString("pageType", "");
             }
         }
-        String type = browseId.matches("UC[A-Za-z0-9_-]{22}")
-                && (pageType.length() == 0 || "MUSIC_PAGE_TYPE_ARTIST".equals(pageType))
-                ? YtTrack.KIND_ARTIST
-                : browseId.startsWith("MPRE")
-                ? YtTrack.KIND_ALBUM
-                : (browseId.startsWith("VL") || playlistId.length() > 0)
-                ? YtTrack.KIND_PLAYLIST : "";
+        boolean isArtist = browseId.matches("UC[A-Za-z0-9_-]{22}")
+                && (pageType.length() == 0 || "MUSIC_PAGE_TYPE_ARTIST".equals(pageType));
+        boolean isAlbum = browseId.startsWith("MPRE")
+                || "MUSIC_PAGE_TYPE_ALBUM".equals(pageType);
+        boolean isPlaylist = !isArtist && !isAlbum && (browseId.startsWith("VL")
+                || playlistId.length() > 0
+                || "MUSIC_PAGE_TYPE_PLAYLIST".equals(pageType)
+                || browseId.startsWith("PL")
+                || browseId.startsWith("RDCLAK")
+                || browseId.startsWith("OLAK5uy_"));
+        String type = isArtist ? YtTrack.KIND_ARTIST
+                : isAlbum ? YtTrack.KIND_ALBUM
+                : isPlaylist ? YtTrack.KIND_PLAYLIST : "";
         if (type.length() == 0) {
             return null;
         }
         YtTrack item = new YtTrack();
         // Keep the browse form ("VL…") as the id; the bare playlist id is derivable.
-        item.id = browseId.length() > 0 ? browseId
-                : (playlistId.startsWith("VL") ? playlistId : "VL" + playlistId);
+        if (YtTrack.KIND_PLAYLIST.equals(type)) {
+            String candidate = browseId.length() > 0 ? browseId : playlistId;
+            item.id = normalizePlaylistBrowseId(candidate);
+        } else {
+            item.id = browseId;
+        }
+        if (item.id.length() == 0) {
+            return null;
+        }
         item.kind = type;
         item.title = readRunsText(title);
-        item.author = readRunsText(renderer.optJSONObject("subtitle"));
-        if (item.author.length() == 0 && flex != null && flex.length() > 1
-                && flex.optJSONObject(1) != null) {
-            JSONObject column = flex.optJSONObject(1)
-                    .optJSONObject("musicResponsiveListItemFlexColumnRenderer");
-            if (column != null) {
-                item.author = readRunsText(column.optJSONObject("text"));
+        String rawSubtitle = readRunsText(renderer.optJSONObject("subtitle"));
+        if (rawSubtitle.length() == 0 && flex != null && flex.length() > 1) {
+            StringBuilder flexMeta = new StringBuilder();
+            for (int i = 1; i < flex.length(); i++) {
+                JSONObject colWrapper = flex.optJSONObject(i);
+                JSONObject column = colWrapper == null ? null
+                        : colWrapper.optJSONObject("musicResponsiveListItemFlexColumnRenderer");
+                String part = column == null ? "" : readRunsText(column.optJSONObject("text"));
+                if (part.length() > 0) {
+                    if (flexMeta.length() > 0) {
+                        flexMeta.append(" • ");
+                    }
+                    flexMeta.append(part);
+                }
             }
+            rawSubtitle = flexMeta.toString();
+        }
+        if (YtTrack.KIND_PLAYLIST.equals(type)) {
+            applyPlaylistSubtitle(item, rawSubtitle);
+        } else {
+            item.author = rawSubtitle;
         }
         JSONObject thumbnail = renderer.optJSONObject("thumbnailRenderer");
         if (thumbnail == null) {
@@ -898,6 +1113,146 @@ public final class YouTubeMusicApi {
         }
         item.thumbnailUrl = bestThumb(thumbnail, "");
         return item.title.length() > 0 ? item : null;
+    }
+
+    private static JSONObject findOverlayPlaylistNavigation(JSONObject renderer) {
+        JSONObject overlay = renderer == null ? null : renderer.optJSONObject("overlay");
+        JSONObject thumbOverlay = overlay == null
+                ? null : overlay.optJSONObject("musicItemThumbnailOverlayRenderer");
+        JSONObject content = thumbOverlay == null ? null : thumbOverlay.optJSONObject("content");
+        JSONObject playButton = content == null
+                ? null : content.optJSONObject("musicPlayButtonRenderer");
+        JSONObject endpoint = playButton == null
+                ? null : playButton.optJSONObject("playNavigationEndpoint");
+        if (endpoint != null && (endpoint.optJSONObject("watchPlaylistEndpoint") != null
+                || endpoint.optJSONObject("browseEndpoint") != null)) {
+            return endpoint;
+        }
+        return null;
+    }
+
+    private static YtTrack parseWebPlaylistRenderer(JSONObject renderer) {
+        String rawId = renderer.optString("playlistId", "");
+        String browseId = normalizePlaylistBrowseId(rawId);
+        if (browseId.length() == 0) {
+            return null;
+        }
+        String title = readRunsText(renderer.optJSONObject("title"));
+        if (title.length() == 0) {
+            return null;
+        }
+        YtTrack item = new YtTrack();
+        item.id = browseId;
+        item.kind = YtTrack.KIND_PLAYLIST;
+        item.title = title;
+        String author = readRunsText(renderer.optJSONObject("shortBylineText"));
+        if (author.length() == 0) {
+            author = readRunsText(renderer.optJSONObject("longBylineText"));
+        }
+        String countText = readRunsText(renderer.optJSONObject("videoCountText"));
+        if (countText.length() == 0) {
+            String countRaw = renderer.optString("videoCount", "").trim();
+            if (countRaw.matches("\\d[\\d,]*")) {
+                countText = countRaw + " songs";
+            }
+        }
+        applyPlaylistSubtitle(item, joinBulletParts(author, countText));
+        if (author.length() > 0 && item.author.length() == 0) {
+            item.author = author;
+        }
+        JSONObject thumb = renderer.optJSONObject("thumbnail");
+        if (thumb == null) {
+            JSONArray thumbs = renderer.optJSONArray("thumbnails");
+            if (thumbs != null && thumbs.length() > 0) {
+                thumb = thumbs.optJSONObject(0);
+            }
+        }
+        item.thumbnailUrl = bestThumb(thumb, "");
+        return item;
+    }
+
+    /**
+     * Splits a YouTube Music playlist subtitle (such as
+     * {@code "Community playlist • Alex Rivera • 48 songs"} or {@code "DJ Nova • 12K views"})
+     * into a clean curator name ({@link YtTrack#author}), parsed {@link YtTrack#trackCount},
+     * and secondary detail ({@link YtTrack#subtitle}).
+     */
+    static void applyPlaylistSubtitle(YtTrack target, String rawSubtitle) {
+        if (target == null || rawSubtitle == null) {
+            return;
+        }
+        String trimmed = rawSubtitle.trim();
+        if (trimmed.length() == 0) {
+            return;
+        }
+        String[] parts = trimmed.split("[•·]");
+        String author = "";
+        int trackCount = 0;
+        List<String> details = new ArrayList<>();
+        for (String rawPart : parts) {
+            String part = rawPart == null ? "" : rawPart.trim();
+            if (part.length() == 0) {
+                continue;
+            }
+            String lower = part.toLowerCase(Locale.US);
+            if ("playlist".equals(lower)
+                    || "community playlist".equals(lower)
+                    || "featured playlist".equals(lower)
+                    || "album".equals(lower)) {
+                continue;
+            }
+            Matcher countMatch = TRACK_COUNT_PATTERN.matcher(part);
+            if (countMatch.matches()) {
+                try {
+                    String digits = countMatch.group(1).replace(",", "");
+                    trackCount = Integer.parseInt(digits);
+                } catch (Exception ignored) {
+                }
+                details.add(part);
+                continue;
+            }
+            if (lower.endsWith(" views") || lower.endsWith(" view")
+                    || lower.endsWith(" plays") || lower.endsWith(" saves")) {
+                details.add(part);
+                continue;
+            }
+            if (author.length() == 0) {
+                author = part;
+            } else {
+                details.add(part);
+            }
+        }
+        target.author = author;
+        target.trackCount = trackCount;
+        StringBuilder subtitle = new StringBuilder();
+        for (String detail : details) {
+            if (subtitle.length() > 0) {
+                subtitle.append(" · ");
+            }
+            subtitle.append(detail);
+        }
+        target.subtitle = subtitle.toString();
+    }
+
+    private static String joinBulletParts(String... parts) {
+        StringBuilder out = new StringBuilder();
+        if (parts == null) {
+            return "";
+        }
+        for (String part : parts) {
+            if (part == null) {
+                continue;
+            }
+            String clean = part.trim();
+            if (clean.length() == 0) {
+                continue;
+            }
+            if (out.length() > 0) {
+                out.append(" • ");
+            }
+            out.append(clean);
+        }
+        return out.toString();
     }
 
     private static YtTrack parseMusicListItem(JSONObject renderer) {
@@ -999,6 +1354,15 @@ public final class YouTubeMusicApi {
     }
 
     private static JSONObject findMusicShelf(Object node, String renderer, int depth) {
+        return findMusicShelf(node, renderer, depth, false);
+    }
+
+    private static JSONObject findMusicShelfIncludingHeaders(Object node, String renderer, int depth) {
+        return findMusicShelf(node, renderer, depth, true);
+    }
+
+    private static JSONObject findMusicShelf(Object node, String renderer, int depth,
+                                             boolean includeHeaders) {
         if (node == null || depth > 16) {
             return null;
         }
@@ -1013,10 +1377,11 @@ public final class YouTubeMusicApi {
                 for (int i = 0; i < names.length(); i++) {
                     String key = names.optString(i, "");
                     if ("musicCarouselShelfRenderer".equals(key)
-                            || "header".equals(key) || "menu".equals(key)) {
+                            || "menu".equals(key)
+                            || (!includeHeaders && "header".equals(key))) {
                         continue;
                     }
-                    shelf = findMusicShelf(object.opt(key), renderer, depth + 1);
+                    shelf = findMusicShelf(object.opt(key), renderer, depth + 1, includeHeaders);
                     if (shelf != null) {
                         return shelf;
                     }
@@ -1025,7 +1390,7 @@ public final class YouTubeMusicApi {
         } else if (node instanceof JSONArray) {
             JSONArray array = (JSONArray) node;
             for (int i = 0; i < array.length(); i++) {
-                JSONObject shelf = findMusicShelf(array.opt(i), renderer, depth + 1);
+                JSONObject shelf = findMusicShelf(array.opt(i), renderer, depth + 1, includeHeaders);
                 if (shelf != null) {
                     return shelf;
                 }

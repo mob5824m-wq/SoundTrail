@@ -28,14 +28,11 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -165,7 +162,7 @@ internal fun AssistantScreen(state: AppState, actions: AssistantActions, onNotic
         Spacer(Modifier.height(16.dp))
         Text(
             "What the search is: your own Jellyfin server's music library, searched with the " +
-                "account you connected on the Connect tab, so what comes back is limited to what " +
+                "account you connected in Settings, so what comes back is limited to what " +
                 "that server lets you read. Nothing you say is sent anywhere but your own pins, " +
                 "playlists and that server.",
             color = Palette.muted, style = MaterialTheme.typography.labelMedium
@@ -253,28 +250,6 @@ private fun AskCard(ask: AssistantUiState, actions: AssistantActions, onNotice: 
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
                 Text("Looking in your library, then on your Jellyfin server…", color = Palette.secondary)
-            }
-        }
-
-        if (actions.speakerAvailable) {
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    if (ask.speakReplies) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                    null,
-                    tint = if (ask.speakReplies) Palette.primary else Palette.muted,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Answer out loud",
-                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(Modifier.weight(1f))
-                Switch(
-                    checked = ask.speakReplies,
-                    onCheckedChange = actions.onSetSpeakReplies
-                )
             }
         }
     }

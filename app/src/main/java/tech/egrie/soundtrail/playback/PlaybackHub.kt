@@ -508,7 +508,7 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
         val itemId = JellyfinRef.itemId(link.url)
             ?: return fail("${entry.title} is not a usable Jellyfin link.")
         val playback = jellyfin.playback(itemId)
-            ?: return fail("Connect your Jellyfin server on the Connect tab to stream ${entry.title}.")
+            ?: return fail("Connect your Jellyfin server in Settings to stream ${entry.title}.")
         player.play(
             title = entry.title,
             artist = entry.artist,

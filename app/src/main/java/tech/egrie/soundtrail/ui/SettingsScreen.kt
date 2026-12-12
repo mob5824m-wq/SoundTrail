@@ -55,7 +55,7 @@ import tech.egrie.soundtrail.playback.SleepTimerMath
 import tech.egrie.soundtrail.playback.SleepTimerMode
 import java.util.Locale
 
-private enum class SettingsSection(val label: String) {
+internal enum class SettingsSection(val label: String) {
     ALL("All"),
     DISPLAY_AUDIO("Display & Audio"),
     SOURCES("Sources"),
@@ -79,6 +79,7 @@ internal fun SettingsScreen(
     assistant: AssistantActions,
     sleepTimer: SleepTimerActions,
     insights: InsightsActions,
+    initialSection: SettingsSection = SettingsSection.ALL,
     onBack: () -> Unit,
     onLocate: () -> Unit,
     onSelectSearchProvider: (MusicProvider) -> Unit,
@@ -87,7 +88,6 @@ internal fun SettingsScreen(
     onConnectJellyfin: (String, String, String) -> Unit,
     onDisconnectJellyfin: () -> Unit,
     onOpenJellyfin: () -> Unit,
-    onOpenLists: () -> Unit,
     onOpenInsights: () -> Unit,
     backupBusy: Boolean,
     onExportBackup: () -> Unit,
@@ -116,7 +116,7 @@ internal fun SettingsScreen(
     onSetShowAlbumCovers: (Boolean) -> Unit,
     onNotice: (String) -> Unit
 ) {
-    var section by rememberSaveable { mutableStateOf(SettingsSection.ALL) }
+    var section by rememberSaveable(initialSection) { mutableStateOf(initialSection) }
     var offlineAudioManagerOpen by rememberSaveable { mutableStateOf(false) }
     var confirmClearOfflineAudio by rememberSaveable { mutableStateOf(false) }
     var confirmClearHistory by rememberSaveable { mutableStateOf(false) }
@@ -263,7 +263,7 @@ internal fun SettingsScreen(
             AutomationsSettingsCard(
                 state = state,
                 lists = lists,
-                onOpenLists = onOpenLists
+                onNotice = onNotice
             )
         }
 
@@ -704,8 +704,9 @@ private fun LocationSettingsCard(
 private fun AutomationsSettingsCard(
     state: AppState,
     lists: ListsActions,
-    onOpenLists: () -> Unit
+    onNotice: (String) -> Unit
 ) {
+    var creatingRule by rememberSaveable { mutableStateOf(false) }
     SurfaceCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -726,19 +727,20 @@ private fun AutomationsSettingsCard(
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
-            TextButton(onClick = onOpenLists) {
-                Text("Manage", color = Palette.primary)
+            TextButton(onClick = { creatingRule = !creatingRule }) {
+                Text(if (creatingRule) "Close" else "+ New", color = Palette.primary)
             }
         }
-        if (state.automations.isEmpty()) {
+        if (state.automations.isEmpty() && !creatingRule) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "Create place, GPS-motion (walking, running, driving), or time-window triggers " +
-                    "on the Lists tab.",
+                "Point a playlist at a saved place, GPS motion (walking, running, driving), or " +
+                    "a time window. Triggers cool down for 15 minutes; location stays on-device.",
                 color = Palette.muted,
                 style = MaterialTheme.typography.labelMedium
             )
-        } else {
+        }
+        if (state.automations.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             state.automations.forEach { rule ->
                 val playlistName = state.playlists
@@ -750,6 +752,17 @@ private fun AutomationsSettingsCard(
                     onDelete = { lists.onDeleteRule(rule.id) }
                 )
             }
+        }
+        if (creatingRule) {
+            Spacer(Modifier.height(10.dp))
+            RuleForm(
+                state = state,
+                onNotice = onNotice,
+                onSave = { rule ->
+                    lists.onSaveRule(rule)
+                    creatingRule = false
+                }
+            )
         }
     }
 }

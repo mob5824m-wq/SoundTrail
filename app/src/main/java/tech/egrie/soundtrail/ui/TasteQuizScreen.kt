@@ -286,7 +286,7 @@ internal fun TasteQuizScreen(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "You can change or clear all of this later from the Mood tab.",
+                "You can change or clear all of this later in Settings.",
                 color = Palette.muted, style = MaterialTheme.typography.labelMedium
             )
             if (entry) {

@@ -163,7 +163,7 @@ class RecoveryKeyProtectionTest {
         )
         assertTrue(
             "and must tell the listener to save it before leaving this device",
-            viewModel.contains("Save the recovery key shown on the Connect tab")
+            viewModel.contains("Save the recovery key shown in Settings")
         )
     }
 

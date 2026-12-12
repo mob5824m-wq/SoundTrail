@@ -55,10 +55,14 @@ class AppSettingsTest {
                 elements.contains("contentDescription = \"Settings\"")
         )
         assertTrue(
-            "SoundtrailApp must provide LocalOpenSettings and render SettingsScreen",
+            "SoundtrailApp must provide LocalOpenSettings and render SettingsScreen without a separate Connect tab",
             app.contains("LocalOpenSettings provides openSettingsAction") &&
                 app.contains("SettingsScreen(") &&
-                app.contains("Tab.CONNECT -> Icons.Rounded.Link")
+                !app.contains("Tab.CONNECT")
+        )
+        assertFalse(
+            "ConnectionsScreen tab should be removed once consolidated into SettingsScreen",
+            MainSources.read("ui/MusicScreens.kt").contains("fun ConnectionsScreen(")
         )
 
         listOf(

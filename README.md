@@ -34,7 +34,7 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 | **Song lookup (TheAudioDB)** | Optional, free, no account. Looks up artist + title metadata (album, genre/mood tags) for prefilling pins or tagging untagged songs in mood mixes. |
 | **Mood AI (optional)** | Off by default. Supports **Ollama**, any **OpenAI-compatible** endpoint (OpenAI, OpenRouter, self-hosted), or **Google AI Studio** over HTTPS. Always asks explicit approval naming the provider and normalized endpoint before sending your mood prompt. Your library never leaves the phone. |
 | **Cloud sync (optional)** | End-to-end encrypted (AES-256-GCM) two-way sync for pins, playlists, and automations using a user-held 256-bit recovery key. Points to `https://soundtrail.duckdns.org` by default or any self-hosted instance (`server/`). HTTPS only. |
-| **ListenBrainz (optional)** | Off by default. Paste your user token in **Settings → ListenBrainz** (or **Connect**) to submit finished listens (50% or 4 min) and optional `playing_now` updates, with an offline retry queue and rate-limit backoff. |
+| **ListenBrainz (optional)** | Off by default. Paste your user token in **Settings → ListenBrainz** to submit finished listens (50% or 4 min) and optional `playing_now` updates, with an offline retry queue and rate-limit backoff. |
 
 ---
 
@@ -105,7 +105,7 @@ cd server
 python3 run.py
 ```
 
-Place it behind a TLS reverse proxy (see [`server/README.md`](server/README.md) and [`server/Caddyfile.example`](server/Caddyfile.example)), then enter your `https://` URL in **Settings → Cloud sync** (or **Connect → Cloud sync**). The server also writes automatic integrity-checked SQLite snapshots under `server/data/backups`.
+Place it behind a TLS reverse proxy (see [`server/README.md`](server/README.md) and [`server/Caddyfile.example`](server/Caddyfile.example)), then enter your `https://` URL in **Settings → Cloud sync**. The server also writes automatic integrity-checked SQLite snapshots under `server/data/backups`.
 
 ---
 

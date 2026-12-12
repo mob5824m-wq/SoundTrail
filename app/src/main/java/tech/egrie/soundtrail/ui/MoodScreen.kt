@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -148,7 +149,11 @@ internal data class MoodActions(
 )
 
 @Composable
-internal fun MoodScreen(state: AppState, actions: MoodActions, onNotice: (String) -> Unit) {
+internal fun MoodScreen(
+    state: AppState,
+    actions: MoodActions,
+    onOpenSettings: () -> Unit = {}
+) {
     val mood = state.mood
 
     Column(
@@ -167,9 +172,6 @@ internal fun MoodScreen(state: AppState, actions: MoodActions, onNotice: (String
             color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
         )
         Spacer(Modifier.height(14.dp))
-
-        TasteCard(state, actions)
-        Spacer(Modifier.height(12.dp))
 
         MoodInputCard(mood, actions, jellyfinConnected = state.jellyfinConnected)
         Spacer(Modifier.height(12.dp))
@@ -198,18 +200,20 @@ internal fun MoodScreen(state: AppState, actions: MoodActions, onNotice: (String
                 Text("Nothing to play from your library yet", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Pins and playlist songs are what a mix is built from. Search your Jellyfin " +
-                        "server on the Search tab and pin what fits, or attach audio you already own.",
+                    "Pins and playlist songs are what a mix is built from. Search YouTube Music " +
+                        "or your Jellyfin server on the Search tab and pin what fits, or attach " +
+                        "audio you already own.",
                     color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
                 )
             }
             Spacer(Modifier.height(10.dp))
         }
 
-        MoodTagLookupCard(mood, actions)
-        Spacer(Modifier.height(10.dp))
-
-        MoodReadingCard(mood, actions, onNotice)
+        TextButton(onClick = onOpenSettings) {
+            Icon(Icons.Rounded.Settings, null, tint = Palette.lilac, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Mood AI, taste quiz & tag settings", color = Palette.lilac)
+        }
         Spacer(Modifier.height(24.dp))
     }
 }

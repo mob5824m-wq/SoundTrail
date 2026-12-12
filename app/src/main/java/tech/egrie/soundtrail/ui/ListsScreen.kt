@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -93,13 +94,15 @@ data class ListsActions(
 )
 
 @Composable
-internal fun ListsScreen(state: AppState, actions: ListsActions, onNotice: (String) -> Unit) {
+internal fun ListsScreen(
+    state: AppState,
+    actions: ListsActions,
+    onNotice: (String) -> Unit,
+    onOpenSettings: () -> Unit = {}
+) {
     var openPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
-    var creatingRule by rememberSaveable { mutableStateOf(false) }
     var newPlaylistName by rememberSaveable { mutableStateOf("") }
     var newPlaylistPlace by rememberSaveable { mutableStateOf("") }
-    var offlineAudioManagerOpen by rememberSaveable { mutableStateOf(false) }
-    var confirmClearOfflineAudio by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 20.dp),
@@ -110,23 +113,13 @@ internal fun ListsScreen(state: AppState, actions: ListsActions, onNotice: (Stri
             BrandHeader()
 
             Spacer(Modifier.height(20.dp))
-            Eyebrow("PLAYLISTS & AUTOMATIONS")
+            Eyebrow("PLAYLISTS")
             Spacer(Modifier.height(5.dp))
             Text("Your music lists", style = MaterialTheme.typography.headlineLarge)
             Spacer(Modifier.height(4.dp))
-            Text("Create playlists and set place or time triggers.",
+            Text("Create playlists, link a playlist to a destination place, or attach offline audio.",
                 color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Offline audio · ${formatAudioStorage(state.audioStorageBytes)} on this device",
-                    modifier = Modifier.weight(1f), color = Palette.muted,
-                    style = MaterialTheme.typography.labelMedium)
-                TextButton(onClick = { offlineAudioManagerOpen = true }) {
-                    Text("Manage", color = Palette.lilac)
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            WatchCard(state, actions)
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(12.dp))
         }
         val openList = openPlaylistId?.let { id -> state.playlists.firstOrNull { it.id == id } }
         if (openList != null) {
@@ -147,7 +140,7 @@ internal fun ListsScreen(state: AppState, actions: ListsActions, onNotice: (Stri
                     }
                     Spacer(Modifier.height(8.dp))
                     if (state.playlists.isEmpty()) {
-                        Text("No playlists yet. Make one, add songs, then point an automation at it.",
+                        Text("No playlists yet. Make one, add songs, or link it to a place.",
                             color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(12.dp))
                     }
@@ -200,79 +193,16 @@ internal fun ListsScreen(state: AppState, actions: ListsActions, onNotice: (Stri
                         newPlaylistPlace = ""
                     }, Modifier.fillMaxWidth(), enabled = newPlaylistName.isNotBlank())
                 }
-                Spacer(Modifier.height(6.dp))
             }
         }
         item {
-            SurfaceCard(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Schedule, null, tint = Palette.lilac, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(9.dp))
-                    Text("Automations", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { creatingRule = !creatingRule }) {
-                        Text(if (creatingRule) "Close" else "+ New", color = Palette.primary)
-                    }
-                }
-                if (state.automations.isEmpty() && !creatingRule) {
-                    Text("No automations yet. Point a playlist at a place, a way of moving, or a time window.",
-                        color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
-                }
-                state.automations.forEach { rule ->
-                    val playlistName = state.playlists.firstOrNull { it.id == rule.playlistId }?.name ?: "missing playlist"
-                    AutomationRow(rule, playlistName,
-                        onToggle = { actions.onSaveRule(rule.copy(enabled = !rule.enabled)) },
-                        onDelete = { actions.onDeleteRule(rule.id) })
-                }
-                if (creatingRule) {
-                    Spacer(Modifier.height(8.dp))
-                    RuleForm(state, onNotice, onSave = { rule ->
-                        actions.onSaveRule(rule)
-                        creatingRule = false
-                    })
-                }
+            TextButton(onClick = onOpenSettings) {
+                Icon(Icons.Rounded.Settings, null, tint = Palette.lilac, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Automations, location watch & offline storage", color = Palette.lilac)
             }
-            Spacer(Modifier.height(13.dp))
-            Text("Triggers cool down for 15 minutes; location stays on-device. Jellyfin downloads follow server permissions.",
-                color = Palette.muted, style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.height(27.dp))
+            Spacer(Modifier.height(24.dp))
         }
-    }
-    if (offlineAudioManagerOpen) {
-        OfflineAudioManagerDialog(
-            state = state,
-            onDismiss = { if (!state.offlineAudioBusy) offlineAudioManagerOpen = false },
-            onRemoveFile = actions.onRemoveOfflineFile,
-            onRequestClearAll = { confirmClearOfflineAudio = true }
-        )
-    }
-    if (confirmClearOfflineAudio) {
-        AlertDialog(
-            onDismissRequest = { if (!state.offlineAudioBusy) confirmClearOfflineAudio = false },
-            title = { Text("Remove all offline audio?") },
-            text = {
-                Text(
-                    "This deletes ${state.offlineAudioFiles.size} files " +
-                        "(${formatAudioStorage(state.audioStorageBytes)}) from this device. " +
-                        "Playlist songs and their online links stay; they just won't be available offline."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmClearOfflineAudio = false
-                        actions.onClearAllOfflineAudio()
-                    },
-                    enabled = !state.offlineAudioBusy
-                ) { Text("Remove all", color = Palette.coral) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { confirmClearOfflineAudio = false },
-                    enabled = !state.offlineAudioBusy
-                ) { Text("Cancel") }
-            },
-            containerColor = Palette.elevated
-        )
     }
 }
 
@@ -613,7 +543,7 @@ private fun AutomationRule.summary(playlistName: String): String {
 }
 
 @Composable
-private fun RuleForm(state: AppState, onNotice: (String) -> Unit, onSave: (AutomationRule) -> Unit) {
+internal fun RuleForm(state: AppState, onNotice: (String) -> Unit, onSave: (AutomationRule) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var playlistId by rememberSaveable { mutableStateOf("") }
     var menuOpen by rememberSaveable { mutableStateOf(false) }

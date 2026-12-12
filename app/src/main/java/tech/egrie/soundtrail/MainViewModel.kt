@@ -1974,7 +1974,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 it.copy(
                     results = emptyList(),
                     searchCollections = emptyList(),
-                    searchError = "Connect your Jellyfin server on the Connect tab to search its library."
+                    searchError = "Connect your Jellyfin server in Settings to search its library."
                 )
             }
             return
@@ -2590,7 +2590,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                         syncRollbackWarning = cloudSync.hasRollbackWarning
                     )
                 }
-                notify("Sync account created. Save the recovery key shown on the Connect tab before leaving this device.")
+                notify("Sync account created. Save the recovery key shown in Settings before leaving this device.")
             } catch (e: Exception) {
                 notify(e.message ?: "Could not create the sync account.")
             } finally {

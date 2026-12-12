@@ -207,7 +207,7 @@ class JellyfinService(context: Context) {
                 val body = readErrorBody(connection)
                 if (code == 401) {
                     disconnect()
-                    throw JellyfinException("Your Jellyfin session ended. Connect again on the Connect tab.")
+                    throw JellyfinException("Your Jellyfin session ended. Connect again in Settings.")
                 }
                 if (code == 403) throw JellyfinException("Jellyfin does not allow this account to download that item.")
                 val detail = runCatching { HttpResponse(code, body).detail() }.getOrDefault("")
@@ -342,7 +342,7 @@ class JellyfinService(context: Context) {
         if (response.code == 401) {
             // A revoked or expired token is useless; drop it so the UI stops claiming a session.
             disconnect()
-            throw JellyfinException("Your Jellyfin session ended. Connect again on the Connect tab.")
+            throw JellyfinException("Your Jellyfin session ended. Connect again in Settings.")
         }
         return response
     }

@@ -31,13 +31,11 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -103,8 +101,7 @@ internal data class PinDraft(
 }
 
 private enum class Tab(val label: String) {
-    HOME("Explore"), SEARCH("Search"), ASK("Ask"), MOOD("Mood"), PINS("Pins"), LISTS("Lists"),
-    CONNECT("Connect")
+    HOME("Explore"), SEARCH("Search"), ASK("Ask"), MOOD("Mood"), PINS("Pins"), LISTS("Lists")
 }
 
 private data class PinWithDistance(val pin: MusicPin, val distanceMeters: Double?)
@@ -214,7 +211,12 @@ internal fun SoundtrailApp(
     var showTrailCreator by rememberSaveable { mutableStateOf(false) }
     var showInsights by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.ALL) }
     var showSleepTimer by rememberSaveable { mutableStateOf(false) }
+    fun openSettingsAt(target: SettingsSection = SettingsSection.ALL) {
+        settingsSection = target
+        showSettings = true
+    }
     var insightsVersion by remember { mutableStateOf(0) }
     var pendingDelete by remember { mutableStateOf<MusicPin?>(null) }
     val snackbars = remember { SnackbarHostState() }
@@ -276,7 +278,7 @@ internal fun SoundtrailApp(
     }
 
     val openSettingsAction: (() -> Unit)? =
-        if (showSettings || state.taste.open) null else ({ showSettings = true })
+        if (showSettings || state.taste.open) null else ({ openSettingsAt(SettingsSection.ALL) })
     CompositionLocalProvider(
         LocalShowAlbumCovers provides state.showAlbumCovers,
         LocalOpenSettings provides openSettingsAction
@@ -376,6 +378,7 @@ internal fun SoundtrailApp(
                     }),
                     sleepTimer = sleepTimer,
                     insights = insights,
+                    initialSection = settingsSection,
                     onBack = { showSettings = false },
                     onLocate = onLocate,
                     onSelectSearchProvider = onSelectSearchProvider,
@@ -388,10 +391,6 @@ internal fun SoundtrailApp(
                     onConnectJellyfin = onConnectJellyfin,
                     onDisconnectJellyfin = onDisconnectJellyfin,
                     onOpenJellyfin = onOpenJellyfin,
-                    onOpenLists = {
-                        showSettings = false
-                        tab = Tab.LISTS
-                    },
                     onOpenInsights = {
                         insightsVersion += 1
                         showInsights = true
@@ -432,7 +431,7 @@ internal fun SoundtrailApp(
                 )
                 Tab.SEARCH -> MusicSearchScreen(
                     state, onSearch,
-                    onConnect = { tab = Tab.CONNECT },
+                    onConnect = { openSettingsAt(SettingsSection.SOURCES) },
                     onSelectTrack = { draft = PinDraft(title = it.title, artist = it.artist, url = it.url) },
                     onPlayTrack = onPlayTrack,
                     onLookup = onLookup,
@@ -466,42 +465,16 @@ internal fun SoundtrailApp(
                     assistant.copy(onOpenMood = { tab = Tab.MOOD }),
                     onNotice
                 )
-                Tab.MOOD -> MoodScreen(state, mood, onNotice)
-                Tab.LISTS -> ListsScreen(state, lists, onNotice)
-                Tab.CONNECT -> ConnectionsScreen(
-                    state,
-                    onConnectJellyfin, onDisconnectJellyfin, onOpenJellyfin,
-                    onOpenYouTubeMusicSearch = {
-                        onSelectSearchProvider(MusicProvider.YOUTUBE_MUSIC)
-                        tab = Tab.SEARCH
-                    },
-                    onSetYouTubePreferredClient = onSetYouTubePreferredClient,
-                    backupBusy = backupBusy,
-                    onExportBackup = onExportBackup,
-                    onImportBackup = onImportBackup,
-                    managedBackups = managedBackups,
-                    syncBusy = state.syncBusy,
-                    onCreateCloudSyncAccount = onCreateCloudSyncAccount,
-                    onSignInCloudSync = onSignInCloudSync,
-                    onUnlockCloudSync = onUnlockCloudSync,
-                    onSyncCloudData = onSyncCloudData,
-                    onShowCloudRecoveryKey = onShowCloudRecoveryKey,
-                    onCopyRecoveryKey = onCopyRecoveryKey,
-                    onForgetCloudRecoveryKey = onForgetCloudRecoveryKey,
-                    onDismissCloudRecoveryKey = onDismissCloudRecoveryKey,
-                    onSetCloudSyncAutoEnabled = onSetCloudSyncAutoEnabled,
-                    onLoadSyncSessions = onLoadSyncSessions,
-                    onSignOutSyncSession = onSignOutSyncSession,
-                    onChangeSyncPassword = onChangeSyncPassword,
-                    onRepushSyncJournal = onRepushSyncJournal,
-                    onDisconnectCloudSync = onDisconnectCloudSync,
-                    onDeleteCloudSyncAccount = onDeleteCloudSyncAccount,
-                    onSetListenBrainzEnabled = onSetListenBrainzEnabled,
-                    onSetListenBrainzNowPlaying = onSetListenBrainzNowPlaying,
-                    onSaveListenBrainzToken = onSaveListenBrainzToken,
-                    onClearListenBrainzPending = onClearListenBrainzPending,
-                    onDisconnectListenBrainz = onDisconnectListenBrainz,
-                    onSetShowAlbumCovers = onSetShowAlbumCovers
+                Tab.MOOD -> MoodScreen(
+                    state = state,
+                    actions = mood,
+                    onOpenSettings = { openSettingsAt(SettingsSection.MOOD_AI) }
+                )
+                Tab.LISTS -> ListsScreen(
+                    state = state,
+                    actions = lists,
+                    onNotice = onNotice,
+                    onOpenSettings = { openSettingsAt(SettingsSection.VOICE_PLACES) }
                 )
             }
         }
@@ -547,7 +520,6 @@ private fun BottomTabs(selected: Tab, onSelect: (Tab) -> Unit) {
                 Tab.MOOD -> Icons.Rounded.Favorite
                 Tab.PINS -> Icons.Rounded.Bookmark
                 Tab.LISTS -> Icons.Rounded.QueueMusic
-                Tab.CONNECT -> Icons.Rounded.Link
             }
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(16.dp))

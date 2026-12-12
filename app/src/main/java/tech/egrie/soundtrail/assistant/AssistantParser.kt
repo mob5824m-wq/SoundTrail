@@ -174,6 +174,52 @@ internal object AssistantParser {
 
     private val leadingPlaceArticle = Regex("^(?:the|my|a|an)\\s+", RegexOption.IGNORE_CASE)
 
+    private val communityPlaylistPhrase = Regex(
+        "\\b(?:(?:a|an|the|some)\\s+)?community\\s+playlists?\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val leadingTopicConnector = Regex(
+        "^(?:for|about|of|called|named|with|like|the|a|an|some)\\s+",
+        RegexOption.IGNORE_CASE
+    )
+    private val trailingTopicNoise = Regex(
+        "\\s+(?:please|right\\s+now|now)\\s*$",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Extracts the search topic when the listener asks for a community playlist (for example,
+     * "play a chill lofi community playlist" or "find a community playlist for studying"), or
+     * null when the sentence is an ordinary song, mood, or destination request.
+     */
+    fun communityPlaylist(spoken: String): String? {
+        val said = normalise(spoken)
+        if (said.isEmpty()) return null
+        var body = wakePrefix.replace(said, "").trim()
+        if (body.isEmpty() || !communityPlaylistPhrase.containsMatchIn(body)) return null
+        val provider = onProviderSuffix.find(body)?.let { match ->
+            body = body.removeRange(match.range).trim()
+            providerHints.firstOrNull { it.first == match.groupValues[1].lowercase() }?.second
+        }
+        // Community playlists come from YouTube Music's public catalogue, never a Jellyfin server.
+        if (provider == MusicProvider.JELLYFIN) return null
+        var topic = stripLeadIns(body)
+        topic = communityPlaylistPhrase.replace(topic, " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trim(':', '-', '"', '\'', ' ')
+        var changed = true
+        while (changed) {
+            val next = trailingTopicNoise.replace(
+                leadingTopicConnector.replace(topic, "").trim(),
+                ""
+            ).trim().trim(':', '-', '"', '\'', ' ')
+            changed = next != topic
+            topic = next
+        }
+        return topic.takeIf { it.isNotBlank() }
+    }
+
     /**
      * Extracts the destination when the listener says they are heading to a place (e.g.
      * "I'm on my way to the gym", "heading to work", "play my playlist for the beach"),

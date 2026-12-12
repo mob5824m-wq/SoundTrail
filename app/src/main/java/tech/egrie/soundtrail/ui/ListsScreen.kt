@@ -72,6 +72,7 @@ import tech.egrie.soundtrail.data.Playlist
 import tech.egrie.soundtrail.data.PlaylistItem
 import tech.egrie.soundtrail.integrations.MusicLinkParser
 import tech.egrie.soundtrail.integrations.MusicProvider
+import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
 import java.time.LocalTime
 import java.util.Locale
 import java.util.UUID
@@ -99,6 +100,8 @@ data class ListsActions(
 internal fun ListsScreen(
     state: AppState,
     actions: ListsActions,
+    communityPlaylists: CommunityPlaylistActions,
+    onRequestSavePlaylist: (YouTubeMusicCollection, String?) -> Unit,
     onNotice: (String) -> Unit,
     onOpenSettings: () -> Unit = {}
 ) {
@@ -119,7 +122,7 @@ internal fun ListsScreen(
             Spacer(Modifier.height(5.dp))
             Text("Your music lists", style = MaterialTheme.typography.headlineLarge)
             Spacer(Modifier.height(4.dp))
-            Text("Create playlists, link a playlist to a destination place, or attach offline audio.",
+            Text("Create playlists, search and use community playlists, link a list to a place, or attach offline audio.",
                 color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(12.dp))
         }
@@ -130,7 +133,16 @@ internal fun ListsScreen(
                     playlist = openList, state = state, actions = actions, onNotice = onNotice,
                     onBack = { openPlaylistId = null }
                 )
-                Spacer(Modifier.height(20.dp))
+            }
+            item {
+                CommunityPlaylistsCard(
+                    state = state,
+                    actions = communityPlaylists,
+                    onRequestSave = { collection -> onRequestSavePlaylist(collection, openList.id) },
+                    initiallyExpanded = false,
+                    targetPlaylistName = openList.name
+                )
+                Spacer(Modifier.height(12.dp))
             }
         } else {
             item {
@@ -195,6 +207,14 @@ internal fun ListsScreen(
                         newPlaylistPlace = ""
                     }, Modifier.fillMaxWidth(), enabled = newPlaylistName.isNotBlank())
                 }
+            }
+            item {
+                CommunityPlaylistsCard(
+                    state = state,
+                    actions = communityPlaylists,
+                    onRequestSave = { collection -> onRequestSavePlaylist(collection, null) },
+                    initiallyExpanded = state.playlists.isEmpty()
+                )
             }
         }
         item {
@@ -510,8 +530,8 @@ private fun PlaylistDetailCard(
             title = ""; artist = ""; url = ""
         }, Modifier.fillMaxWidth(), enabled = title.isNotBlank())
         Spacer(Modifier.height(8.dp))
-        Text("All songs play directly in Soundtrail. A Jellyfin song uses your server's " +
-            "authenticated stream; ♪ attaches audio you already own, which plays with no server at all.",
+        Text("All songs play directly in Soundtrail — add songs from a community playlist below, " +
+            "stream from YouTube Music or your Jellyfin server, or tap ♪ to attach audio you own.",
             color = Palette.muted, style = MaterialTheme.typography.labelMedium)
     }
 }

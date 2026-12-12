@@ -12,7 +12,7 @@ Features:
 * Song lookup: TheAudioDB finds exact artist, album and genre details with no account. Metadata only — it never provides audio.
 * Backups: automatic on-device snapshots (the newest 10 are kept), plus JSON export and import.
 * Optional end-to-end encrypted cloud sync, using the public server or your own self-hosted one. See and sign out your other devices, change your password, and let the session renew itself before it expires.
-* YouTube Music: search it with no account or sign-in and play the result inside the app. A public YouTube Music playlist can be imported, song by song, into a playlist of your own. A track is saved as an opaque id; the stream is resolved when you press play, never downloaded for keeps. When YouTube refuses a track (age, region, a bot check), the app says so instead of working around it.
+* YouTube Music & community playlists: search songs, artists, albums, and listener-made community playlists with no account or sign-in. Stream a community playlist right away, browse it to pin individual songs, or save a snapshot linked to a place or merged into your own playlist. Tracks store only an opaque id; streams resolve on demand and are never downloaded for keeps. Refusals (age, region, bot check) are reported plainly, never bypassed.
 * ListenBrainz scrobbling, off by default: paste your own token and switch it on to submit what you play. A listen counts after half the track or four minutes; listens made offline wait on disk and are sent later. Your token stays on the device.
 * Android Auto: browse your pins and playlists and play them in the car.
 

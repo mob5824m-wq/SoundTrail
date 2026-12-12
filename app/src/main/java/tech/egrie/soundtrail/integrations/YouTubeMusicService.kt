@@ -8,20 +8,49 @@ import tech.egrie.soundtrail.integrations.youtube.YtStream
 import tech.egrie.soundtrail.integrations.youtube.YtTrack
 import java.io.IOException
 
+/** Which YouTube Music playlist shelf a playlist search queries. */
+enum class YouTubeMusicPlaylistScope(val label: String) {
+    /** Listener-curated public playlists (`MODE_COMMUNITY`). */
+    COMMUNITY("Community"),
+    /** Both community and editorial playlists, with community playlists listed first. */
+    ALL("All public"),
+    /** Editorial / featured YouTube Music playlists (`MODE_PLAYLISTS`). */
+    FEATURED("Featured")
+}
+
 /**
- * A YouTube Music playlist (or album) found by search, ready to be imported into the app's own
- * playlist store.
+ * A YouTube Music playlist (or album) found by search, ready to be played, previewed, or saved
+ * into the app's own playlist store.
  *
  * [browseId] is kept in the same opaque form the InnerTube layer will accept back — the `VL…`
- * browse id — because it is only ever handed straight to that layer. It is deliberately not
- * persisted: what an import keeps is the songs, as ordinary `ytmusic:track:` links.
+ * browse id — because it is only ever handed straight to that layer. Neither [browseId] nor
+ * [thumbnailUrl] is persisted: what an import keeps is the songs, as ordinary `ytmusic:track:`
+ * links.
  */
 data class YouTubeMusicCollection(
     val browseId: String,
     val title: String,
-    /** The channel or uploader the playlist belongs to; may be blank. */
-    val author: String
-)
+    /** The curator, channel, or uploader the playlist belongs to; may be blank. */
+    val author: String,
+    /** Track count reported by search when available, or 0 when unknown until opened. */
+    val trackCount: Int = 0,
+    /** Secondary metadata reported by search (such as song count or plays), when present. */
+    val subtitle: String = "",
+    /** True when returned from YouTube Music's community-playlists shelf. */
+    val isCommunity: Boolean = false,
+    /** Validated HTTPS YouTube thumbnail URL (in-memory only, never persisted). */
+    val thumbnailUrl: String = ""
+) {
+    /** Concise human-readable summary combining community badge, curator, and track count. */
+    fun metadataLine(): String = buildList {
+        if (isCommunity) add("Community")
+        if (author.isNotBlank()) add(author)
+        when {
+            subtitle.isNotBlank() -> add(subtitle)
+            trackCount > 0 -> add("$trackCount ${if (trackCount == 1) "song" else "songs"}")
+        }
+    }.distinct().joinToString(" · ")
+}
 
 /** One song from a YouTube Music playlist, as an importable row. */
 data class YouTubeMusicPlaylistTrack(
@@ -225,27 +254,85 @@ class YouTubeMusicService(context: Context) {
     }
 
     /**
-     * Playlists that match a search, for import.
+     * Public YouTube Music playlists that match a search — defaulting to listener-curated
+     * community playlists ([YouTubeMusicPlaylistScope.COMMUNITY]).
      *
-     * Only public playlists come back: the InnerTube layer is unauthenticated, so a private or
-     * sign-in-only playlist is simply not in the results. What is returned here is still only a
-     * citation — nothing is imported until the listener picks one and the songs are fetched.
+     * Also accepts a pasted public playlist ID (`PL…` / `VLPL…`) or playlist link directly in
+     * [query], opening its header summary on demand without persisting any web URL.
      */
-    suspend fun searchPlaylists(query: String): List<YouTubeMusicCollection> =
+    suspend fun searchPlaylists(
+        query: String,
+        scope: YouTubeMusicPlaylistScope = YouTubeMusicPlaylistScope.COMMUNITY
+    ): List<YouTubeMusicCollection> =
         withContext(Dispatchers.IO) {
-            if (query.isBlank()) return@withContext emptyList()
-            api.search(query.trim().take(120), YouTubeMusicApi.MODE_PLAYLISTS)
-                .mapNotNull { item ->
-                    val browseId = item.id?.trim().orEmpty()
-                    if (!item.isPlaylist || browseId.length < 5) return@mapNotNull null
-                    YouTubeMusicCollection(
-                        browseId = browseId,
-                        title = item.title?.trim().orEmpty().ifBlank { "Untitled playlist" }.take(120),
-                        author = item.author?.trim().orEmpty().take(120)
-                    )
+            val clean = query.trim().take(200)
+            if (clean.isBlank()) return@withContext emptyList()
+            val directBrowseId = YouTubeMusicApi.extractPlaylistBrowseId(clean)
+            if (directBrowseId.isNotEmpty()) {
+                val summary = api.browsePlaylistSummary(directBrowseId)
+                return@withContext listOfNotNull(toCollection(summary, isCommunity = true))
+            }
+            val searchTerm = clean.take(120)
+            when (scope) {
+                YouTubeMusicPlaylistScope.COMMUNITY ->
+                    searchPlaylistsByMode(searchTerm, YouTubeMusicApi.MODE_COMMUNITY, isCommunity = true)
+                YouTubeMusicPlaylistScope.FEATURED ->
+                    searchPlaylistsByMode(searchTerm, YouTubeMusicApi.MODE_PLAYLISTS, isCommunity = false)
+                YouTubeMusicPlaylistScope.ALL -> {
+                    val out = LinkedHashMap<String, YouTubeMusicCollection>()
+                    var primaryError: IOException? = null
+                    val community = try {
+                        searchPlaylistsByMode(searchTerm, YouTubeMusicApi.MODE_COMMUNITY, isCommunity = true)
+                    } catch (error: IOException) {
+                        primaryError = error
+                        emptyList()
+                    }
+                    for (entry in community) {
+                        out[entry.browseId] = entry
+                    }
+                    val featured = try {
+                        searchPlaylistsByMode(searchTerm, YouTubeMusicApi.MODE_PLAYLISTS, isCommunity = false)
+                    } catch (error: IOException) {
+                        if (out.isEmpty() && primaryError != null) throw primaryError
+                        if (out.isEmpty()) throw error
+                        emptyList()
+                    }
+                    for (entry in featured) {
+                        if (!out.containsKey(entry.browseId)) {
+                            out[entry.browseId] = entry
+                        }
+                    }
+                    if (out.isEmpty() && primaryError != null) throw primaryError
+                    out.values.toList()
                 }
-                .distinctBy { it.browseId }
+            }
         }
+
+    private fun searchPlaylistsByMode(
+        query: String,
+        mode: String,
+        isCommunity: Boolean
+    ): List<YouTubeMusicCollection> =
+        api.search(query, mode)
+            .mapNotNull { item -> toCollection(item, isCommunity) }
+            .distinctBy { it.browseId }
+
+    private fun toCollection(item: YtTrack?, isCommunity: Boolean): YouTubeMusicCollection? {
+        if (item == null) return null
+        val browseId = YouTubeMusicApi.normalizePlaylistBrowseId(item.id?.trim().orEmpty())
+        if (!item.isPlaylist || browseId.length < 5) return null
+        val rawThumb = item.thumbnailUrl?.trim().orEmpty()
+        val validThumb = rawThumb.takeIf(CoverArtPolicy::isAllowedYouTubeThumbnail).orEmpty()
+        return YouTubeMusicCollection(
+            browseId = browseId,
+            title = item.title?.trim().orEmpty().ifBlank { "Untitled playlist" }.take(120),
+            author = item.author?.trim().orEmpty().take(120),
+            trackCount = item.trackCount.coerceAtLeast(0),
+            subtitle = item.subtitle?.trim().orEmpty().take(120),
+            isCommunity = isCommunity,
+            thumbnailUrl = validThumb
+        )
+    }
 
     /**
      * The songs inside a playlist, in the order YouTube Music lists them.
@@ -258,14 +345,16 @@ class YouTubeMusicService(context: Context) {
     suspend fun playlistTracks(browseId: String): List<YouTubeMusicPlaylistTrack> =
         withContext(Dispatchers.IO) {
             val collection = YtTrack().apply {
-                id = browseId.trim()
+                id = YouTubeMusicApi.normalizePlaylistBrowseId(browseId.trim())
                 kind = YtTrack.KIND_PLAYLIST
             }
+            val coverArt = CoverArtLoader.shared(appContext)
             api.browseCollection(collection).mapNotNull { track ->
                 val videoId = track.id?.trim().orEmpty()
                 // A playlist entry can be a longer-than-11 character id; only a real video id
                 // can be turned into a stored ytmusic:track: link.
                 if (!YouTubeMusicRef.isVideoId(videoId)) return@mapNotNull null
+                coverArt.hintYouTubeThumbnail(videoId, track.thumbnailUrl)
                 YouTubeMusicPlaylistTrack(
                     videoId = videoId,
                     title = track.title?.trim().orEmpty().ifBlank { "Unknown track" }.take(120),

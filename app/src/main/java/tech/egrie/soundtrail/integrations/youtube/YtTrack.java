@@ -12,6 +12,8 @@ public final class YtTrack {
     public String title = "";
     public String author = "";
     public String album = "";
+    public String subtitle = "";
+    public int trackCount = 0;
     public String durationText = "";
     public long durationSec = 0L;
     public String thumbnailUrl = "";

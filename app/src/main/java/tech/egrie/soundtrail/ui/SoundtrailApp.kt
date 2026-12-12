@@ -84,6 +84,7 @@ import tech.egrie.soundtrail.integrations.TrackResult
 import tech.egrie.soundtrail.taste.TasteAnswers
 import tech.egrie.soundtrail.taste.TasteQuiz
 import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
+import tech.egrie.soundtrail.integrations.YouTubeMusicPlaylistScope
 import tech.egrie.soundtrail.playback.NowPlaying
 import tech.egrie.soundtrail.playback.SleepTimerState
 import java.io.Serializable
@@ -203,8 +204,13 @@ internal fun SoundtrailApp(
     onSearchYouTubeMusic: suspend (String) -> List<TrackResult>,
     onSearchAddresses: suspend (String, Boolean) -> List<AddressMatch>,
     onNotice: (String) -> Unit,
+    onPlaylistQueryChange: (String) -> Unit = {},
+    onSelectPlaylistScope: (YouTubeMusicPlaylistScope) -> Unit = {},
     onSearchPlaylists: (String) -> Unit,
-    onImportPlaylist: (YouTubeMusicCollection) -> Unit,
+    onPlayCommunityPlaylist: (YouTubeMusicCollection, Int) -> Unit = { _, _ -> },
+    onOpenPlaylistPreview: (YouTubeMusicCollection) -> Unit = {},
+    onClosePlaylistPreview: () -> Unit = {},
+    onImportPlaylist: (YouTubeMusicCollection, String, String?) -> Unit,
     onClearPlaylistSearch: () -> Unit,
     onSelectFilter: (MusicSearchFilter) -> Unit,
     onOpenCollection: (JellyfinCollection) -> Unit,
@@ -227,6 +233,31 @@ internal fun SoundtrailApp(
     }
     var insightsVersion by remember { mutableStateOf(0) }
     var pendingDelete by remember { mutableStateOf<MusicPin?>(null) }
+    var pendingSavePlaylist by remember { mutableStateOf<Pair<YouTubeMusicCollection, String?>?>(null) }
+    val communityPlaylistActions = remember(
+        onPlaylistQueryChange,
+        onSelectPlaylistScope,
+        onSearchPlaylists,
+        onClearPlaylistSearch,
+        onPlayCommunityPlaylist,
+        onOpenPlaylistPreview,
+        onClosePlaylistPreview,
+        onImportPlaylist
+    ) {
+        CommunityPlaylistActions(
+            onQueryChange = onPlaylistQueryChange,
+            onSelectScope = onSelectPlaylistScope,
+            onSearch = onSearchPlaylists,
+            onClear = onClearPlaylistSearch,
+            onPlay = onPlayCommunityPlaylist,
+            onOpenPreview = onOpenPlaylistPreview,
+            onClosePreview = onClosePlaylistPreview,
+            onImport = onImportPlaylist,
+            onPinTrack = { track ->
+                draft = PinDraft(title = track.title, artist = track.artist, url = track.url)
+            }
+        )
+    }
     val snackbars = remember { SnackbarHostState() }
     LaunchedEffect(messages) { messages.collectLatest { snackbars.showSnackbar(it) } }
     LaunchedEffect(incomingDraft?.nonce) {
@@ -291,6 +322,27 @@ internal fun SoundtrailApp(
             onPlayOnce = { onAnswerArrivalPrompt(true, false) },
             onAlwaysPlay = { onAnswerArrivalPrompt(true, true) },
             onDismiss = { onAnswerArrivalPrompt(false, false) }
+        )
+    }
+
+    if (state.previewPlaylist != null) {
+        CommunityPlaylistPreviewDialog(
+            state = state,
+            actions = communityPlaylistActions,
+            onRequestSave = { collection -> pendingSavePlaylist = collection to null }
+        )
+    }
+
+    pendingSavePlaylist?.let { (collection, targetPlaylistId) ->
+        UseCommunityPlaylistDialog(
+            collection = collection,
+            state = state,
+            defaultTargetPlaylistId = targetPlaylistId,
+            onConfirm = { place, chosenTargetId ->
+                onImportPlaylist(collection, place, chosenTargetId)
+                pendingSavePlaylist = null
+            },
+            onDismiss = { pendingSavePlaylist = null }
         )
     }
 
@@ -458,14 +510,15 @@ internal fun SoundtrailApp(
                     onConnect = { openSettingsAt(SettingsSection.SOURCES) },
                     onSelectTrack = { draft = PinDraft(title = it.title, artist = it.artist, url = it.url) },
                     onPlayTrack = onPlayTrack,
+                    communityPlaylists = communityPlaylistActions,
+                    onRequestSavePlaylist = { collection ->
+                        pendingSavePlaylist = collection to null
+                    },
                     onLookup = onLookup,
                     // TheAudioDB answers with words only, so a match starts a pin with the title
                     // and artist filled in; the song itself is then chosen from the server.
                     onSelectLookup = { draft = PinDraft(title = it.title, artist = it.artist) },
                     onSelectProvider = onSelectSearchProvider,
-                    onSearchPlaylists = onSearchPlaylists,
-                    onImportPlaylist = onImportPlaylist,
-                    onClearPlaylistSearch = onClearPlaylistSearch,
                     onSelectFilter = onSelectFilter,
                     onOpenCollection = onOpenCollection
                 )
@@ -499,6 +552,10 @@ internal fun SoundtrailApp(
                 Tab.LISTS -> ListsScreen(
                     state = state,
                     actions = lists,
+                    communityPlaylists = communityPlaylistActions,
+                    onRequestSavePlaylist = { collection, targetPlaylistId ->
+                        pendingSavePlaylist = collection to targetPlaylistId
+                    },
                     onNotice = onNotice,
                     onOpenSettings = { openSettingsAt(SettingsSection.VOICE_PLACES) }
                 )

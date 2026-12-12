@@ -264,4 +264,28 @@ class AssistantParserTest {
         assertNull(AssistantParser.destination("Play"))
     }
 
+    // ----- "play a … community playlist": community playlist voice/text requests -----
+
+    @Test
+    fun `community playlist requests extract the topic cleanly`() {
+        val cases = mapOf(
+            "play a chill lofi community playlist" to "chill lofi",
+            "Hey Soundtrail, find me a community playlist for studying" to "studying",
+            "put on a 90s hip hop community playlist on YouTube Music" to "90s hip hop",
+            "search community playlists for late night drive" to "late night drive",
+            "community playlist: rainy coffee shop" to "rainy coffee shop"
+        )
+        cases.forEach { (said, expected) ->
+            assertEquals(said, expected, AssistantParser.communityPlaylist(said))
+        }
+    }
+
+    @Test
+    fun `non-community or jellyfin playlist requests are not claimed as youtube community playlists`() {
+        assertNull(AssistantParser.communityPlaylist("play my gym playlist"))
+        assertNull(AssistantParser.communityPlaylist("I'm on my way to the community center"))
+        assertNull(AssistantParser.communityPlaylist("play a chill community playlist on Jellyfin"))
+        assertNull(AssistantParser.communityPlaylist("play a community playlist"))
+    }
+
 }

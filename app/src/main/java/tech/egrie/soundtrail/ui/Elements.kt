@@ -101,6 +101,28 @@ internal fun rememberCoverBitmap(url: String?, localFile: String? = null): Image
 }
 
 /**
+ * Loads an ephemeral YouTube Music playlist cover thumbnail in memory while [LocalShowAlbumCovers]
+ * is on, returning null immediately (with zero network calls) when album covers are switched off.
+ */
+@Composable
+internal fun rememberYouTubeThumbnailBitmap(thumbnailUrl: String?): ImageBitmap? {
+    val showCovers = LocalShowAlbumCovers.current
+    if (!showCovers) return null
+    val context = LocalContext.current
+    val loader = remember(context) { CoverArtLoader.shared(context) }
+    val key = remember(thumbnailUrl) { CoverArtPolicy.youTubeThumbnailKey(thumbnailUrl) } ?: return null
+    var bitmap by remember(key, showCovers) {
+        mutableStateOf(loader.peekYouTubeThumbnail(thumbnailUrl)?.asImageBitmap())
+    }
+    LaunchedEffect(key, showCovers) {
+        if (bitmap == null) {
+            bitmap = loader.loadYouTubeThumbnail(thumbnailUrl)?.asImageBitmap()
+        }
+    }
+    return bitmap
+}
+
+/**
  * The app's mark and its name, at the top of every tab.
  *
  * The mark is the launcher icon's own drawable rather than a second, hand-drawn copy of it:

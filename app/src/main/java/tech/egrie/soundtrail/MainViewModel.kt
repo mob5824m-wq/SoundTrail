@@ -56,6 +56,8 @@ import tech.egrie.soundtrail.integrations.JellyfinCollection
 import tech.egrie.soundtrail.integrations.JellyfinRef
 import tech.egrie.soundtrail.integrations.JellyfinService
 import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
+import tech.egrie.soundtrail.integrations.YouTubeMusicPlaylistScope
+import tech.egrie.soundtrail.integrations.YouTubeMusicRef
 import tech.egrie.soundtrail.integrations.YouTubeMusicService
 import tech.egrie.soundtrail.integrations.MusicLink
 import tech.egrie.soundtrail.integrations.CoverArtLoader
@@ -132,12 +134,24 @@ internal data class AppState(
      * Separate from [results] because a collection is not a song: it opens rather than plays.
      */
     val searchCollections: List<JellyfinCollection> = emptyList(),
-    /** YouTube Music playlists matching [playlistQuery], for import. */
+    /** Last community-playlist query so Search and Lists share the same live finder state. */
+    val playlistQuery: String = "",
+    /** Which YouTube Music playlist shelf to search (defaults to listener-curated community playlists). */
+    val playlistScope: YouTubeMusicPlaylistScope = YouTubeMusicPlaylistScope.COMMUNITY,
+    /** YouTube Music playlists matching [playlistQuery], ready to play, preview, or save. */
     val playlistResults: List<YouTubeMusicCollection> = emptyList(),
     val playlistSearching: Boolean = false,
+    val playlistHasSearched: Boolean = false,
     val playlistSearchError: String? = null,
-    /** The browse id currently being turned into songs, so its row can show progress. */
+    /** The browse id currently being turned into saved playlist songs, so its row shows progress. */
     val playlistImporting: String? = null,
+    /** The browse id currently loading tracks for direct playback. */
+    val playlistPlaying: String? = null,
+    /** Community playlist currently opened for browsing tracks, playing from a track, or pinning. */
+    val previewPlaylist: YouTubeMusicCollection? = null,
+    val previewPlaylistTracks: List<TrackResult> = emptyList(),
+    val previewPlaylistLoading: Boolean = false,
+    val previewPlaylistError: String? = null,
     val lookupSearching: Boolean = false,
     val lookupResults: List<SongInfo> = emptyList(),
     val lookupError: String? = null,
@@ -946,6 +960,67 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             val sentence = PlacePlaylistMatcher.replySentence(destination, match)
             _state.update { it.copy(assistant = it.assistant.copy(input = "")) }
             answer(sentence, match?.hits.orEmpty(), said)
+            return
+        }
+        AssistantParser.communityPlaylist(said)?.let { topic ->
+            _state.update {
+                it.copy(
+                    assistant = it.assistant.copy(
+                        thinking = true, input = "", question = said, reply = null, hits = emptyList()
+                    )
+                )
+            }
+            viewModelScope.launch {
+                try {
+                    val playlistsFound = youTubeMusic.searchPlaylists(
+                        topic,
+                        YouTubeMusicPlaylistScope.COMMUNITY
+                    )
+                    var chosen: YouTubeMusicCollection? = null
+                    var chosenTracks: List<TrackResult> = emptyList()
+                    for (candidate in playlistsFound.take(3)) {
+                        val loaded = runCatching { loadPlaylistTrackResults(candidate.browseId) }
+                            .getOrDefault(emptyList())
+                        if (loaded.isNotEmpty()) {
+                            chosen = candidate
+                            chosenTracks = loaded
+                            break
+                        }
+                    }
+                    if (chosen == null || chosenTracks.isEmpty()) {
+                        answer(
+                            "No playable community playlist matched \u201C$topic\u201D.",
+                            emptyList(),
+                            said
+                        )
+                        return@launch
+                    }
+                    val hits = chosenTracks.map { track ->
+                        AssistantHit(
+                            title = track.title,
+                            artist = track.artist,
+                            provider = MusicProvider.YOUTUBE_MUSIC,
+                            detail = "Community \u00b7 ${chosen.title}",
+                            url = track.url
+                        )
+                    }
+                    hub.play(hits.map { it.toQueueEntry() }, 0)
+                    val curator = chosen.author.takeIf { it.isNotBlank() }?.let { " by $it" }.orEmpty()
+                    answer(
+                        "Playing community playlist \u201C${chosen.title}\u201D$curator (${hits.size} ${if (hits.size == 1) "song" else "songs"}).",
+                        hits,
+                        said
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    answer(
+                        e.message ?: "YouTube Music could not be searched for community playlists.",
+                        emptyList(),
+                        said
+                    )
+                }
+            }
             return
         }
         val request = AssistantParser.parse(said)
@@ -2087,36 +2162,73 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    // ----- YouTube Music playlists, and importing one into the app's own playlists -----
+    // ----- YouTube Music community & public playlists: search, preview, play, and save -----
+
+    fun setPlaylistQuery(query: String) {
+        _state.update { it.copy(playlistQuery = query.take(200)) }
+    }
+
+    fun setPlaylistScope(scope: YouTubeMusicPlaylistScope) {
+        val current = _state.value
+        if (current.playlistScope == scope) return
+        _state.update {
+            it.copy(
+                playlistScope = scope,
+                playlistResults = emptyList(),
+                playlistSearchError = null
+            )
+        }
+        if (current.playlistHasSearched && current.playlistQuery.isNotBlank() && !current.playlistSearching) {
+            searchYouTubePlaylists(current.playlistQuery, scope)
+        }
+    }
 
     /**
-     * Finds YouTube Music playlists by name, so one can be imported.
+     * Finds public YouTube Music playlists by keyword (or pasted playlist ID/link), defaulting to
+     * listener-curated community playlists ([YouTubeMusicPlaylistScope.COMMUNITY]).
      *
      * This searches a public catalogue only: the InnerTube layer sends no credentials, so a
-     * private or sign-in-only playlist never appears. Results are a citation, not an import —
-     * nothing is stored until [importYouTubePlaylist] runs.
+     * private or sign-in-only playlist never appears. Results can be played straight away,
+     * previewed track by track, or saved as a local snapshot.
      */
-    fun searchYouTubePlaylists(query: String) {
+    fun searchYouTubePlaylists(
+        query: String = _state.value.playlistQuery,
+        scope: YouTubeMusicPlaylistScope = _state.value.playlistScope
+    ) {
         if (_state.value.playlistSearching) return
-        val clean = query.trim()
+        val clean = query.trim().take(200)
         if (clean.isEmpty()) {
-            _state.update { it.copy(playlistResults = emptyList(), playlistSearchError = null) }
+            _state.update {
+                it.copy(
+                    playlistQuery = "",
+                    playlistHasSearched = false,
+                    playlistResults = emptyList(),
+                    playlistSearchError = null
+                )
+            }
             return
         }
         _state.update {
-            it.copy(playlistSearching = true, playlistResults = emptyList(), playlistSearchError = null)
+            it.copy(
+                playlistQuery = clean,
+                playlistScope = scope,
+                playlistSearching = true,
+                playlistHasSearched = true,
+                playlistResults = emptyList(),
+                playlistSearchError = null
+            )
         }
         viewModelScope.launch {
             try {
-                val playlists = youTubeMusic.searchPlaylists(clean)
-                _state.update { it.copy(playlistResults = playlists) }
+                val found = youTubeMusic.searchPlaylists(clean, scope)
+                _state.update { it.copy(playlistResults = found) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _state.update {
                     it.copy(
                         playlistSearchError = e.message
-                            ?: "YouTube Music could not be searched for playlists."
+                            ?: "YouTube Music could not be searched for community playlists."
                     )
                 }
             } finally {
@@ -2127,12 +2239,144 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun clearYouTubePlaylistSearch() {
         _state.update {
-            it.copy(playlistResults = emptyList(), playlistSearchError = null, playlistImporting = null)
+            it.copy(
+                playlistQuery = "",
+                playlistHasSearched = false,
+                playlistResults = emptyList(),
+                playlistSearchError = null,
+                playlistImporting = null,
+                previewPlaylist = null,
+                previewPlaylistTracks = emptyList(),
+                previewPlaylistLoading = false,
+                previewPlaylistError = null
+            )
+        }
+    }
+
+    /** Opens a community playlist's track list so songs can be browsed, played, or pinned. */
+    fun openYouTubePlaylistPreview(collection: YouTubeMusicCollection) {
+        val current = _state.value
+        if (current.previewPlaylist?.browseId == collection.browseId &&
+            (current.previewPlaylistLoading || current.previewPlaylistTracks.isNotEmpty())
+        ) {
+            return
+        }
+        _state.update {
+            it.copy(
+                previewPlaylist = collection,
+                previewPlaylistTracks = emptyList(),
+                previewPlaylistLoading = true,
+                previewPlaylistError = null
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val tracks = loadPlaylistTrackResults(collection.browseId)
+                _state.update { state ->
+                    if (state.previewPlaylist?.browseId != collection.browseId) state
+                    else state.copy(
+                        previewPlaylistTracks = tracks,
+                        previewPlaylistError = if (tracks.isEmpty()) {
+                            "Nothing in \u201C${collection.title}\u201D can be played here."
+                        } else null
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { state ->
+                    if (state.previewPlaylist?.browseId != collection.browseId) state
+                    else state.copy(
+                        previewPlaylistError = e.message
+                            ?: "Could not load tracks for \u201C${collection.title}\u201D."
+                    )
+                }
+            } finally {
+                _state.update { state ->
+                    if (state.previewPlaylist?.browseId != collection.browseId) state
+                    else state.copy(previewPlaylistLoading = false)
+                }
+            }
+        }
+    }
+
+    fun closeYouTubePlaylistPreview() {
+        _state.update {
+            it.copy(
+                previewPlaylist = null,
+                previewPlaylistTracks = emptyList(),
+                previewPlaylistLoading = false,
+                previewPlaylistError = null
+            )
         }
     }
 
     /**
-     * Imports the songs of one YouTube Music playlist into a playlist of the app's own.
+     * Queues and plays a community playlist directly in Soundtrail's unified player without
+     * requiring the listener to save a copy to Lists first.
+     */
+    fun playYouTubePlaylist(collection: YouTubeMusicCollection, startIndex: Int = 0) {
+        if (_state.value.playlistPlaying == collection.browseId) return
+        _state.update { it.copy(playlistPlaying = collection.browseId) }
+        viewModelScope.launch {
+            try {
+                val tracks = reuseOrLoadPlaylistTracks(collection.browseId)
+                if (tracks.isEmpty()) {
+                    notify("Nothing in \u201C${collection.title}\u201D can be played here.")
+                    return@launch
+                }
+                val entries = tracks.map { track ->
+                    QueueEntry(
+                        mediaId = LibraryMedia.song(track.url),
+                        title = track.title,
+                        artist = track.artist,
+                        subtitle = collection.title,
+                        provider = MusicProvider.YOUTUBE_MUSIC,
+                        url = track.url
+                    )
+                }
+                val safeIndex = startIndex.coerceIn(0, entries.lastIndex)
+                hub.play(entries, safeIndex)
+                notify(
+                    "Playing \u201C${collection.title}\u201D (${entries.size} ${if (entries.size == 1) "song" else "songs"})."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notify(e.message ?: "That community playlist could not be played.")
+            } finally {
+                _state.update { state ->
+                    if (state.playlistPlaying == collection.browseId) state.copy(playlistPlaying = null)
+                    else state
+                }
+            }
+        }
+    }
+
+    private suspend fun reuseOrLoadPlaylistTracks(browseId: String): List<TrackResult> {
+        val current = _state.value
+        if (current.previewPlaylist?.browseId == browseId && current.previewPlaylistTracks.isNotEmpty()) {
+            return current.previewPlaylistTracks
+        }
+        return loadPlaylistTrackResults(browseId)
+    }
+
+    private suspend fun loadPlaylistTrackResults(browseId: String): List<TrackResult> =
+        youTubeMusic.playlistTracks(browseId).mapNotNull { track ->
+            val link = YouTubeMusicRef.link(track.videoId) ?: return@mapNotNull null
+            TrackResult(
+                title = track.title,
+                artist = track.artist.ifBlank { "Unknown artist" },
+                url = link.url,
+                provider = MusicProvider.YOUTUBE_MUSIC,
+                durationMs = track.durationMs
+            )
+        }.distinctBy { it.url }
+
+    /**
+     * Imports the songs of one YouTube Music playlist into a playlist of the app's own — optionally
+     * linking it to [rawPlace] (for "On my way", pin arrival prompts, and automations) or merging
+     * additively into an existing playlist [targetPlaylistId].
      *
      * The import is additive and repeatable: [PlaylistImporter] derives each row's id from its
      * link, so importing the same playlist twice adds only what is new, and songs the listener
@@ -2143,53 +2387,84 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
      * is not followed: later changes to it are not mirrored, which is why the app says so when the
      * import finishes rather than implying a subscription.
      */
-    fun importYouTubePlaylist(collection: YouTubeMusicCollection) {
+    fun importYouTubePlaylist(
+        collection: YouTubeMusicCollection,
+        rawPlace: String = "",
+        targetPlaylistId: String? = null
+    ) {
         if (rejectMutationWhileSyncing()) return
         if (_state.value.playlistImporting != null) return
+        val cleanPlace = rawPlace.trim().take(80)
         _state.update { it.copy(playlistImporting = collection.browseId) }
         viewModelScope.launch {
             try {
-                val sources = youTubeMusic.playlistTracks(collection.browseId).map {
+                val sources = reuseOrLoadPlaylistTracks(collection.browseId).map {
                     ImportTrack(
                         title = it.title,
                         artist = it.artist,
-                        link = "ytmusic:track:${it.videoId}",
+                        link = it.url,
                         durationMs = it.durationMs
                     )
                 }
                 if (PlaylistImporter.rows(sources).isEmpty) {
-                    notify("Nothing in \"${collection.title}\" can be played here.")
+                    notify("Nothing in \u201C${collection.title}\u201D can be played here.")
                     return@launch
                 }
                 val current = _state.value.playlists
-                val existing = current.firstOrNull {
-                    it.name.equals(collection.title.trim(), ignoreCase = true)
+                val existing = if (targetPlaylistId != null) {
+                    val found = current.firstOrNull { it.id == targetPlaylistId }
+                    if (found == null) {
+                        notify("That playlist no longer exists.")
+                        return@launch
+                    }
+                    found
+                } else {
+                    current.firstOrNull {
+                        it.name.equals(collection.title.trim(), ignoreCase = true)
+                    }
                 }
                 val name = existing?.name ?: PlaylistImporter.importedName(
                     collection.title, MusicProvider.YOUTUBE_MUSIC, current
                 )
+                val resolvedPlace = when {
+                    cleanPlace.isNotEmpty() -> cleanPlace
+                    existing != null -> existing.place
+                    else -> ""
+                }
                 val playlist = existing ?: Playlist(
                     id = UUID.randomUUID().toString(),
                     name = name,
                     items = emptyList(),
-                    createdAt = System.currentTimeMillis()
+                    createdAt = System.currentTimeMillis(),
+                    place = resolvedPlace
                 )
                 // Merge against what the playlist already holds, so a second import of the same
                 // source adds only the songs that are new to it.
                 val merged = PlaylistImporter.rows(sources, existing = playlist.items)
-                val filled = playlist.copy(items = playlist.items + merged.items)
+                val filled = playlist.copy(
+                    items = playlist.items + merged.items,
+                    place = resolvedPlace
+                )
                 val updated = if (existing == null) current + filled
                 else current.map { if (it.id == filled.id) filled else it }
                 playlists.replaceAll(updated)
                 _state.update { it.copy(playlists = updated) }
+                hub.notifyLibraryChanged()
                 recordCloudSyncChanges()
                 val added = merged.items.size
+                val placeChanged = existing != null && cleanPlace.isNotEmpty() && existing.place != cleanPlace
+                val placeNote = if (cleanPlace.isNotEmpty()) " (linked to $cleanPlace)" else ""
                 notify(
                     when {
-                        added == 0 -> "\"$name\" already has every song in \"${collection.title}\"."
-                        added == 1 -> "Added 1 song from \"${collection.title}\" to $name."
-                        else -> "Added $added songs from \"${collection.title}\" to $name. " +
-                            "Later changes to the YouTube playlist are not mirrored."
+                        added == 0 && placeChanged ->
+                            "\u201C$name\u201D already had every song and is now linked to $cleanPlace."
+                        added == 0 ->
+                            "\u201C$name\u201D already has every song in \u201C${collection.title}\u201D."
+                        added == 1 ->
+                            "Added 1 song from \u201C${collection.title}\u201D to $name$placeNote."
+                        else ->
+                            "Added $added songs from \u201C${collection.title}\u201D to $name$placeNote. " +
+                                "Later changes to the YouTube playlist are not mirrored."
                     }
                 )
             } catch (e: CancellationException) {

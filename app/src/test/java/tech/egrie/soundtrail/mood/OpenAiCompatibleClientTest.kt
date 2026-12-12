@@ -3,9 +3,11 @@ package tech.egrie.soundtrail.mood
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tech.egrie.soundtrail.MainSources
 import java.net.ConnectException
 
 /**
@@ -69,155 +71,65 @@ class OpenAiCompatibleClientTest {
         assertNull(MoodAiUrls.normalizeOpenAi("https://api.openai.com/v1/../admin"))
     }
 
-    @Test fun `Arena's portal catalog is read the way its own setup script reads it`() {
-        // The portal hands its setup script {"gatewayUrl": …, "data": [ … ]}, the same "data"
-        // array an OpenAI-compatible /models answers with — so one parser reads both.
-        val catalog = JSONObject().apply {
-            put("gatewayUrl", "https://api.preview.arena.ai")
-            put(
-                "data",
-                JSONArray()
-                    .put(
-                        JSONObject().apply {
-                            put("id", "coding-router-preview")
-                            put("arena_type", "direct")
-                            put("name", "(Arena) Coding Router")
-                        }
-                    )
-                    .put(
-                        JSONObject().apply {
-                            put("id", "claude-max-v0")
-                            put("arena_type", "direct")
-                            put("name", "Claude Max")
-                        }
-                    )
-            )
-        }
-        assertEquals(
-            listOf("coding-router-preview", "claude-max-v0"),
-            MoodAiParser.parseOpenAiModels(catalog.toString())
-        )
-    }
-
-    @Test fun `rows that are not callable models are skipped, as Arena's script skips them`() {
-        val catalog = JSONObject().apply {
-            put(
-                "data",
-                JSONArray()
-                    // A routing row: the router chooses, so there is nothing to call directly.
-                    .put(JSONObject().put("id", "routing-row").put("arena_type", "routing"))
-                    // Arena's own entry, which its script also refuses to offer.
-                    .put(JSONObject().put("id", "exo").put("arena_type", "direct"))
-                    .put(JSONObject().put("id", "claude-coding-router-preview").put("arena_type", "direct"))
-            )
-        }
-        assertEquals(
-            listOf("claude-coding-router-preview"),
-            MoodAiParser.parseOpenAiModels(catalog.toString())
-        )
-        // An ordinary endpoint's list is untouched: no arena_type, no Arena rules.
-        val plain = "{\"data\":[{\"id\":\"exo\"},{\"id\":\"gpt-4o-mini\"}]}"
-        assertEquals(listOf("exo", "gpt-4o-mini"), MoodAiParser.parseOpenAiModels(plain))
-    }
-
-    @Test fun `the router alias follows the key, the way Arena's script follows it`() {
-        // Preferred first, whichever of the four the key actually has.
-        assertEquals(
-            "coding-router-preview",
-            MoodAiUrls.arenaRouterFrom(listOf("claude-max-v0", "coding-router-preview", "gpt-4o"))
-        )
-        assertEquals("claude-max-v0", MoodAiUrls.arenaRouterFrom(listOf("claude-max-v0", "gpt-4o")))
-        assertEquals("claude-coding-router-preview", MoodAiUrls.arenaRouterFrom(listOf("claude-coding-router-preview")))
-        assertEquals("max-v0", MoodAiUrls.arenaRouterFrom(listOf("max-v0")))
-        // No router alias at all leaves the choice to the listener.
-        assertNull(MoodAiUrls.arenaRouterFrom(listOf("gpt-4o", "some-model")))
-        assertNull(MoodAiUrls.arenaRouterFrom(emptyList()))
-    }
-
     @Test fun `the names the endpoint uses are shown, and the ids are still what is sent`() {
-        // Arena's own list, as its portal and gateway write it: the id a request must name, and
-        // the name every list Arena shows a person uses instead.
         val body = JSONObject().apply {
             put(
                 "data",
                 JSONArray()
                     .put(
                         JSONObject().apply {
-                            put("id", "coding-router-preview")
-                            put("name", "(Arena) Coding Router")
-                            put("arena_type", "direct")
+                            put("id", "anthropic/claude-3.5-sonnet")
+                            put("name", "Anthropic: Claude 3.5 Sonnet")
                         }
                     )
                     .put(
                         JSONObject().apply {
-                            put("id", "claude-fable-5-1")
-                            put("name", "(Arena) Claude Fable 5.1")
+                            put("id", "meta-llama/llama-3.1-70b-instruct")
+                            put("name", "Meta: Llama 3.1 70B Instruct")
                         }
                     )
                     // A server with nothing to add: name repeats id, which is not a label.
                     .put(JSONObject().put("id", "plain-model").put("name", "plain-model"))
-                    // A row with no name at all, and one that is not callable at all.
+                    // A row with no name at all.
                     .put(JSONObject().put("id", "bare-model"))
-                    .put(
-                        JSONObject().apply {
-                            put("id", "routing-row")
-                            put("name", "(Arena) Routing")
-                            put("arena_type", "routing")
-                        }
-                    )
             )
         }.toString()
         val labels = MoodAiParser.parseOpenAiModelLabels(body)
-        assertEquals("(Arena) Coding Router", labels["coding-router-preview"])
-        assertEquals("(Arena) Claude Fable 5.1", labels["claude-fable-5-1"])
+        assertEquals("Anthropic: Claude 3.5 Sonnet", labels["anthropic/claude-3.5-sonnet"])
+        assertEquals("Meta: Llama 3.1 70B Instruct", labels["meta-llama/llama-3.1-70b-instruct"])
         assertNull(labels["plain-model"])
         assertNull(labels["bare-model"])
-        assertNull(labels["routing-row"])
-        // Whatever is shown, the ids are the request values and the skip rules still apply.
         assertEquals(
-            listOf("coding-router-preview", "claude-fable-5-1", "plain-model", "bare-model"),
+            listOf(
+                "anthropic/claude-3.5-sonnet",
+                "meta-llama/llama-3.1-70b-instruct",
+                "plain-model",
+                "bare-model"
+            ),
             MoodAiParser.parseOpenAiModels(body)
         )
-        // And an endpoint that reports no names has no labels, rather than labels equal to ids.
         assertTrue(
             MoodAiParser.parseOpenAiModelLabels("{\"data\":[{\"id\":\"gpt-4o-mini\"}]}").isEmpty()
         )
-    }
-
-    @Test fun `a key with no router alias falls back to the models it does have`() {
-        // A key can be enabled for named models and no router alias at all — the portal shows a
-        // list like Claude, GPT, Gemini, Kimi, and "Coding Router" unchecked. setup.sh falls back
-        // to models[0] there, and so does the app, rather than leaving an alias that will 404.
-        val named = listOf("claude-fable-5-1", "gpt-6-sol", "gemini-3.8-flash", "kimi-k3")
-        assertEquals("claude-fable-5-1", MoodAiUrls.arenaModelFrom(named))
-        assertNull(MoodAiUrls.arenaRouterFrom(named))
-        // With an alias present, the alias still wins, whichever position it is in.
-        assertEquals(
-            "coding-router-preview",
-            MoodAiUrls.arenaModelFrom(listOf("claude-fable-5-1", "coding-router-preview"))
-        )
-        assertNull(MoodAiUrls.arenaModelFrom(emptyList()))
-        assertTrue(MoodAiUrls.isArenaRouter("max-v0"))
-        assertTrue(!MoodAiUrls.isArenaRouter("claude-fable-5-1"))
-    }
-
-    @Test fun `Arena's gateway is an endpoint like any other, so its preset has to normalise cleanly`() {
-        val base = MoodAiUrls.normalizeOpenAi(MoodAiUrls.ARENA_BASE_URL)!!
-        assertEquals("https://api.preview.arena.ai/v1", base)
-        assertEquals("https://api.preview.arena.ai/v1/chat/completions", MoodAiUrls.openAiChatUrl(base))
-        assertEquals("https://api.preview.arena.ai/v1/models", MoodAiUrls.openAiModelsUrl(base))
-        assertTrue(MoodAiUrls.isArena(base))
-        // The alias Arena's portal documents survives the model-name sanitiser untouched.
-        assertEquals("coding-router-preview", MoodStore.sanitizeOpenAiModel(MoodAiUrls.ARENA_MODEL))
-        // And another endpoint's address is not mistaken for Arena's.
-        assertTrue(!MoodAiUrls.isArena(MoodAiUrls.normalizeOpenAi("api.openai.com")))
-        assertTrue(!MoodAiUrls.isArena(null))
     }
 
     @Test fun `the two routes this provider uses are built from the base`() {
         val base = MoodAiUrls.normalizeOpenAi("192.168.0.20:8000")!!
         assertEquals("https://192.168.0.20:8000/v1/chat/completions", MoodAiUrls.openAiChatUrl(base))
         assertEquals("https://192.168.0.20:8000/v1/models", MoodAiUrls.openAiModelsUrl(base))
+    }
+
+    @Test fun `Arena is not offered as an API source or preset`() {
+        listOf(
+            MainSources.read("mood/MoodAiProvider.kt"),
+            MainSources.read("mood/MoodAiService.kt"),
+            MainSources.read("ui/MoodScreen.kt"),
+            MainSources.read("MainViewModel.kt")
+        ).forEach { source ->
+            assertFalse("must not ship Arena URL", source.contains("arena.ai", ignoreCase = true))
+            assertFalse("must not ship Arena preset action", source.contains("useMoodArenaPreset"))
+            assertFalse("must not offer Use Arena button", source.contains("Use Arena"))
+        }
     }
 
     // ----- model names -----
@@ -327,64 +239,6 @@ class OpenAiCompatibleClientTest {
         )
         assertNull(MoodAiParser.openAiError("{\"detail\":\"nope\"}"))
         assertNull(MoodAiParser.openAiError("not json"))
-    }
-
-    @Test fun `a refusal about the app is told apart from a rejected key`() {
-        // Arena's free router is documented as serving its own harnesses only, so anything else
-        // is turned away with a code of its own. The sentence around it is Arena's to reword, so
-        // the code is the part that is read.
-        assertEquals(
-            "free_router_harness_restricted",
-            MoodAiParser.openAiHarnessRefusal(
-                "{\"error\":{\"code\":\"free_router_harness_restricted\"," +
-                    "\"message\":\"This key is limited to interactive Claude Code sessions.\"}}"
-            )
-        )
-        // Cowork, print mode and the Agent SDK get the other code, and `type` carries it too.
-        assertEquals(
-            "organization_client_restricted",
-            MoodAiParser.openAiHarnessRefusal(
-                "{\"error\":{\"type\":\"organization_client_restricted\",\"message\":\"Not enabled.\"}}"
-            )
-        )
-        // The code is matched case-insensitively, and at the top level as well.
-        assertEquals(
-            "free_router_harness_restricted",
-            MoodAiParser.openAiHarnessRefusal("{\"code\":\"FREE_ROUTER_HARNESS_RESTRICTED\"}")
-        )
-        // A bad key is not a harness refusal: that one keeps the advice about the key.
-        assertNull(
-            MoodAiParser.openAiHarnessRefusal(
-                "{\"error\":{\"message\":\"Incorrect API key provided: sk-***\"," +
-                    "\"type\":\"invalid_request_error\"}}"
-            )
-        )
-        assertNull(MoodAiParser.openAiHarnessRefusal("{\"detail\":\"nope\"}"))
-        assertNull(MoodAiParser.openAiHarnessRefusal("not json"))
-    }
-
-    @Test fun `a refused app is told the key is not the problem, and a refusal is not usage`() {
-        val sentence = MoodAiParser.describeOpenAiHarnessRefusal(
-            "https://api.preview.arena.ai/v1",
-            "free_router_harness_restricted",
-            "This key is limited to interactive Claude Code sessions."
-        )
-        assertTrue(sentence.contains("api.preview.arena.ai/v1"))
-        assertTrue(sentence.contains("free-router"))
-        assertTrue(sentence.contains("Claude Code"))
-        assertTrue(sentence.contains("usage"))
-        assertTrue(sentence.contains("workspace with API access"))
-        assertTrue(sentence.contains("This key is limited to interactive Claude Code sessions."))
-        assertTrue(sentence.contains("free_router_harness_restricted"))
-        // The advice stands on its own when Arena sent no sentence of its own.
-        val bare = MoodAiParser.describeOpenAiHarnessRefusal(
-            "https://api.preview.arena.ai/v1",
-            "organization_client_restricted",
-            null
-        )
-        assertTrue(bare.contains("workspace with API access"))
-        assertTrue(bare.contains("organization_client_restricted"))
-        assertTrue(!bare.contains("Arena said"))
     }
 
     @Test fun `an unreachable endpoint says what to check, and localhost is the phone`() {

@@ -18,7 +18,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tech.egrie.soundtrail.automation.AutomationRule
 import tech.egrie.soundtrail.automation.AutomationStore
+import tech.egrie.soundtrail.automation.HomePlace
 import tech.egrie.soundtrail.automation.LocationWatchService
+import tech.egrie.soundtrail.automation.PinArrivalDecision
+import tech.egrie.soundtrail.automation.PinArrivalPolicy
+import tech.egrie.soundtrail.automation.PinArrivalStateStore
+import tech.egrie.soundtrail.data.AppSettingsPolicy
+import tech.egrie.soundtrail.data.AppSettingsStore
 import tech.egrie.soundtrail.data.BackupContents
 import tech.egrie.soundtrail.data.BackupException
 import tech.egrie.soundtrail.data.BackupFormat
@@ -52,6 +58,8 @@ import tech.egrie.soundtrail.integrations.JellyfinService
 import tech.egrie.soundtrail.integrations.YouTubeMusicCollection
 import tech.egrie.soundtrail.integrations.YouTubeMusicService
 import tech.egrie.soundtrail.integrations.MusicLink
+import tech.egrie.soundtrail.integrations.CoverArtLoader
+import tech.egrie.soundtrail.integrations.CoverArtPolicy
 import tech.egrie.soundtrail.integrations.MusicLinkParser
 import tech.egrie.soundtrail.integrations.MusicProvider
 import tech.egrie.soundtrail.integrations.MusicSearchFilter
@@ -185,12 +193,25 @@ internal data class AppState(
     val assistant: AssistantUiState = AssistantUiState(),
     // ListenBrainz scrobbling (opt-in, off by default)
     val listenBrainzEnabled: Boolean = false,
+    val listenBrainzNowPlaying: Boolean = true,
     val listenBrainzTokenMasked: String = "",
     val listenBrainzUser: String = "",
     val listenBrainzConfigured: Boolean = false,
     val listenBrainzPending: Int = 0,
     val listenBrainzError: String = "",
-    val listenBrainzStatus: String = ""
+    val listenBrainzStatus: String = "",
+    /** True when album cover images should be loaded and shown across lists and playback. */
+    val showAlbumCovers: Boolean = CoverArtPolicy.DEFAULT_SHOW_ALBUM_COVERS,
+    /** Which InnerTube stream client to try first for YouTube Music ("auto" or a client key). */
+    val youTubePreferredClient: String = AppSettingsPolicy.DEFAULT_YOUTUBE_CLIENT,
+    /** True when arriving at a pin should send a playlist prompt (or auto-play if pre-approved). */
+    val pinArrivalAlerts: Boolean = AppSettingsPolicy.DEFAULT_PIN_ARRIVAL_ALERTS,
+    /** Active in-app prompt asking whether to play a place's playlist on arrival. */
+    val arrivalPrompt: PinArrivalDecision? = null,
+    /** On-device Home spot used to restrict time-based automations so they fire only at home. */
+    val homePlace: HomePlace? = null,
+    /** True when all time-window automations (without a separate custom place) require being at [homePlace]. */
+    val timeRulesOnlyAtHome: Boolean = AppSettingsPolicy.DEFAULT_TIME_RULES_ONLY_AT_HOME
 )
 
 /**
@@ -277,9 +298,8 @@ internal data class MoodUiState(
     /** Models that endpoint listed on the last check. */
     val openAiModels: List<String> = emptyList(),
     /**
-     * What the endpoint calls those models, when it gave names of its own — Arena lists the model
-     * a request must ask for (`coding-router-preview`) as `(Arena) Coding Router`. Display only:
-     * the id is what gets sent.
+     * Optional display labels reported by an OpenAI-compatible `/models` endpoint when `name`
+     * differs from `id`. Display only: the id is what gets sent.
      */
     val openAiModelLabels: Map<String, String> = emptyMap(),
     /**
@@ -337,12 +357,14 @@ internal data class PinInput(
     val place: String,
     val note: String,
     val url: String,
-    val point: GeoPoint?
+    val point: GeoPoint?,
+    val autoPlayOnArrival: Boolean = false
 )
 
 internal class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** The rolling snapshots; declared before the stores whose writes schedule them. */
     private val localBackups = ManagedBackupStore(application)
+    private val arrivalState = PinArrivalStateStore(application)
 
     // Every store write — a pin, a playlist edit, a sync merge, an import — schedules one
     // debounced managed snapshot. Individual call sites do not have to remember to.
@@ -381,6 +403,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
      * different song.
      */
     private val hub = PlaybackHub.shared(application)
+    private val coverArt = CoverArtLoader.shared(application)
+    private val appSettings = AppSettingsStore(application)
     private val moodPicks = MoodPickResolver(jellyfin, youTubeMusic)
 
     /**
@@ -418,6 +442,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             jellyfinServer = jellyfin.serverUrl,
             jellyfinName = jellyfin.userName,
             jellyfinServerName = jellyfin.serverName,
+            searchProvider = appSettings.searchProvider,
             managedBackups = ManagedBackupStatus(enabled = localBackups.enabled),
             syncServer = cloudSync.serverUrl,
             syncEffectiveServer = cloudSync.effectiveServerUrl,
@@ -445,13 +470,20 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 aiReady = moodAi.configured,
                 enrichEnabled = moodPrefs.tagLookupEnabled
             ),
+            assistant = AssistantUiState(speakReplies = appSettings.speakReplies),
             listenBrainzEnabled = scrobbles.settings().enabled,
+            listenBrainzNowPlaying = scrobbles.settings().announceNowPlaying,
             listenBrainzTokenMasked = scrobbles.settings().maskedToken(),
             listenBrainzUser = scrobbles.settings().userName,
             listenBrainzConfigured = scrobbles.settings().isConfigured(),
             listenBrainzPending = scrobbles.pendingCount(),
-            listenBrainzError = scrobbles.lastError,
+            listenBrainzError = scrobbles.lastError.ifBlank { scrobbles.nowPlayingError },
             listenBrainzStatus = scrobbles.currentTrackStatusMessage(),
+            showAlbumCovers = coverArt.enabled.value,
+            youTubePreferredClient = AppSettingsPolicy.normalizeYouTubeClient(youTubeMusic.preferredClient()),
+            pinArrivalAlerts = appSettings.pinArrivalAlerts,
+            homePlace = appSettings.homePlace,
+            timeRulesOnlyAtHome = appSettings.timeRulesOnlyAtHome,
             taste = tasteStore.profile().let { saved ->
                 TasteUiState(
                     completed = tasteStore.completed,
@@ -513,6 +545,21 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         refreshDeviceStatus()
         viewModelScope.launch {
             LocationWatchService.status.collect { live -> _state.update { it.copy(watchStatus = live) } }
+        }
+        viewModelScope.launch {
+            LocationWatchService.pinApprovalChanges.collect { changedPinId ->
+                val fresh = pins.all()
+                _state.update { current ->
+                    current.copy(
+                        pins = fresh,
+                        arrivalPrompt = current.arrivalPrompt?.takeUnless {
+                            it.pin.id == changedPinId || changedPinId in it.clusterPinIds
+                        }
+                    )
+                }
+                scheduleManagedBackup()
+                recordCloudSyncChanges()
+            }
         }
         // Playback lives in the hub, so the Mood tab follows the song that is playing rather
         // than owning a queue of its own: the mix that plays in the car lights up here too.
@@ -577,6 +624,12 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 val point = locationReader.locate()
                 _state.update { it.copy(location = point) }
                 advanceWalkModeIfArrived(point)
+                if (_state.value.walkModeTrailId == null &&
+                    _state.value.pinArrivalAlerts &&
+                    !watchRunning
+                ) {
+                    checkForegroundPinArrival(point)
+                }
                 notify("Location ready. Coordinates are used only for your saved pins and opt-in automations.")
             } catch (e: Exception) {
                 notify(e.message ?: "Couldn't find your location.")
@@ -838,6 +891,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     /** Whether answers are read out loud. Off means the reply is only on screen. */
     fun setAssistantSpeakReplies(enabled: Boolean) {
+        appSettings.speakReplies = enabled
         _state.update { it.copy(assistant = it.assistant.copy(speakReplies = enabled)) }
     }
 
@@ -1643,40 +1697,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     /**
-     * Fills in Arena's gateway. Arena publishes an OpenAI-compatible API, so it needs no provider
-     * of its own — only the address and the router alias its own portal documents. The key still
-     * has to come from the listener: it is created on Arena's Keys page and pasted into the field
-     * below, then **Find models** lists whatever that key is enabled for.
-     */
-    fun useMoodArenaPreset() {
-        moodPrefs.aiProvider = MoodAiProvider.OPENAI_COMPATIBLE
-        moodPrefs.openAiUrl = MoodAiUrls.ARENA_BASE_URL
-        moodPrefs.openAiModel = MoodAiUrls.ARENA_MODEL
-        _state.update {
-            it.copy(
-                mood = it.mood.copy(
-                    aiProvider = MoodAiProvider.OPENAI_COMPATIBLE,
-                    openAiUrl = moodPrefs.openAiUrl,
-                    openAiModel = moodPrefs.openAiModel,
-                    aiKeySet = moodPrefs.keySet(MoodAiProvider.OPENAI_COMPATIBLE),
-                    aiKeySaved = moodPrefs.keySet(MoodAiProvider.OPENAI_COMPATIBLE),
-                    ollamaModels = emptyList(),
-                    openAiModels = emptyList(),
-                    openAiModelLabels = emptyMap(),
-                    aiReady = moodAi.configured,
-                    aiNote = "Arena's gateway is filled in. Paste a key from the Keys page below, " +
-                        "then press Test: on Arena that sends one short reading as well, because " +
-                        "a model list proves nothing there. Arena's free-router keys are issued " +
-                        "for its own coding harnesses (Claude Code, the Code tab in Claude " +
-                        "Desktop, OpenCode) and are refused to everything else, this app " +
-                        "included; a key from a workspace with API access reads here."
-                )
-            )
-        }
-        notify("Arena (preview) filled in. Create a key on Arena's Keys page, paste it below, then press Test.")
-    }
-
-    /**
      * Asks the selected endpoint which models it has, so the listener picks instead of guessing:
      * the tags an Ollama server has pulled, or the ids an OpenAI-compatible endpoint lists. A
      * server that publishes no list is told apart from one that cannot be reached, because the
@@ -1709,10 +1729,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             runCatching { moodAi.listModels() }
                 .onSuccess { listing ->
                     val models = listing.models
-                    val before = _state.value.mood
-                    val adapted = modelAfterList(before, models)
-                    val swapped = openAi && adapted.isNotBlank() && adapted != before.openAiModel
-                    if (swapped) moodPrefs.openAiModel = adapted
                     _state.update {
                         it.copy(
                             mood = it.mood.copy(
@@ -1720,16 +1736,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                                 ollamaModels = if (openAi) it.mood.ollamaModels else models,
                                 openAiModels = if (openAi) models else it.mood.openAiModels,
                                 openAiModelLabels = if (openAi) listing.labels else it.mood.openAiModelLabels,
-                                openAiModel = if (openAi) moodPrefs.openAiModel else it.mood.openAiModel,
                                 aiNote = when {
-                                    swapped && MoodAiUrls.isArenaRouter(adapted) ->
-                                        "Arena: \u201C${before.openAiModel}\u201D is not enabled for " +
-                                            "this key, so \u201C$adapted\u201D is selected — the same " +
-                                            "choice Arena's own setup script makes."
-                                    swapped ->
-                                        "Arena: this key has no router alias, so \u201C$adapted\u201D " +
-                                            "is selected from the models it is enabled for — the " +
-                                            "same choice Arena's own setup script makes."
                                     models.isEmpty() && openAi ->
                                         "That endpoint answered but lists no models. Type the name " +
                                             "of the one you want — the app will still use it."
@@ -1775,24 +1782,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    /**
-     * The model to keep once a list has arrived. A model already in the list is kept as it is, and
-     * Ollama's tags are left alone — they were typed or tapped deliberately. Arena is the one case
-     * that changes on its own: a key may have any of Arena's router aliases enabled, and Arena's
-     * own setup script picks whichever the key actually has, so the app picks the same one rather
-     * than leaving an alias that would fail the first real request.
-     */
-    private fun modelAfterList(mood: MoodUiState, models: List<String>): String {
-        if (models.isEmpty() || models.any { it == mood.openAiModel }) return mood.openAiModel
-        if (mood.aiProvider != MoodAiProvider.OPENAI_COMPATIBLE) return mood.openAiModel
-        if (!MoodAiUrls.isArena(MoodAiUrls.normalizeOpenAi(mood.openAiUrl))) return mood.openAiModel
-        // A name the listener typed themselves is theirs to keep; only the preset alias is Arena's
-        // to move, and it is moved only when the key turned out not to have it.
-        val presetAlias = MoodAiUrls.isArenaRouter(mood.openAiModel)
-        if (mood.openAiModel.isNotBlank() && !presetAlias) return mood.openAiModel
-        return MoodAiUrls.arenaModelFrom(models) ?: mood.openAiModel
-    }
-
     /** Probes the selected provider and reports exactly what happened. */
     fun testMoodAi() {
         val mood = _state.value.mood
@@ -1805,9 +1794,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             notify(missingProviderSetting(mood.aiProvider))
             return
         }
-        // A test asks the endpoint to read a short sample mood too — on Arena, that request is
-        // the one its usage page counts — so it leaves the device for the same destination and
-        // needs the same answer before it is sent.
+        // A test probe leaves the device for the selected destination, so it asks for the same
+        // destination approval before anything is sent.
         val destination = MoodAiConsent.destination(
             mood.aiProvider, mood.ollamaUrl, mood.openAiUrl
         )
@@ -2024,7 +2012,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 it.copy(
                     results = emptyList(),
                     searchCollections = emptyList(),
-                    searchError = "Connect your Jellyfin server on the Connect tab to search its library."
+                    searchError = "Connect your Jellyfin server in Settings to search its library."
                 )
             }
             return
@@ -2059,6 +2047,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setSearchProvider(provider: MusicProvider) {
+        appSettings.searchProvider = provider
         _state.update {
             it.copy(
                 searchProvider = provider,
@@ -2563,7 +2552,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             _state.value.playlists.none { it.id == rule.playlistId } -> {
                 notify("Pick a playlist that still exists."); return false
             }
-            !rule.hasCondition -> { notify("Set a place, a motion, or a time window."); return false }
+            !rule.hasCondition -> { notify("Set a place, Home, a motion, or a time window."); return false }
+            rule.onlyAtHome && _state.value.homePlace == null -> {
+                notify("Set your Home location first before saving an \"Only at Home\" automation.")
+                return false
+            }
             rule.place != null && (rule.radiusMeters < 20.0 || rule.radiusMeters > 2000.0) -> {
                 notify("Trigger radius must be 20–2000 meters."); return false
             }
@@ -2639,7 +2632,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                         syncRollbackWarning = cloudSync.hasRollbackWarning
                     )
                 }
-                notify("Sync account created. Save the recovery key shown on the Connect tab before leaving this device.")
+                notify("Sync account created. Save the recovery key shown in Settings before leaving this device.")
             } catch (e: Exception) {
                 notify(e.message ?: "Could not create the sync account.")
             } finally {
@@ -3391,18 +3384,189 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             url = link.url,
             provider = link.provider,
             point = point,
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            autoPlayOnArrival = input.autoPlayOnArrival
         )
         return try {
             val updated = (_state.value.pins + pin).sortedByDescending { it.createdAt }
             pins.replaceAll(updated)
+            if (_state.value.location?.let { it.distanceTo(point) <= PinArrivalPolicy.EXIT_RADIUS_METERS } == true) {
+                arrivalState.markPresent(pin.id)
+            }
             _state.update { it.copy(pins = updated) }
             recordCloudSyncChanges()
-            notify("Pinned ${pin.title} to ${pin.place}.")
+            val suffix = if (pin.autoPlayOnArrival) " (pre-approved to always play on arrival)" else ""
+            notify("Pinned ${pin.title} to ${pin.place}$suffix.")
             true
         } catch (_: Exception) {
             notify("Couldn't save this pin. Please try again.")
             false
+        }
+    }
+
+    fun togglePinAutoPlay(id: String) {
+        if (rejectMutationWhileSyncing()) return
+        val currentPins = _state.value.pins
+        val target = currentPins.firstOrNull { it.id == id } ?: return
+        val nextApproved = !target.autoPlayOnArrival
+        try {
+            val updated = currentPins.map { pin ->
+                if (pin.id == id) pin.copy(autoPlayOnArrival = nextApproved) else pin
+            }
+            pins.replaceAll(updated)
+            _state.update { it.copy(pins = updated) }
+            recordCloudSyncChanges()
+            val label = if (PinArrivalPolicy.isGenericPlace(target.place)) target.title else target.place
+            if (nextApproved) {
+                val watchHint = if (watchRunning) "" else " Turn on Arrival watch to trigger automatically in the background."
+                notify("Pre-approved $label to always play on arrival.$watchHint")
+            } else {
+                notify("Soundtrail will ask before playing when you arrive at $label.")
+            }
+        } catch (_: Exception) {
+            notify("Couldn't update that pin.")
+        }
+    }
+
+    fun setPinArrivalAlerts(enabled: Boolean) {
+        appSettings.pinArrivalAlerts = enabled
+        _state.update {
+            it.copy(
+                pinArrivalAlerts = enabled,
+                arrivalPrompt = if (enabled) it.arrivalPrompt else null
+            )
+        }
+        notify(
+            if (enabled) "Pin arrival notifications enabled."
+            else "Pin arrival notifications turned off."
+        )
+    }
+
+    fun saveHomePlace(point: GeoPoint, label: String, radiusMeters: Double): Boolean {
+        if (!point.isValid()) {
+            notify("Pick an address, find your location, or enter valid Home coordinates.")
+            return false
+        }
+        if (!radiusMeters.isFinite() ||
+            radiusMeters !in HomePlace.MIN_RADIUS_METERS..HomePlace.MAX_RADIUS_METERS
+        ) {
+            notify("Home radius must be 20–2000 meters.")
+            return false
+        }
+        val cleanLabel = label.trim().ifBlank { HomePlace.DEFAULT_LABEL }.take(80)
+        val wasUnset = _state.value.homePlace == null
+        val home = HomePlace(point = point, label = cleanLabel, radiusMeters = radiusMeters)
+        appSettings.homePlace = home
+        val nextTimeOnly = if (wasUnset) {
+            appSettings.timeRulesOnlyAtHome = true
+            true
+        } else {
+            appSettings.timeRulesOnlyAtHome
+        }
+        _state.update {
+            it.copy(
+                homePlace = home,
+                timeRulesOnlyAtHome = nextTimeOnly
+            )
+        }
+        val note = if (nextTimeOnly) " Time-based triggers will fire only there." else ""
+        notify("Home set to ${home.label} (${home.radiusMeters.toInt()} m).$note")
+        return true
+    }
+
+    fun clearHomePlace() {
+        appSettings.homePlace = null
+        appSettings.timeRulesOnlyAtHome = false
+        _state.update { it.copy(homePlace = null, timeRulesOnlyAtHome = false) }
+        notify("Home location cleared. Time-based triggers are no longer restricted to Home.")
+    }
+
+    fun setTimeRulesOnlyAtHome(enabled: Boolean) {
+        val home = _state.value.homePlace
+        if (enabled && home == null) {
+            notify("Set your Home location first so Soundtrail knows where Home is.")
+            return
+        }
+        appSettings.timeRulesOnlyAtHome = enabled
+        _state.update { it.copy(timeRulesOnlyAtHome = enabled) }
+        val homeLabel = home?.label ?: HomePlace.DEFAULT_LABEL
+        notify(
+            if (enabled) "Time-based triggers will now go off only at $homeLabel."
+            else "Time-based triggers can now go off anywhere."
+        )
+    }
+
+    fun openArrivalPromptForPin(pinId: String) {
+        val current = _state.value
+        val allPins = current.pins.ifEmpty { pins.all() }
+        val target = allPins.firstOrNull { it.id == pinId } ?: return
+        val decision = PinArrivalPolicy.resolveForPin(
+            pin = target,
+            pins = allPins,
+            playlists = current.playlists,
+            automations = current.automations,
+            trails = current.trails,
+            autoPlayOverride = false
+        ) ?: return
+        _state.update { it.copy(arrivalPrompt = decision) }
+    }
+
+    fun answerArrivalPrompt(play: Boolean, alwaysApprove: Boolean = false) {
+        val prompt = _state.value.arrivalPrompt ?: return
+        _state.update { it.copy(arrivalPrompt = null) }
+        LocationWatchService.cancelArrivalNotification(getApplication(), prompt.pin.id)
+        if (alwaysApprove && !rejectMutationWhileSyncing()) {
+            val clusterSet = prompt.clusterPinIds.toSet()
+            val updated = _state.value.pins.map { pin ->
+                if (pin.id in clusterSet) pin.copy(autoPlayOnArrival = true) else pin
+            }
+            runCatching {
+                pins.replaceAll(updated)
+                _state.update { it.copy(pins = updated) }
+                recordCloudSyncChanges()
+            }
+        }
+        if (play || alwaysApprove) {
+            hub.play(prompt.entries, 0)
+            notify(
+                if (alwaysApprove) {
+                    "Playing ${prompt.playlistLabel} — pre-approved to always play on arrival."
+                } else {
+                    "Playing ${prompt.playlistLabel}."
+                }
+            )
+        }
+    }
+
+    private fun checkForegroundPinArrival(point: GeoPoint) {
+        val current = _state.value
+        val now = System.currentTimeMillis()
+        val nowPlaying = player.state.value
+        val activeIds = if (nowPlaying != null && (nowPlaying.playing || nowPlaying.buffering)) {
+            hub.queueState.value.entries.mapTo(HashSet()) { it.mediaId }
+        } else {
+            emptySet()
+        }
+        val outcome = PinArrivalPolicy.evaluate(
+            location = point,
+            pins = current.pins,
+            playlists = current.playlists,
+            automations = current.automations,
+            trails = current.trails,
+            previousInsidePinIds = arrivalState.insidePinIds(),
+            nowMs = now,
+            lastFiredAt = arrivalState::lastFiredAt,
+            activePlayingMediaIds = activeIds
+        )
+        arrivalState.saveInsidePinIds(outcome.insidePinIds)
+        val decision = outcome.decision ?: return
+        arrivalState.markFired(decision.clusterPinIds, now)
+        LocationWatchService.postArrivalNotification(getApplication(), decision)
+        if (decision.autoPlay) {
+            hub.play(decision.entries, 0)
+            notify(decision.notificationBody)
+        } else {
+            _state.update { it.copy(arrivalPrompt = decision) }
         }
     }
 
@@ -3426,11 +3590,12 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         _state.update {
             it.copy(
                 listenBrainzEnabled = s.enabled,
+                listenBrainzNowPlaying = s.announceNowPlaying,
                 listenBrainzTokenMasked = s.maskedToken(),
                 listenBrainzUser = s.userName,
                 listenBrainzConfigured = s.isConfigured(),
                 listenBrainzPending = scrobbles.pendingCount(),
-                listenBrainzError = scrobbles.lastError,
+                listenBrainzError = scrobbles.lastError.ifBlank { scrobbles.nowPlayingError },
                 listenBrainzStatus = scrobbles.currentTrackStatusMessage()
             )
         }
@@ -3440,6 +3605,17 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         scrobbles.settings().enabled = enabled
         if (enabled) scrobbles.flush()
         refreshListenBrainzState()
+    }
+
+    fun setListenBrainzNowPlaying(enabled: Boolean) {
+        scrobbles.settings().announceNowPlaying = enabled
+        refreshListenBrainzState()
+    }
+
+    fun clearListenBrainzPending() {
+        scrobbles.clearPending()
+        refreshListenBrainzState()
+        notify("Cleared queued ListenBrainz listens.")
     }
 
     fun saveListenBrainzToken(rawToken: String) {
@@ -3482,5 +3658,19 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         s.userName = ""
         refreshListenBrainzState()
         notify("ListenBrainz disconnected on this device.")
+    }
+
+    // ----- Display & playback settings -----
+
+    fun setShowAlbumCovers(enabled: Boolean) {
+        coverArt.setEnabled(enabled)
+        _state.update { it.copy(showAlbumCovers = enabled) }
+        hub.refresh()
+    }
+
+    fun setYouTubePreferredClient(clientKey: String) {
+        val normalized = AppSettingsPolicy.normalizeYouTubeClient(clientKey)
+        youTubeMusic.setPreferredClient(normalized)
+        _state.update { it.copy(youTubePreferredClient = normalized) }
     }
 }

@@ -4,10 +4,11 @@ Music comes from two places: YouTube Music, searched and streamed through its pu
 
 Features:
 * Pins: save a song to a place by searching YouTube Music directly (no link required) and picking an address via OpenStreetMap, your GPS location, or a long-press on the map. Vector map tiles load from OpenStreetMap via OpenFreeMap (no API key) only for the area on screen.
-* Playlists and automations: a playlist can start near a saved spot, while you walk, run or drive, or within a time window. The opt-in watch shows a notification, and nothing plays without a tap.
+* Pin arrival prompts, Home time rules & automations: arriving at a pin asks if you want to play that place's playlist (or auto-plays pre-approved pins). Set a Home spot so time-window triggers fire only while you're home, or trigger playlists from places and GPS motion under a visible opt-in watch.
 * Mood mixes on your device: describe how you feel, or tap a quick pick. A small, explainable engine scores the songs in your own pins and playlists. Optional model providers are off by default, and you approve each destination before any request is sent.
 * Jellyfin: sign in to your own server to search and play its music, and download tracks your account is allowed to get. Playback uses your server's authenticated stream, with direct play first and a transcode fallback.
 * Your own audio: attach audio files you own or are allowed to use. They are copied into private app storage and play offline, with no server and no account.
+* Unified Settings & toggleable album covers: open Settings from the top-right gear on any tab to manage every display, playback, music source, model, voice, automation, sync, backup, and privacy preference in one place. Cover art loads in memory from each track's source and can be switched off to save data and make no cover requests.
 * Song lookup: TheAudioDB finds exact artist, album and genre details with no account. Metadata only — it never provides audio.
 * Backups: automatic on-device snapshots (the newest 10 are kept), plus JSON export and import.
 * Optional end-to-end encrypted cloud sync, using the public server or your own self-hosted one. See and sign out your other devices, change your password, and let the session renew itself before it expires.

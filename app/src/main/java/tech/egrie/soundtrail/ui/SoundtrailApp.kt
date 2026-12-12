@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -49,6 +48,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import tech.egrie.soundtrail.AppState
 import tech.egrie.soundtrail.PinInput
+import tech.egrie.soundtrail.automation.PinArrivalDecision
 import tech.egrie.soundtrail.data.GeoPoint
 import tech.egrie.soundtrail.data.ListeningRecap
 import tech.egrie.soundtrail.data.MusicPin
@@ -95,14 +96,14 @@ internal data class PinDraft(
     val url: String = "",
     /** Set when the pin was started from a long-press on the map; prefills the editor. */
     val lat: Double? = null,
-    val lon: Double? = null
+    val lon: Double? = null,
+    val autoPlayOnArrival: Boolean = false
 ) : Serializable {
     companion object { private const val serialVersionUID = 1L }
 }
 
 private enum class Tab(val label: String) {
-    HOME("Explore"), SEARCH("Search"), ASK("Ask"), MOOD("Mood"), PINS("Pins"), LISTS("Lists"),
-    CONNECT("Connect")
+    HOME("Explore"), SEARCH("Search"), ASK("Ask"), MOOD("Mood"), PINS("Pins"), LISTS("Lists")
 }
 
 private data class PinWithDistance(val pin: MusicPin, val distanceMeters: Double?)
@@ -179,8 +180,18 @@ internal fun SoundtrailApp(
     onDisconnectCloudSync: () -> Unit,
     onDeleteCloudSyncAccount: () -> Unit,
     onSetListenBrainzEnabled: (Boolean) -> Unit,
+    onSetListenBrainzNowPlaying: (Boolean) -> Unit = {},
     onSaveListenBrainzToken: (String) -> Unit,
+    onClearListenBrainzPending: () -> Unit = {},
     onDisconnectListenBrainz: () -> Unit,
+    onSetShowAlbumCovers: (Boolean) -> Unit = {},
+    onSetYouTubePreferredClient: (String) -> Unit = {},
+    onSetPinArrivalAlerts: (Boolean) -> Unit = {},
+    onTogglePinAutoPlay: (String) -> Unit = {},
+    onAnswerArrivalPrompt: (play: Boolean, alwaysApprove: Boolean) -> Unit = { _, _ -> },
+    onSaveHomePlace: (GeoPoint, String, Double) -> Boolean = { _, _, _ -> false },
+    onClearHomePlace: () -> Unit = {},
+    onSetTimeRulesOnlyAtHome: (Boolean) -> Unit = {},
     onTogglePlayback: () -> Unit,
     onStopPlayback: () -> Unit,
     onPlay: (MusicPin) -> Unit,
@@ -207,18 +218,31 @@ internal fun SoundtrailApp(
     var draft by rememberSaveable { mutableStateOf<PinDraft?>(null) }
     var showTrailCreator by rememberSaveable { mutableStateOf(false) }
     var showInsights by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.ALL) }
     var showSleepTimer by rememberSaveable { mutableStateOf(false) }
+    fun openSettingsAt(target: SettingsSection = SettingsSection.ALL) {
+        settingsSection = target
+        showSettings = true
+    }
     var insightsVersion by remember { mutableStateOf(0) }
     var pendingDelete by remember { mutableStateOf<MusicPin?>(null) }
     val snackbars = remember { SnackbarHostState() }
     LaunchedEffect(messages) { messages.collectLatest { snackbars.showSnackbar(it) } }
     LaunchedEffect(incomingDraft?.nonce) {
         if (incomingDraft != null) {
+            showSettings = false
             draft = incomingDraft
             onIncomingConsumed()
         }
     }
-    LaunchedEffect(openListsSignal) { if (openListsSignal > 0) tab = Tab.LISTS }
+    LaunchedEffect(openListsSignal) {
+        if (openListsSignal > 0) {
+            showSettings = false
+            tab = Tab.LISTS
+        }
+    }
+    BackHandler(showSettings) { showSettings = false }
     BackHandler(draft != null) { draft = null }
     BackHandler(showTrailCreator) { showTrailCreator = false }
     BackHandler(showInsights) { showInsights = false }
@@ -261,12 +285,33 @@ internal fun SoundtrailApp(
         )
     }
 
+    state.arrivalPrompt?.let { prompt ->
+        ArrivalPromptDialog(
+            decision = prompt,
+            onPlayOnce = { onAnswerArrivalPrompt(true, false) },
+            onAlwaysPlay = { onAnswerArrivalPrompt(true, true) },
+            onDismiss = { onAnswerArrivalPrompt(false, false) }
+        )
+    }
+
+    val openSettingsAction: (() -> Unit)? =
+        if (showSettings || state.taste.open) null else ({ openSettingsAt(SettingsSection.ALL) })
+    CompositionLocalProvider(
+        LocalShowAlbumCovers provides state.showAlbumCovers,
+        LocalOpenSettings provides openSettingsAction
+    ) {
     Scaffold(
         containerColor = Palette.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = {
             SnackbarHost(snackbars) { data ->
-                Snackbar(data, containerColor = Palette.elevated, contentColor = Palette.text)
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = Palette.elevated,
+                    contentColor = Palette.text,
+                    actionColor = Palette.primary,
+                    dismissActionContentColor = Palette.secondary
+                )
             }
         },
         bottomBar = {
@@ -278,7 +323,9 @@ internal fun SoundtrailApp(
                     onStop = onStopPlayback,
                     onOpenSleepTimer = { showSleepTimer = true }
                 )
-                if (draft == null && !showTrailCreator && !showInsights) BottomTabs(tab) { tab = it }
+                if (draft == null && !showTrailCreator && !showInsights && !showSettings) {
+                    BottomTabs(tab) { tab = it }
+                }
             }
         }
     ) { padding ->
@@ -337,16 +384,78 @@ internal fun SoundtrailApp(
                         insightsVersion += 1
                     }
                 )
+            } else if (showSettings) {
+                SettingsScreen(
+                    state = state,
+                    lists = lists,
+                    mood = mood,
+                    assistant = assistant.copy(onOpenMood = {
+                        showSettings = false
+                        tab = Tab.MOOD
+                    }),
+                    sleepTimer = sleepTimer,
+                    insights = insights,
+                    initialSection = settingsSection,
+                    onBack = { showSettings = false },
+                    onLocate = onLocate,
+                    onSelectSearchProvider = onSelectSearchProvider,
+                    onOpenYouTubeMusicSearch = {
+                        onSelectSearchProvider(MusicProvider.YOUTUBE_MUSIC)
+                        showSettings = false
+                        tab = Tab.SEARCH
+                    },
+                    onSetYouTubePreferredClient = onSetYouTubePreferredClient,
+                    onConnectJellyfin = onConnectJellyfin,
+                    onDisconnectJellyfin = onDisconnectJellyfin,
+                    onOpenJellyfin = onOpenJellyfin,
+                    onOpenInsights = {
+                        insightsVersion += 1
+                        showInsights = true
+                    },
+                    backupBusy = backupBusy,
+                    onExportBackup = onExportBackup,
+                    onImportBackup = onImportBackup,
+                    managedBackups = managedBackups,
+                    onCreateCloudSyncAccount = onCreateCloudSyncAccount,
+                    onSignInCloudSync = onSignInCloudSync,
+                    onUnlockCloudSync = onUnlockCloudSync,
+                    onSyncCloudData = onSyncCloudData,
+                    onShowCloudRecoveryKey = onShowCloudRecoveryKey,
+                    onCopyRecoveryKey = onCopyRecoveryKey,
+                    onForgetCloudRecoveryKey = onForgetCloudRecoveryKey,
+                    onDismissCloudRecoveryKey = onDismissCloudRecoveryKey,
+                    onSetCloudSyncAutoEnabled = onSetCloudSyncAutoEnabled,
+                    onLoadSyncSessions = onLoadSyncSessions,
+                    onSignOutSyncSession = onSignOutSyncSession,
+                    onChangeSyncPassword = onChangeSyncPassword,
+                    onRepushSyncJournal = onRepushSyncJournal,
+                    onDisconnectCloudSync = onDisconnectCloudSync,
+                    onDeleteCloudSyncAccount = onDeleteCloudSyncAccount,
+                    onSetListenBrainzEnabled = onSetListenBrainzEnabled,
+                    onSetListenBrainzNowPlaying = onSetListenBrainzNowPlaying,
+                    onSaveListenBrainzToken = onSaveListenBrainzToken,
+                    onClearListenBrainzPending = onClearListenBrainzPending,
+                    onDisconnectListenBrainz = onDisconnectListenBrainz,
+                    onSetShowAlbumCovers = onSetShowAlbumCovers,
+                    onSetPinArrivalAlerts = onSetPinArrivalAlerts,
+                    onTogglePinAutoPlay = onTogglePinAutoPlay,
+                    onSaveHomePlace = onSaveHomePlace,
+                    onClearHomePlace = onClearHomePlace,
+                    onSetTimeRulesOnlyAtHome = onSetTimeRulesOnlyAtHome,
+                    onSearchAddresses = onSearchAddresses,
+                    onNotice = onNotice
+                )
             } else when (tab) {
                 Tab.HOME -> HomeScreen(
                     state, onNewPin = { draft = PinDraft() }, onLocate = onLocate,
                     onSeePins = { tab = Tab.PINS },
                     onPlay = onPlay, onMap = onMap, onDelete = { pendingDelete = it },
+                    onToggleAutoPlay = { onTogglePinAutoPlay(it.id) },
                     onOpenMood = { tab = Tab.MOOD }
                 )
                 Tab.SEARCH -> MusicSearchScreen(
                     state, onSearch,
-                    onConnect = { tab = Tab.CONNECT },
+                    onConnect = { openSettingsAt(SettingsSection.SOURCES) },
                     onSelectTrack = { draft = PinDraft(title = it.title, artist = it.artist, url = it.url) },
                     onPlayTrack = onPlayTrack,
                     onLookup = onLookup,
@@ -363,6 +472,8 @@ internal fun SoundtrailApp(
                 Tab.PINS -> PinsScreen(
                     state, onLocate = onLocate,
                     onPlay = onPlay, onMap = onMap, onDelete = { pendingDelete = it },
+                    onToggleAutoPlay = { onTogglePinAutoPlay(it.id) },
+                    onToggleWatch = lists.onToggleWatch,
                     onDropPin = { point ->
                         draft = PinDraft(lat = point.latitude, lon = point.longitude)
                     },
@@ -380,28 +491,20 @@ internal fun SoundtrailApp(
                     assistant.copy(onOpenMood = { tab = Tab.MOOD }),
                     onNotice
                 )
-                Tab.MOOD -> MoodScreen(state, mood, onNotice)
-                Tab.LISTS -> ListsScreen(state, lists, onNotice)
-                Tab.CONNECT -> ConnectionsScreen(
-                    state,
-                    onConnectJellyfin, onDisconnectJellyfin, onOpenJellyfin,
-                    onOpenYouTubeMusicSearch = {
-                        onSelectSearchProvider(MusicProvider.YOUTUBE_MUSIC)
-                        tab = Tab.SEARCH
-                    },
-                    backupBusy, onExportBackup, onImportBackup,
-                    managedBackups,
-                    state.syncBusy, onCreateCloudSyncAccount, onSignInCloudSync,
-                    onUnlockCloudSync, onSyncCloudData, onShowCloudRecoveryKey,
-                    onCopyRecoveryKey,
-                    onForgetCloudRecoveryKey, onDismissCloudRecoveryKey, onSetCloudSyncAutoEnabled,
-                    onLoadSyncSessions, onSignOutSyncSession, onChangeSyncPassword,
-                    onRepushSyncJournal,
-                    onDisconnectCloudSync, onDeleteCloudSyncAccount,
-                    onSetListenBrainzEnabled, onSaveListenBrainzToken, onDisconnectListenBrainz
+                Tab.MOOD -> MoodScreen(
+                    state = state,
+                    actions = mood,
+                    onOpenSettings = { openSettingsAt(SettingsSection.MOOD_AI) }
+                )
+                Tab.LISTS -> ListsScreen(
+                    state = state,
+                    actions = lists,
+                    onNotice = onNotice,
+                    onOpenSettings = { openSettingsAt(SettingsSection.VOICE_PLACES) }
                 )
             }
         }
+    }
     }
 }
 
@@ -443,7 +546,6 @@ private fun BottomTabs(selected: Tab, onSelect: (Tab) -> Unit) {
                 Tab.MOOD -> Icons.Rounded.Favorite
                 Tab.PINS -> Icons.Rounded.Bookmark
                 Tab.LISTS -> Icons.Rounded.QueueMusic
-                Tab.CONNECT -> Icons.Rounded.Settings
             }
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
@@ -452,10 +554,10 @@ private fun BottomTabs(selected: Tab, onSelect: (Tab) -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(icon, contentDescription = tab.label,
-                    tint = if (selectedTab) Palette.primary else Palette.muted,
+                    tint = if (selectedTab) Palette.primary else Palette.secondary,
                     modifier = Modifier.size(23.dp))
                 Spacer(Modifier.height(3.dp))
-                Text(tab.label, color = if (selectedTab) Palette.text else Palette.muted,
+                Text(tab.label, color = if (selectedTab) Palette.text else Palette.secondary,
                     style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -471,6 +573,7 @@ private fun HomeScreen(
     onPlay: (MusicPin) -> Unit,
     onMap: (GeoPoint) -> Unit,
     onDelete: (MusicPin) -> Unit,
+    onToggleAutoPlay: (MusicPin) -> Unit,
     onOpenMood: () -> Unit
 ) {
     Column(
@@ -511,8 +614,14 @@ private fun HomeScreen(
         } else {
             nearby.take(2).forEach { nearbyPin ->
                 val pin = nearbyPin.pin
-                PinCard(pin, nearbyPin.distanceMeters,
-                    onPlay = { onPlay(pin) }, onMap = { onMap(pin.point) }, onDelete = { onDelete(pin) })
+                PinCard(
+                    pin,
+                    nearbyPin.distanceMeters,
+                    onPlay = { onPlay(pin) },
+                    onMap = { onMap(pin.point) },
+                    onDelete = { onDelete(pin) },
+                    onToggleAutoPlay = { onToggleAutoPlay(pin) }
+                )
                 Spacer(Modifier.height(10.dp))
             }
         }
@@ -618,6 +727,8 @@ private fun LocationBanner(point: GeoPoint?, locating: Boolean, onLocate: () -> 
 private fun PinsScreen(
     state: AppState, onLocate: () -> Unit,
     onPlay: (MusicPin) -> Unit, onMap: (GeoPoint) -> Unit, onDelete: (MusicPin) -> Unit,
+    onToggleAutoPlay: (MusicPin) -> Unit,
+    onToggleWatch: (Boolean) -> Unit,
     onDropPin: (GeoPoint) -> Unit,
     trails: TrailActions,
     onNewTrail: () -> Unit,
@@ -661,6 +772,52 @@ private fun PinsScreen(
                 style = MaterialTheme.typography.bodyMedium
             )
             ListMapToggle(showingMap) { showingMap = it }
+        }
+        if (state.pins.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            val watching = state.watchStatus.running
+            val approvedCount = state.pins.count { it.autoPlayOnArrival }
+            val chipShape = RoundedCornerShape(12.dp)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(chipShape)
+                    .background(if (watching) Palette.primary.copy(alpha = 0.14f) else Palette.surface)
+                    .border(
+                        1.dp,
+                        if (watching) Palette.primary.copy(alpha = 0.55f) else Palette.border,
+                        chipShape
+                    )
+                    .clickable { onToggleWatch(!watching) }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Rounded.MyLocation,
+                    contentDescription = null,
+                    tint = if (watching) Palette.primary else Palette.lilac,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    buildString {
+                        append(if (watching) "Arrival alerts active" else "Notify when arriving at a pin")
+                        if (approvedCount > 0) {
+                            append(" · $approvedCount pre-approved")
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    color = if (watching) Palette.primary else Palette.secondary,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    if (watching) "Turn off" else "Turn on",
+                    color = if (watching) Palette.secondary else Palette.primary,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
         }
         if (state.location == null && state.pins.isNotEmpty() && !showingMap) {
             Spacer(Modifier.height(6.dp))
@@ -732,6 +889,7 @@ private fun PinsScreen(
                 onMap = onMap,
                 onDelete = onDelete,
                 onDropPin = onDropPin,
+                onToggleAutoPlay = onToggleAutoPlay,
                 modifier = Modifier.weight(1f).fillMaxWidth()
             )
         } else {
@@ -754,8 +912,14 @@ private fun PinsScreen(
                 }
                 items(ordered, key = { it.pin.id }) { nearbyPin ->
                     val pin = nearbyPin.pin
-                    PinCard(pin, nearbyPin.distanceMeters,
-                        onPlay = { onPlay(pin) }, onMap = { onMap(pin.point) }, onDelete = { onDelete(pin) })
+                    PinCard(
+                        pin,
+                        nearbyPin.distanceMeters,
+                        onPlay = { onPlay(pin) },
+                        onMap = { onMap(pin.point) },
+                        onDelete = { onDelete(pin) },
+                        onToggleAutoPlay = { onToggleAutoPlay(pin) }
+                    )
                 }
                 item { Spacer(Modifier.height(20.dp)) }
             }
@@ -783,4 +947,62 @@ private fun ListMapToggle(showMap: Boolean, onChange: (Boolean) -> Unit) {
         }
 
     }
+}
+
+@Composable
+private fun ArrivalPromptDialog(
+    decision: PinArrivalDecision,
+    onPlayOnce: () -> Unit,
+    onAlwaysPlay: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(decision.notificationTitle) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    decision.notificationBody,
+                    color = Palette.text,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                val preview = decision.entries.take(3).joinToString(" · ") { it.title }
+                if (preview.isNotBlank()) {
+                    Text(
+                        preview + if (decision.entries.size > 3) " · +${decision.entries.size - 3} more" else "",
+                        color = Palette.secondary,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                val alwaysShape = RoundedCornerShape(12.dp)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(alwaysShape)
+                        .background(Palette.primary.copy(alpha = 0.16f))
+                        .border(1.dp, Palette.primary.copy(alpha = 0.65f), alwaysShape)
+                        .clickable(onClick = onAlwaysPlay)
+                        .padding(vertical = 11.dp, horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "Always play when arriving here",
+                        color = Palette.primary,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onPlayOnce) {
+                Text("Yes, play", color = Palette.primary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Not now", color = Palette.secondary)
+            }
+        },
+        containerColor = Palette.elevated
+    )
 }

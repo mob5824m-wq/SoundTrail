@@ -139,4 +139,25 @@ class BackupFormatTest {
         assertEquals(22 * 60, back.automations.single().fromMinute)
         assertEquals(2 * 60, back.automations.single().toMinute)
     }
+
+    @Test fun `pre-approved autoPlayOnArrival pins survive backup export and restore`() {
+        val approved = pin.copy(id = "pin-approved", autoPlayOnArrival = true)
+        val back = BackupFormat.parse(BackupFormat.export(listOf(pin, approved), emptyList(), emptyList()))
+        assertEquals(false, back.pins.first { it.id == "pin-1" }.autoPlayOnArrival)
+        assertEquals(true, back.pins.first { it.id == "pin-approved" }.autoPlayOnArrival)
+    }
+
+    @Test fun `onlyAtHome automation rules survive backup export and restore`() {
+        val homeRule = AutomationRule(
+            id = "rule-home",
+            name = "Morning tea",
+            playlistId = "pl-1",
+            onlyAtHome = true,
+            fromMinute = 7 * 60,
+            toMinute = 8 * 60 + 30
+        )
+        val back = BackupFormat.parse(BackupFormat.export(emptyList(), emptyList(), listOf(rule, homeRule)))
+        assertFalse(back.automations.first { it.id == "rule-1" }.onlyAtHome)
+        assertTrue(back.automations.first { it.id == "rule-home" }.onlyAtHome)
+    }
 }

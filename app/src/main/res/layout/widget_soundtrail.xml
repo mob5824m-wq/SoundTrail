@@ -38,7 +38,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="Tap Pin Here to save a spot"
-            android:textColor="#A8AAA9"
+            android:textColor="#C9CDCC"
             android:textSize="12sp" />
     </LinearLayout>
 

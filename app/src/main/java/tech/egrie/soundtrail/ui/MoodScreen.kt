@@ -1,5 +1,6 @@
 package tech.egrie.soundtrail.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -45,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,7 +57,6 @@ import tech.egrie.soundtrail.MoodUiState
 import tech.egrie.soundtrail.assistant.AssistantHit
 import tech.egrie.soundtrail.mood.MoodAiConsentPrompt
 import tech.egrie.soundtrail.mood.MoodAiProvider
-import tech.egrie.soundtrail.mood.MoodAiUrls
 import tech.egrie.soundtrail.mood.MoodEngine
 import tech.egrie.soundtrail.mood.MoodMixTrack
 import tech.egrie.soundtrail.mood.MoodProfile
@@ -70,7 +72,7 @@ import tech.egrie.soundtrail.mood.MoodSource
  * lost the place to answer" cannot happen.
  */
 @Composable
-private fun TasteCard(state: AppState, actions: MoodActions) {
+internal fun TasteCard(state: AppState, actions: MoodActions) {
     val taste = state.taste
     SurfaceCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -133,8 +135,6 @@ internal data class MoodActions(
     /** The address of an OpenAI-compatible endpoint, and the model to ask for there. */
     val onSetOpenAiUrl: (String) -> Unit,
     val onSetOpenAiModel: (String) -> Unit,
-    /** Fills in Arena's gateway (address and router alias) so only the key is left to paste. */
-    val onUseArena: () -> Unit,
     val onDetectModels: () -> Unit,
     val onTestAi: () -> Unit,
     val onSaveAiKey: (String) -> Unit,
@@ -149,7 +149,11 @@ internal data class MoodActions(
 )
 
 @Composable
-internal fun MoodScreen(state: AppState, actions: MoodActions, onNotice: (String) -> Unit) {
+internal fun MoodScreen(
+    state: AppState,
+    actions: MoodActions,
+    onOpenSettings: () -> Unit = {}
+) {
     val mood = state.mood
 
     Column(
@@ -168,9 +172,6 @@ internal fun MoodScreen(state: AppState, actions: MoodActions, onNotice: (String
             color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
         )
         Spacer(Modifier.height(14.dp))
-
-        TasteCard(state, actions)
-        Spacer(Modifier.height(12.dp))
 
         MoodInputCard(mood, actions, jellyfinConnected = state.jellyfinConnected)
         Spacer(Modifier.height(12.dp))
@@ -199,69 +200,76 @@ internal fun MoodScreen(state: AppState, actions: MoodActions, onNotice: (String
                 Text("Nothing to play from your library yet", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Pins and playlist songs are what a mix is built from. Search your Jellyfin " +
-                        "server on the Search tab and pin what fits, or attach audio you already own.",
+                    "Pins and playlist songs are what a mix is built from. Search YouTube Music " +
+                        "or your Jellyfin server on the Search tab and pin what fits, or attach " +
+                        "audio you already own.",
                     color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
                 )
             }
             Spacer(Modifier.height(10.dp))
         }
 
-        SurfaceCard(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(43.dp).background(Palette.lilac.copy(alpha = .16f), CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Cloud, null, tint = Palette.lilac)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Mood library", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "${mood.librarySize} song${if (mood.librarySize == 1) "" else "s"} scored · " +
-                            "${mood.untaggedCount} without sound tags",
-                        color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
-                    )
-                }
+        TextButton(onClick = onOpenSettings) {
+            Icon(Icons.Rounded.Settings, null, tint = Palette.lilac, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Mood AI, taste quiz & tag settings", color = Palette.lilac)
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+internal fun MoodTagLookupCard(mood: MoodUiState, actions: MoodActions) {
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(43.dp).background(Palette.lilac.copy(alpha = .16f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Cloud, null, tint = Palette.lilac)
             }
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Look up genre & mood tags", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "TheAudioDB's free metadata API. Artist and title leave the device for that " +
-                            "lookup only; nothing is stored on their side.",
-                        color = Palette.muted, style = MaterialTheme.typography.labelMedium
-                    )
-                }
-                Switch(checked = mood.enrichEnabled, onCheckedChange = actions.onSetTagLookup)
-            }
-            Spacer(Modifier.height(8.dp))
-            if (mood.enriching) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        "Learning sound tags ${mood.enrichProgress} / ${mood.enrichTotal}…",
-                        color = Palette.secondary, style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            } else {
-                TextButton(
-                    onClick = actions.onImproveTags,
-                    enabled = mood.profile != null && mood.untaggedCount > 0
-                ) {
-                    Text(
-                        if (mood.untaggedCount == 0) "Every song already has sound tags"
-                        else "Improve this mix with ${minOf(mood.untaggedCount, 12)} lookups",
-                        color = Palette.primary
-                    )
-                }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Mood library", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "${mood.librarySize} song${if (mood.librarySize == 1) "" else "s"} scored · " +
+                        "${mood.untaggedCount} without sound tags",
+                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
+                )
             }
         }
         Spacer(Modifier.height(10.dp))
-
-        MoodReadingCard(mood, actions, onNotice)
-        Spacer(Modifier.height(24.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Look up genre & mood tags", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "TheAudioDB's free metadata API. Artist and title leave the device for that " +
+                        "lookup only; nothing is stored on their side.",
+                    color = Palette.muted, style = MaterialTheme.typography.labelMedium
+                )
+            }
+            Switch(checked = mood.enrichEnabled, onCheckedChange = actions.onSetTagLookup)
+        }
+        Spacer(Modifier.height(8.dp))
+        if (mood.enriching) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.primary)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "Learning sound tags ${mood.enrichProgress} / ${mood.enrichTotal}…",
+                    color = Palette.secondary, style = MaterialTheme.typography.labelMedium
+                )
+            }
+        } else {
+            TextButton(
+                onClick = actions.onImproveTags,
+                enabled = mood.profile != null && mood.untaggedCount > 0
+            ) {
+                Text(
+                    if (mood.untaggedCount == 0) "Every song already has sound tags"
+                    else "Improve this mix with ${minOf(mood.untaggedCount, 12)} lookups",
+                    color = Palette.primary
+                )
+            }
+        }
     }
 }
 
@@ -273,7 +281,7 @@ internal fun MoodScreen(state: AppState, actions: MoodActions, onNotice: (String
  * whichever is selected, because that is the whole reason to have a choice.
  */
 @Composable
-private fun MoodReadingCard(mood: MoodUiState, actions: MoodActions, onNotice: (String) -> Unit) {
+internal fun MoodReadingCard(mood: MoodUiState, actions: MoodActions, onNotice: (String) -> Unit) {
     var keyDraft by rememberSaveable(mood.aiProvider) { mutableStateOf("") }
     var showKeyField by rememberSaveable(mood.aiProvider) { mutableStateOf(false) }
     val provider = mood.aiProvider
@@ -454,10 +462,8 @@ private fun MoodReadingCard(mood: MoodUiState, actions: MoodActions, onNotice: (
                     ) {
                         mood.openAiModels.forEach { name ->
                             MoodPill(
-                                // The endpoint's own name where it gave one — Arena lists
-                                // `coding-router-preview` as "(Arena) Coding Router" — so the key's
-                                // entries can be recognised at a glance. The id is what a tap
-                                // selects, and the field below shows it.
+                                // Show the endpoint's display name when it supplied one; tapping
+                                // selects the underlying model id shown in the field below.
                                 text = mood.openAiModelLabels[name] ?: name,
                                 selected = mood.openAiModel == name,
                                 onClick = { actions.onSetOpenAiModel(name) }
@@ -476,27 +482,6 @@ private fun MoodReadingCard(mood: MoodUiState, actions: MoodActions, onNotice: (
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
                 )
                 Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = actions.onUseArena) {
-                        Text("Use Arena (preview)", color = Palette.lilac)
-                    }
-                    if (MoodAiUrls.isArena(MoodAiUrls.normalizeOpenAi(mood.openAiUrl))) {
-                        TextButton(
-                            onClick = {
-                                onNotice(
-                                    "Create a key at ${MoodAiUrls.ARENA_KEYS_URL} \u2014 copy it " +
-                                        "while the dialog is open; it is not shown again. Arena's " +
-                                        "free-router keys are for its own coding harnesses " +
-                                        "(Claude Code, the Code tab in Claude Desktop, OpenCode), " +
-                                        "so this card needs one from a workspace with API access."
-                                )
-                            }
-                        ) {
-                            Text("Where do I get a key?  \u2197", color = Palette.lilac)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
                 TextButton(onClick = { showKeyField = !showKeyField }) {
                     Text(
                         if (showKeyField) "Hide API key" else "Add the API key (only if it asks for one)",
@@ -509,13 +494,13 @@ private fun MoodReadingCard(mood: MoodUiState, actions: MoodActions, onNotice: (
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Anything that speaks OpenAI's chat-completions API works here: OpenAI, " +
-                        "OpenRouter, Arena (tap Use Arena to fill it in), a model running on your " +
-                        "own machine, or a bridge in front of a service that has no API of its " +
-                        "own. Paste the address however you found it \u2014 a whole " +
-                        "\u2026/v1/chat/completions endpoint is trimmed for you, and a bare host " +
-                        "gets /v1 and https://, because this card sends an API key and plain " +
-                        "http:// is refused for every endpoint except your own Jellyfin server. A " +
-                        "server that wants no key is fine: leave the key empty and none is sent.",
+                        "OpenRouter, a model running on your own machine, or a bridge in front " +
+                        "of a service that has no API of its own. Paste the address however you " +
+                        "found it \u2014 a whole \u2026/v1/chat/completions endpoint is trimmed for " +
+                        "you, and a bare host gets /v1 and https://, because this card sends an " +
+                        "API key and plain http:// is refused for every endpoint except your own " +
+                        "Jellyfin server. A server that wants no key is fine: leave the key " +
+                        "empty and none is sent.",
                     color = Palette.muted, style = MaterialTheme.typography.labelMedium
                 )
             }
@@ -607,20 +592,32 @@ private fun MoodFoundCard(mood: MoodUiState, actions: MoodActions) {
 /** One song a reading turned up: play it here, or open it where it lives. */
 @Composable
 private fun MoodFoundRow(hit: AssistantHit, actions: MoodActions) {
+    val cover = rememberCoverBitmap(url = hit.url, localFile = hit.localFile)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.surface)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(38.dp).clip(CircleShape).background(Palette.elevated),
+            Modifier.size(38.dp)
+                .clip(if (cover != null) RoundedCornerShape(10.dp) else CircleShape)
+                .background(Palette.elevated),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                Icons.Rounded.PlayArrow,
-                contentDescription = if (hit.playable) "Play ${hit.title}" else null,
-                tint = if (hit.playable) Palette.primary else Palette.muted
-            )
+            if (cover != null) {
+                Image(
+                    bitmap = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+            } else {
+                Icon(
+                    Icons.Rounded.PlayArrow,
+                    contentDescription = if (hit.playable) "Play ${hit.title}" else null,
+                    tint = if (hit.playable) Palette.primary else Palette.muted
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -870,6 +867,7 @@ private fun MoodResultCard(
 
 @Composable
 private fun MoodTrackRow(track: MoodMixTrack, playing: Boolean, onPlay: () -> Unit) {
+    val cover = rememberCoverBitmap(url = track.url)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.surface)
             .padding(12.dp),
@@ -877,14 +875,24 @@ private fun MoodTrackRow(track: MoodMixTrack, playing: Boolean, onPlay: () -> Un
     ) {
         Box(
             Modifier.size(44.dp)
-                .background(if (playing) Palette.primary else Palette.elevated, RoundedCornerShape(13.dp)),
+                .clip(RoundedCornerShape(13.dp))
+                .background(if (playing) Palette.primary else Palette.elevated),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                "${track.matchPercent}",
-                color = if (playing) Palette.background else Palette.primary,
-                style = MaterialTheme.typography.labelMedium
-            )
+            if (cover != null) {
+                Image(
+                    bitmap = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+            } else {
+                Text(
+                    "${track.matchPercent}",
+                    color = if (playing) Palette.background else Palette.primary,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -895,8 +903,9 @@ private fun MoodTrackRow(track: MoodMixTrack, playing: Boolean, onPlay: () -> Un
                 maxLines = 1, overflow = TextOverflow.Ellipsis, color = Palette.secondary,
                 style = MaterialTheme.typography.labelMedium
             )
+            val reasonPrefix = if (cover != null) listOf("${track.matchPercent}% match") else emptyList()
             Text(
-                track.reasons.joinToString(" \u00b7 "),
+                (reasonPrefix + track.reasons).joinToString(" \u00b7 "),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, color = Palette.muted,
                 style = MaterialTheme.typography.labelSmall
             )

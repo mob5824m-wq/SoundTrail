@@ -27,8 +27,9 @@ data class JellyfinDownloadInfo(
 )
 
 class JellyfinService(context: Context) {
-    private val settings = context.getSharedPreferences("soundtrail_settings", Context.MODE_PRIVATE)
-    private val secrets = SecretStore(context)
+    private val appContext = context.applicationContext
+    private val settings = appContext.getSharedPreferences("soundtrail_settings", Context.MODE_PRIVATE)
+    private val secrets = SecretStore(appContext)
 
     val serverUrl: String get() = settings.getString("jellyfin_server", "").orEmpty()
     val userName: String get() = settings.getString("jellyfin_user", "").orEmpty()
@@ -128,8 +129,12 @@ class JellyfinService(context: Context) {
         val response = apiGet(JellyfinApi.searchPath(userId, query, filter = filter))
         if (response.code !in 200..299) throw response.error()
         return if (filter == MusicSearchFilter.SONG) {
+            val coverArt = CoverArtLoader.shared(appContext)
             JellyfinSearchResult(
                 tracks = JellyfinApi.items(response.body).mapNotNull { track ->
+                    if (track.albumId.isNotEmpty()) {
+                        coverArt.hintJellyfinAlbum(track.id, track.albumId)
+                    }
                     // The pickable link is the item reference; the server address is added at play time.
                     JellyfinRef.link(track.id)?.let {
                         TrackResult(
@@ -202,7 +207,7 @@ class JellyfinService(context: Context) {
                 val body = readErrorBody(connection)
                 if (code == 401) {
                     disconnect()
-                    throw JellyfinException("Your Jellyfin session ended. Connect again on the Connect tab.")
+                    throw JellyfinException("Your Jellyfin session ended. Connect again in Settings.")
                 }
                 if (code == 403) throw JellyfinException("Jellyfin does not allow this account to download that item.")
                 val detail = runCatching { HttpResponse(code, body).detail() }.getOrDefault("")
@@ -280,6 +285,49 @@ class JellyfinService(context: Context) {
         return JellyfinPlayback(urls, JellyfinApi.authorizationHeader(deviceId, token))
     }
 
+    /**
+     * Fetches primary cover-art bytes for a track or album item using the `Authorization` header
+     * (never a query-string token), or returns null when disconnected or the item has no cover.
+     */
+    internal suspend fun primaryImageBytes(
+        rawItemId: String,
+        maxPx: Int = CoverArtPolicy.MAX_DECODE_PX,
+        maxBytes: Int = CoverArtPolicy.MAX_COVER_BYTES
+    ): ByteArray? {
+        if (!connected) return null
+        val path = JellyfinApi.primaryImagePath(rawItemId, maxPx) ?: return null
+        val response = runCatching {
+            httpRequestBytes(
+                address = serverUrl + path,
+                headers = mapOf(
+                    "Accept" to "image/*",
+                    "Authorization" to JellyfinApi.authorizationHeader(deviceId, token)
+                ),
+                connectTimeoutMs = 6_000,
+                readTimeoutMs = 8_000,
+                maxBytes = maxBytes,
+                acceptGzip = false,
+                transport = TransportRule.JELLYFIN
+            )
+        }.getOrNull() ?: return null
+        if (response.code == 401) {
+            disconnect()
+            return null
+        }
+        if (response.code !in 200..299 || response.bytes.isEmpty()) return null
+        if (!CoverArtPolicy.isImageContentType(response.header("content-type"))) return null
+        return response.bytes
+    }
+
+    /** Resolves an audio item's parent `AlbumId` so tracks without embedded art inherit album covers. */
+    internal suspend fun albumIdForItem(rawItemId: String): String? {
+        if (!connected) return null
+        val path = JellyfinApi.itemPath(userId, rawItemId) ?: return null
+        val response = runCatching { apiGet(path) }.getOrNull() ?: return null
+        if (response.code !in 200..299) return null
+        return JellyfinApi.albumId(response.body)
+    }
+
     private suspend fun publicInfo(server: String): JellyfinServerInfo? {
         val response = httpRequest("$server/System/Info/Public", transport = TransportRule.JELLYFIN)
         if (response.code !in 200..299) return null
@@ -294,7 +342,7 @@ class JellyfinService(context: Context) {
         if (response.code == 401) {
             // A revoked or expired token is useless; drop it so the UI stops claiming a session.
             disconnect()
-            throw JellyfinException("Your Jellyfin session ended. Connect again on the Connect tab.")
+            throw JellyfinException("Your Jellyfin session ended. Connect again in Settings.")
         }
         return response
     }

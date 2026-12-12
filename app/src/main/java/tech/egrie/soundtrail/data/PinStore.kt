@@ -30,7 +30,8 @@ class PinStore(
                     url = link.url,
                     provider = link.provider,
                     point = point,
-                    createdAt = item.getLong("createdAt")
+                    createdAt = item.getLong("createdAt"),
+                    autoPlayOnArrival = item.optBoolean("autoPlayOnArrival", false)
                 )
             }.getOrNull()
         }.sortedByDescending { it.createdAt }
@@ -71,6 +72,7 @@ class PinStore(
                 put("lat", pin.point.latitude)
                 put("lon", pin.point.longitude)
                 put("createdAt", pin.createdAt)
+                if (pin.autoPlayOnArrival) put("autoPlayOnArrival", true)
             })
         }
         prefs.edit().putString("pins", array.toString()).apply()

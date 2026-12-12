@@ -195,9 +195,9 @@ class EndpointPolicyTest {
         // depends on. Counting the declarations keeps that from rotting quietly.
         val source = sourceFile("integrations/JellyfinService.kt").readText()
         val declared = Regex("TransportRule\\.JELLYFIN").findAll(source).count()
-        val requests = Regex("httpRequest\\(").findAll(source).count()
-        // One declaration per httpRequest call, plus the one applied by hand to the streaming
-        // download that opens its own connection.
+        val requests = Regex("httpRequest(?:Bytes)?\\(").findAll(source).count()
+        // One declaration per httpRequest / httpRequestBytes call, plus the one applied by hand to
+        // the streaming download that opens its own connection.
         assertEquals(requests + 1, declared)
     }
 

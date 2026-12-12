@@ -23,16 +23,45 @@ object MotionClassifier {
     }
 }
 
+/**
+ * The listener's saved Home spot, kept strictly on-device in `soundtrail_settings`.
+ *
+ * Used to restrict time-window automations (globally or per-rule via [AutomationRule.onlyAtHome])
+ * so morning or bedtime playlists only fire while the listener is actually at home.
+ */
+data class HomePlace(
+    val point: GeoPoint,
+    val label: String = DEFAULT_LABEL,
+    val radiusMeters: Double = DEFAULT_RADIUS_METERS
+) {
+    val isValid: Boolean
+        get() = point.isValid() &&
+            radiusMeters.isFinite() &&
+            radiusMeters in MIN_RADIUS_METERS..MAX_RADIUS_METERS
+
+    fun contains(location: GeoPoint?): Boolean =
+        isValid && location != null && location.isValid() && location.distanceTo(point) <= radiusMeters
+
+    companion object {
+        const val DEFAULT_LABEL = "Home"
+        const val DEFAULT_RADIUS_METERS = 150.0
+        const val MIN_RADIUS_METERS = 20.0
+        const val MAX_RADIUS_METERS = 2000.0
+    }
+}
+
 data class TriggerContext(
     val motion: MotionKind,
     val location: GeoPoint?,
-    val minuteOfDay: Int
+    val minuteOfDay: Int,
+    val home: HomePlace? = null,
+    val timeRulesOnlyAtHome: Boolean = false
 )
 
 /**
  * A playlist trigger. Conditions are ANDed; at least one must be set.
- * [activity] null means any non-stationary motion is accepted when a place or time is set,
- * and means "no motion condition" when it is the only unset condition.
+ * [activity] null means any motion is accepted when a place or time is set, and means
+ * "no motion condition" when it is the only unset condition.
  */
 data class AutomationRule(
     val id: String,
@@ -41,17 +70,27 @@ data class AutomationRule(
     val enabled: Boolean = true,
     val place: GeoPoint? = null,
     val radiusMeters: Double = 150.0,
+    val onlyAtHome: Boolean = false,
     val activity: MotionKind? = null,
     val fromMinute: Int? = null,
     val toMinute: Int? = null,
     val cooldownMinutes: Long = 15L
 ) {
+    val hasTimeWindow: Boolean
+        get() = fromMinute != null && toMinute != null
+
     val hasCondition: Boolean
-        get() = place != null || activity != null ||
-            (fromMinute != null && toMinute != null)
+        get() = place != null || onlyAtHome || activity != null || hasTimeWindow
+
+    fun requiresHome(timeRulesOnlyAtHome: Boolean): Boolean =
+        onlyAtHome || (hasTimeWindow && place == null && timeRulesOnlyAtHome)
 
     fun satisfiedBy(context: TriggerContext): Boolean {
         if (!enabled || !hasCondition) return false
+        if (requiresHome(context.timeRulesOnlyAtHome)) {
+            val home = context.home ?: return false
+            if (!home.contains(context.location)) return false
+        }
         place?.let { target ->
             val here = context.location ?: return false
             if (here.distanceTo(target) > radiusMeters) return false
@@ -122,6 +161,7 @@ class AutomationStore(
                     enabled = entry.optBoolean("enabled", true),
                     place = place,
                     radiusMeters = entry.optDouble("radius", 150.0),
+                    onlyAtHome = entry.optBoolean("onlyAtHome", false),
                     activity = activity,
                     fromMinute = entry.optInt("fromMinute", -1).takeIf { it >= 0 },
                     toMinute = entry.optInt("toMinute", -1).takeIf { it >= 0 },
@@ -170,6 +210,7 @@ class AutomationStore(
                     put("place", JSONObject().put("lat", it.latitude).put("lon", it.longitude))
                 }
                 put("radius", rule.radiusMeters)
+                if (rule.onlyAtHome) put("onlyAtHome", true)
                 rule.activity?.let { put("activity", it.name) }
                 rule.fromMinute?.let { put("fromMinute", it) }
                 rule.toMinute?.let { put("toMinute", it) }

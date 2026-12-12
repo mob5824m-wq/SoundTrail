@@ -50,8 +50,8 @@ internal object AssistantAnswer {
             return when {
                 error != null -> error
                 searched -> "Nothing matched that, in your library or on your Jellyfin server."
-                else -> "Nothing in your library matches that. Connect your Jellyfin server on " +
-                    "the Connect tab to search its library as well."
+                else -> "Nothing in your library matches that. Connect your Jellyfin server in " +
+                    "Settings to search its library as well."
             }
         }
         val first = playable.first()

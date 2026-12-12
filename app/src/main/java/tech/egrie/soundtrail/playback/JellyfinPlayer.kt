@@ -40,7 +40,11 @@ internal data class NowPlaying(
     val durationMs: Long,
     val error: String? = null,
     /** True once the item has played to its end; a play action rewinds instead of no-oping. */
-    val completed: Boolean = false
+    val completed: Boolean = false,
+    /** Opaque provider link (`ytmusic:track:` or `jellyfin:item:`) for optional cover art. */
+    val coverUrl: String? = null,
+    /** Stored local audio filename for optional offline embedded cover art. */
+    val coverLocalFile: String? = null
 )
 
 /**
@@ -90,7 +94,13 @@ internal class JellyfinPlayer private constructor(context: Context) {
     )
 
     /** Starts an item from its resolved stream URLs, trying the direct stream before transcoding. */
-    fun play(title: String, artist: String, itemId: String, playback: JellyfinPlayback) {
+    fun play(
+        title: String,
+        artist: String,
+        itemId: String,
+        playback: JellyfinPlayback,
+        coverUrl: String? = null
+    ) {
         release()
         sources = playback.urls.map { url ->
             Source(uri = url, headers = mapOf("Authorization" to playback.authorization, "Accept" to "*/*"))
@@ -99,20 +109,31 @@ internal class JellyfinPlayer private constructor(context: Context) {
         _state.value = NowPlaying(
             title = title, artist = artist, itemId = itemId,
             provider = MusicProvider.JELLYFIN,
-            playing = false, buffering = true, positionMs = 0, durationMs = 0
+            playing = false, buffering = true, positionMs = 0, durationMs = 0,
+            coverUrl = coverUrl
         )
         openCurrentSource()
         PlaybackService.ensureStarted(appContext)
     }
 
     /** Plays a local file stored in private app storage (imported audio or offline cache). */
-    fun playLocalFile(title: String, artist: String, itemId: String, file: File, provider: MusicProvider?) {
+    fun playLocalFile(
+        title: String,
+        artist: String,
+        itemId: String,
+        file: File,
+        provider: MusicProvider?,
+        coverUrl: String? = null,
+        coverLocalFile: String? = file.name
+    ) {
         if (!file.isFile || !file.canRead()) {
             _state.value = NowPlaying(
                 title = title, artist = artist, itemId = itemId,
                 provider = provider,
                 playing = false, buffering = false, positionMs = 0, durationMs = 0,
-                error = "That local audio file is missing."
+                error = "That local audio file is missing.",
+                coverUrl = coverUrl,
+                coverLocalFile = coverLocalFile
             )
             return
         }
@@ -122,21 +143,30 @@ internal class JellyfinPlayer private constructor(context: Context) {
         _state.value = NowPlaying(
             title = title, artist = artist, itemId = itemId,
             provider = provider,
-            playing = false, buffering = true, positionMs = 0, durationMs = 0
+            playing = false, buffering = true, positionMs = 0, durationMs = 0,
+            coverUrl = coverUrl,
+            coverLocalFile = coverLocalFile
         )
         openCurrentSource()
         PlaybackService.ensureStarted(appContext)
     }
 
     /** Shows buffering state while a stream is being resolved. */
-    fun setBuffering(title: String, artist: String, itemId: String, provider: MusicProvider?) {
+    fun setBuffering(
+        title: String,
+        artist: String,
+        itemId: String,
+        provider: MusicProvider?,
+        coverUrl: String? = null
+    ) {
         release()
         sources = emptyList()
         sourceIndex = 0
         _state.value = NowPlaying(
             title = title, artist = artist, itemId = itemId,
             provider = provider,
-            playing = false, buffering = true, positionMs = 0, durationMs = 0
+            playing = false, buffering = true, positionMs = 0, durationMs = 0,
+            coverUrl = coverUrl
         )
         PlaybackService.ensureStarted(appContext)
     }
@@ -170,14 +200,16 @@ internal class JellyfinPlayer private constructor(context: Context) {
         artist: String,
         itemId: String,
         streamSources: List<StreamSource>,
-        provider: MusicProvider
+        provider: MusicProvider,
+        coverUrl: String? = null
     ) {
         if (streamSources.isEmpty()) {
             _state.value = NowPlaying(
                 title = title, artist = artist, itemId = itemId,
                 provider = provider,
                 playing = false, buffering = false, positionMs = 0, durationMs = 0,
-                error = "No playable audio URL for this song."
+                error = "No playable audio URL for this song.",
+                coverUrl = coverUrl
             )
             return
         }
@@ -187,7 +219,8 @@ internal class JellyfinPlayer private constructor(context: Context) {
         _state.value = NowPlaying(
             title = title, artist = artist, itemId = itemId,
             provider = provider,
-            playing = false, buffering = true, positionMs = 0, durationMs = 0
+            playing = false, buffering = true, positionMs = 0, durationMs = 0,
+            coverUrl = coverUrl
         )
         openCurrentSource()
         PlaybackService.ensureStarted(appContext)

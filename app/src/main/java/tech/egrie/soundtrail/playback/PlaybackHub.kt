@@ -1,6 +1,7 @@
 package tech.egrie.soundtrail.playback
 
 import android.content.Context
+import android.graphics.Bitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,8 @@ import tech.egrie.soundtrail.data.PinStore
 import tech.egrie.soundtrail.data.PlayHistoryStore
 import tech.egrie.soundtrail.data.PlaylistItem
 import tech.egrie.soundtrail.data.PlaylistStore
+import tech.egrie.soundtrail.integrations.CoverArtLoader
+import tech.egrie.soundtrail.integrations.CoverArtPolicy
 import tech.egrie.soundtrail.integrations.JellyfinRef
 import tech.egrie.soundtrail.integrations.JellyfinService
 import tech.egrie.soundtrail.integrations.MusicLink
@@ -73,6 +76,7 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
     private val playlists = PlaylistStore(appContext)
     private val jellyfin = JellyfinService(appContext)
     private val youTubeMusic = YouTubeMusicService(appContext)
+    private val coverArt = CoverArtLoader.shared(appContext)
     private val cloudSync = CloudSyncService(appContext, pins, playlists, AutomationStore(appContext), files)
 
     /** The app's single player, kept public so screens can render it directly. */
@@ -109,11 +113,22 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
     val sleepTimer: StateFlow<SleepTimerState> = _sleepTimer.asStateFlow()
     private var sleepTimerJob: Job? = null
 
+    private val _currentArtwork = MutableStateFlow<Bitmap?>(null)
+    val currentArtwork: StateFlow<Bitmap?> = _currentArtwork.asStateFlow()
+    private var artworkJob: Job? = null
+    private var loadedArtworkKey: String? = null
+
     init {
         scrobbles.flush()
         scope.launch {
+            coverArt.enabled.collect {
+                syncArtwork(player.state.value)
+            }
+        }
+        scope.launch {
             player.state.collect { state ->
-                session.publish(state, _queueState.value)
+                syncArtwork(state)
+                session.publish(state, _queueState.value, _currentArtwork.value)
                 val widgetSig = if (state == null) {
                     "null"
                 } else {
@@ -383,7 +398,50 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
     /** Republishes the current moment; used when a car or a controller connects to a live app. */
     fun refresh() {
         _queueState.value = QueueState(queue.entries, queue.index)
-        session.publish(player.state.value, _queueState.value)
+        syncArtwork(player.state.value)
+        session.publish(player.state.value, _queueState.value, _currentArtwork.value)
+    }
+
+    private fun syncArtwork(state: NowPlaying?) {
+        val entry = queue.current
+        if (!coverArt.enabled.value || state == null) {
+            artworkJob?.cancel()
+            artworkJob = null
+            loadedArtworkKey = null
+            if (_currentArtwork.value != null) {
+                _currentArtwork.value = null
+                session.publish(state, _queueState.value, null)
+            }
+            return
+        }
+        val url = state.coverUrl ?: entry?.url
+        val localFile = state.coverLocalFile ?: entry?.localFile
+        val key = CoverArtPolicy.cacheKey(url, localFile)
+        if (key == null) {
+            artworkJob?.cancel()
+            artworkJob = null
+            loadedArtworkKey = null
+            if (_currentArtwork.value != null) {
+                _currentArtwork.value = null
+                session.publish(state, _queueState.value, null)
+            }
+            return
+        }
+        if (key == loadedArtworkKey) return
+        artworkJob?.cancel()
+        loadedArtworkKey = key
+        val cached = coverArt.peek(url, localFile)
+        _currentArtwork.value = cached
+        session.publish(state, _queueState.value, cached)
+        if (cached == null) {
+            artworkJob = scope.launch {
+                val loaded = coverArt.load(url, localFile)
+                if (loadedArtworkKey == key && coverArt.enabled.value) {
+                    _currentArtwork.value = loaded
+                    session.publish(player.state.value, _queueState.value, loaded)
+                }
+            }
+        }
     }
 
     fun setLibraryListener(listener: (() -> Unit)?) {
@@ -429,7 +487,9 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
                     artist = entry.artist,
                     itemId = entry.mediaId,
                     file = file,
-                    provider = entry.provider ?: MusicProvider.JELLYFIN
+                    provider = entry.provider ?: MusicProvider.JELLYFIN,
+                    coverUrl = entry.url,
+                    coverLocalFile = name
                 )
                 return true
             }
@@ -448,12 +508,13 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
         val itemId = JellyfinRef.itemId(link.url)
             ?: return fail("${entry.title} is not a usable Jellyfin link.")
         val playback = jellyfin.playback(itemId)
-            ?: return fail("Connect your Jellyfin server on the Connect tab to stream ${entry.title}.")
+            ?: return fail("Connect your Jellyfin server in Settings to stream ${entry.title}.")
         player.play(
             title = entry.title,
             artist = entry.artist,
             itemId = entry.mediaId,
-            playback = playback
+            playback = playback,
+            coverUrl = link.url
         )
         return true
     }
@@ -465,7 +526,8 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
             title = entry.title,
             artist = entry.artist,
             itemId = entry.mediaId,
-            provider = MusicProvider.YOUTUBE_MUSIC
+            provider = MusicProvider.YOUTUBE_MUSIC,
+            coverUrl = link.url
         )
         return try {
             val playback = youTubeMusic.resolve(videoId)
@@ -476,7 +538,8 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
                 artist = playback.author.ifBlank { entry.artist },
                 itemId = entry.mediaId,
                 streamSources = playback.sources.map { StreamSource(it.url, it.headers) },
-                provider = MusicProvider.YOUTUBE_MUSIC
+                provider = MusicProvider.YOUTUBE_MUSIC,
+                coverUrl = link.url
             )
             true
         } catch (e: CancellationException) {
@@ -502,7 +565,7 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
 
     private fun publishQueue() {
         _queueState.value = QueueState(queue.entries, queue.index)
-        session.publish(player.state.value, _queueState.value)
+        session.publish(player.state.value, _queueState.value, _currentArtwork.value)
     }
 
     /** Publishes a reason playback stopped at this song, and reports that nothing started. */

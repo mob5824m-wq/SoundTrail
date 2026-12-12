@@ -86,7 +86,7 @@ private object MapPalette {
     val roadSecondary = Color(0xFF4D5668)
     val roadPrimary = Color(0xFF606B80)
     val roadMotorway = Color(0xFF77849E)
-    val waterLabel = Color(0xFF5D87AD)
+    val waterLabel = Color(0xFF90BEEA)
 }
 
 /** Visible tile grid at the 512px-equivalent vector zoom level for a viewport. */
@@ -151,6 +151,7 @@ internal fun PinMapView(
     onMap: (GeoPoint) -> Unit,
     onDelete: (MusicPin) -> Unit,
     onDropPin: (GeoPoint) -> Unit,
+    onToggleAutoPlay: ((MusicPin) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var viewSize by remember { mutableStateOf(Size.Zero) }
@@ -524,24 +525,32 @@ internal fun PinMapView(
                     userLocation?.distanceTo(selected.point),
                     onPlay = { onPlay(selected) },
                     onMap = { onMap(selected.point) },
-                    onDelete = { onDelete(selected) }
+                    onDelete = { onDelete(selected) },
+                    onToggleAutoPlay = onToggleAutoPlay?.let { cb -> { cb(selected) } }
                 )
             }
         } else {
+            val promptShape = RoundedCornerShape(10.dp)
             Column(
-                Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .clip(promptShape)
+                    .background(Palette.surface.copy(alpha = .90f))
+                    .border(1.dp, Palette.border, promptShape)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (pins.isEmpty()) {
                     Text(
                         "No soundspots yet — long-press anywhere on the map or tap Pin to drop one.",
-                        color = Palette.secondary, style = MaterialTheme.typography.bodyMedium,
+                        color = Palette.text, style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
                     )
                 } else {
                     Text(
                         "Tap a pin to play · long-press to drop a new one",
-                        color = Palette.secondary, style = MaterialTheme.typography.labelMedium
+                        color = Palette.text, style = MaterialTheme.typography.labelMedium
                     )
                 }
             }
@@ -553,12 +562,13 @@ internal fun PinMapView(
         ) {
             Text(
                 attribution,
-                color = Palette.text.copy(alpha = .65f), fontSize = 10.sp,
+                color = Palette.secondary, fontSize = 11.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Palette.background.copy(alpha = .65f))
-                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                    .background(Palette.background.copy(alpha = .88f))
+                    .border(1.dp, Palette.border.copy(alpha = .6f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
             )
             val statusText = when (loadState) {
                 MapLoadState.IDLE -> null
@@ -576,13 +586,14 @@ internal fun PinMapView(
                 }
                 Text(
                     statusText,
-                    color = Palette.secondary, fontSize = 10.sp,
+                    color = Palette.text, fontSize = 11.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Palette.surface.copy(alpha = .78f))
+                        .background(Palette.surface.copy(alpha = .92f))
+                        .border(1.dp, Palette.border, RoundedCornerShape(6.dp))
                         .then(retryModifier)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
                 )
             }
         }
@@ -831,13 +842,13 @@ private fun DrawScope.drawScreenLabels(
     for (label in labels) {
         if (placed.size >= 28) break
         val textSizePx = when (label.rank) {
-            LabelRank.COUNTRY -> 13.sp.toPx()
-            LabelRank.STATE -> 11.sp.toPx()
-            LabelRank.CITY -> 12.5.sp.toPx()
-            LabelRank.TOWN -> 11.sp.toPx()
-            LabelRank.SUBURB -> 10.sp.toPx()
-            LabelRank.NEIGHBOURHOOD -> 9.5.sp.toPx()
-            LabelRank.WATER -> 10.sp.toPx()
+            LabelRank.COUNTRY -> 13.5.sp.toPx()
+            LabelRank.STATE -> 11.5.sp.toPx()
+            LabelRank.CITY -> 13.sp.toPx()
+            LabelRank.TOWN -> 11.5.sp.toPx()
+            LabelRank.SUBURB -> 11.sp.toPx()
+            LabelRank.NEIGHBOURHOOD -> 10.5.sp.toPx()
+            LabelRank.WATER -> 11.sp.toPx()
         }
         val typeface = when (label.rank) {
             LabelRank.COUNTRY, LabelRank.CITY, LabelRank.TOWN -> Typeface.DEFAULT_BOLD
@@ -845,10 +856,10 @@ private fun DrawScope.drawScreenLabels(
             LabelRank.STATE, LabelRank.SUBURB, LabelRank.NEIGHBOURHOOD -> Typeface.DEFAULT
         }
         val colorArgb = when (label.rank) {
-            LabelRank.COUNTRY -> Palette.text.copy(alpha = 0.82f).toArgb()
-            LabelRank.STATE -> Palette.secondary.copy(alpha = 0.78f).toArgb()
+            LabelRank.COUNTRY -> Palette.text.copy(alpha = 0.92f).toArgb()
+            LabelRank.STATE -> Palette.secondary.copy(alpha = 0.92f).toArgb()
             LabelRank.CITY -> Palette.text.toArgb()
-            LabelRank.TOWN -> Palette.text.copy(alpha = 0.88f).toArgb()
+            LabelRank.TOWN -> Palette.text.copy(alpha = 0.94f).toArgb()
             LabelRank.SUBURB -> Palette.secondary.toArgb()
             LabelRank.NEIGHBOURHOOD -> Palette.muted.toArgb()
             LabelRank.WATER -> MapPalette.waterLabel.toArgb()
@@ -874,7 +885,7 @@ private fun DrawScope.drawScreenLabels(
         placed.add(box)
         haloPaint.textSize = textSizePx
         haloPaint.typeface = typeface
-        haloPaint.strokeWidth = 3.dp.toPx()
+        haloPaint.strokeWidth = 3.5.dp.toPx()
         canvas.drawText(label.name, label.x, label.y, haloPaint)
         canvas.drawText(label.name, label.x, label.y, fillPaint)
     }

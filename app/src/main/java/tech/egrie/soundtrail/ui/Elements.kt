@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,18 +37,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tech.egrie.soundtrail.R
 import tech.egrie.soundtrail.data.MusicPin
+import tech.egrie.soundtrail.integrations.CoverArtLoader
+import tech.egrie.soundtrail.integrations.CoverArtPolicy
 import tech.egrie.soundtrail.integrations.MusicProvider
 import tech.egrie.soundtrail.integrations.TrackResult
 import tech.egrie.soundtrail.playback.NowPlaying
@@ -57,6 +71,34 @@ import tech.egrie.soundtrail.playback.SleepTimerState
 import java.util.Locale
 
 internal val cardShape = RoundedCornerShape(18.dp)
+
+/** Controls whether album cover images are loaded and rendered anywhere in the UI. */
+internal val LocalShowAlbumCovers = compositionLocalOf { CoverArtPolicy.DEFAULT_SHOW_ALBUM_COVERS }
+
+/** Provided by the app shell so every tab's header carries a one-tap Settings button. */
+internal val LocalOpenSettings = compositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * Loads a song's square cover bitmap from [CoverArtLoader] while [LocalShowAlbumCovers] is on,
+ * returning null immediately (with zero network calls) when album covers are switched off.
+ */
+@Composable
+internal fun rememberCoverBitmap(url: String?, localFile: String? = null): ImageBitmap? {
+    val showCovers = LocalShowAlbumCovers.current
+    if (!showCovers) return null
+    val context = LocalContext.current
+    val loader = remember(context) { CoverArtLoader.shared(context) }
+    val key = remember(url, localFile) { CoverArtPolicy.cacheKey(url, localFile) } ?: return null
+    var bitmap by remember(key, showCovers) {
+        mutableStateOf(loader.peek(url, localFile)?.asImageBitmap())
+    }
+    LaunchedEffect(key, showCovers) {
+        if (bitmap == null) {
+            bitmap = loader.load(url, localFile)?.asImageBitmap()
+        }
+    }
+    return bitmap
+}
 
 /**
  * The app's mark and its name, at the top of every tab.
@@ -70,7 +112,11 @@ internal val cardShape = RoundedCornerShape(18.dp)
  */
 @Composable
 internal fun BrandHeader() {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    val openSettings = LocalOpenSettings.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Image(
             painter = painterResource(R.drawable.ic_soundtrail),
             contentDescription = null,
@@ -79,6 +125,24 @@ internal fun BrandHeader() {
         Spacer(Modifier.width(8.dp))
         Text("soundtrail", style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold, letterSpacing = (-0.7f).sp)
+        if (openSettings != null) {
+            Spacer(Modifier.weight(1f))
+            IconButton(
+                onClick = openSettings,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Palette.elevated)
+                    .border(1.dp, Palette.border.copy(alpha = .55f), CircleShape)
+            ) {
+                Icon(
+                    Icons.Rounded.Settings,
+                    contentDescription = "Settings",
+                    tint = Palette.text,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
     }
 }
 
@@ -122,17 +186,34 @@ internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier
 }
 
 @Composable
-internal fun ProviderArtwork(provider: MusicProvider, modifier: Modifier = Modifier) {
+internal fun ProviderArtwork(
+    provider: MusicProvider?,
+    modifier: Modifier = Modifier,
+    url: String? = null,
+    localFile: String? = null,
+    shape: Shape = RoundedCornerShape(15.dp)
+) {
+    val cover = rememberCoverBitmap(url = url, localFile = localFile)
     val gradient = when (provider) {
         MusicProvider.JELLYFIN -> listOf(Color(0xFF2E2440), Color(0xFF7A4E9B))
         MusicProvider.YOUTUBE_MUSIC -> listOf(Color(0xFF3A1A1A), Color(0xFFCC3333))
+        null -> listOf(Color(0xFF2A263D), Color(0xFF6B5B95))
     }
     Box(
-        modifier.size(55.dp).clip(RoundedCornerShape(15.dp))
+        modifier.size(55.dp).clip(shape)
             .background(Brush.linearGradient(gradient)),
         contentAlignment = Alignment.Center
     ) {
-        Icon(Icons.Rounded.MusicNote, null, tint = Palette.text, modifier = Modifier.size(26.dp))
+        if (cover != null) {
+            Image(
+                bitmap = cover,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+        } else {
+            Icon(Icons.Rounded.MusicNote, null, tint = Palette.text, modifier = Modifier.size(24.dp))
+        }
     }
 }
 
@@ -152,11 +233,16 @@ internal fun ProviderPill(provider: MusicProvider) {
 
 @Composable
 internal fun PinCard(
-    pin: MusicPin, distanceMeters: Double?, onPlay: () -> Unit, onMap: () -> Unit, onDelete: () -> Unit
+    pin: MusicPin,
+    distanceMeters: Double?,
+    onPlay: () -> Unit,
+    onMap: () -> Unit,
+    onDelete: () -> Unit,
+    onToggleAutoPlay: (() -> Unit)? = null
 ) {
     SurfaceCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ProviderArtwork(pin.provider)
+            ProviderArtwork(pin.provider, url = pin.url)
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
                 Text(pin.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -173,6 +259,36 @@ internal fun PinCard(
         Spacer(Modifier.height(15.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             ProviderPill(pin.provider)
+            if (pin.autoPlayOnArrival || onToggleAutoPlay != null) {
+                Spacer(Modifier.width(6.dp))
+                val pillShape = RoundedCornerShape(50)
+                val approved = pin.autoPlayOnArrival
+                val toggleMod = if (onToggleAutoPlay != null) {
+                    Modifier.clickable(onClick = onToggleAutoPlay)
+                } else {
+                    Modifier
+                }
+                Box(
+                    Modifier
+                        .clip(pillShape)
+                        .background(
+                            if (approved) Palette.primary.copy(alpha = .16f) else Palette.elevated
+                        )
+                        .border(
+                            1.dp,
+                            if (approved) Palette.primary.copy(alpha = .65f) else Palette.border,
+                            pillShape
+                        )
+                        .then(toggleMod)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        if (approved) "✓ Always play" else "Ask on arrival",
+                        color = if (approved) Palette.primary else Palette.secondary,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
             Spacer(Modifier.weight(1f))
             Icon(Icons.Rounded.LocationOn, null, tint = Palette.primary, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(3.dp))
@@ -211,7 +327,7 @@ internal fun TrackRow(track: TrackResult, onPin: () -> Unit, onPlay: (() -> Unit
             .clickable(onClick = onPin).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ProviderArtwork(track.provider, Modifier.size(46.dp))
+        ProviderArtwork(track.provider, Modifier.size(46.dp), url = track.url)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -280,12 +396,27 @@ internal fun NowPlayingBar(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val cover = rememberCoverBitmap(
+                url = nowPlaying.coverUrl,
+                localFile = nowPlaying.coverLocalFile
+            )
             Box(
-                Modifier.size(38.dp).background(providerColor.copy(alpha = .18f), CircleShape),
+                Modifier.size(38.dp)
+                    .clip(if (cover != null) RoundedCornerShape(10.dp) else CircleShape)
+                    .background(providerColor.copy(alpha = .18f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.MusicNote, null, tint = providerColor,
-                    modifier = Modifier.size(20.dp))
+                if (cover != null) {
+                    Image(
+                        bitmap = cover,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                } else {
+                    Icon(Icons.Rounded.MusicNote, null, tint = providerColor,
+                        modifier = Modifier.size(20.dp))
+                }
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {

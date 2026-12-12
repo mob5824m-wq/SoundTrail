@@ -78,7 +78,7 @@ internal enum class MoodSearchTarget(
     fun missingConnection(jellyfin: Boolean): String? = when (this) {
         YOUTUBE_MUSIC -> null
         JELLYFIN -> if (jellyfin) null else "No Jellyfin server is connected yet — connect one " +
-            "under Connections so its library can be searched."
+            "in Settings so its library can be searched."
         LIBRARY -> null
     }
 }

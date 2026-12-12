@@ -2330,7 +2330,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                         mediaId = LibraryMedia.song(track.url),
                         title = track.title,
                         artist = track.artist,
-                        subtitle = collection.title,
+                        detail = collection.title,
                         provider = MusicProvider.YOUTUBE_MUSIC,
                         url = track.url
                     )

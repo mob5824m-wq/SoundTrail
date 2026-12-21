@@ -4,13 +4,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-internal object Palette {
+/** Default dark palette tokens (verified by `ThemeContrastTest`). */
+private object DefaultColors {
     val background = Color(0xFF101114)
     val surface = Color(0xFF1B1D22)
     val elevated = Color(0xFF24272D)
@@ -26,23 +30,58 @@ internal object Palette {
     val muted = Color(0xFFA4AAA8)
     val coral = Color(0xFFFFB69A)
     val lilac = Color(0xFFCFC0FC)
-
-    /**
-     * A warm accent for the reading's own bars (energy, tempo).
-     *
-     * This used to be a streaming service's brand red. The services are gone, and with them every
-     * brand colour but one; the accent stays because the mood card still wants a second hue next
-     * to the primary, and nothing about it says whose app it came from.
-     */
     val ember = Color(0xFFFF7A75)
-
     /** Jellyfin's purple, lightened so pill labels and status text stay >= 5.7:1 on dark cards. */
     val jellyfin = Color(0xFFD8A1F2)
     /** YouTube Music's red, lightened so pill labels and status text stay >= 5.3:1 on dark cards. */
     val youTubeMusic = Color(0xFFFF8888)
 }
 
-private val colors = darkColorScheme(
+/**
+ * Optional festive Christmas palette (deep evergreen pine surfaces, holly berry primary, warm
+ * star gold & snowy mint accents, snow white text — all >= 4.5:1 WCAG AA).
+ */
+private object ChristmasColors {
+    val xmasBackground = Color(0xFF0C1712)
+    val xmasSurface = Color(0xFF14241C)
+    val xmasElevated = Color(0xFF1C3026)
+    val xmasControlTrack = Color(0xFF263E32)
+    val xmasBorder = Color(0xFF3E5E4F)
+    val xmasOutline = Color(0xFF88AA9A)
+    val xmasPrimary = Color(0xFFFF8E8E)
+    val xmasPrimaryDark = Color(0xFF4A1C1C)
+    val xmasText = Color(0xFFFAF8F2)
+    val xmasSecondary = Color(0xFFD0DFD6)
+    val xmasMuted = Color(0xFFB2C6BB)
+    val xmasCoral = Color(0xFF8BE8B0)
+    val xmasLilac = Color(0xFFFFE082)
+    val xmasEmber = Color(0xFFFF8E8E)
+    val xmasJellyfin = Color(0xFFE0B0FF)
+    val xmasYouTubeMusic = Color(0xFFFF8E8E)
+}
+
+internal object Palette {
+    var christmasEnabled by mutableStateOf(false)
+
+    val background: Color get() = if (christmasEnabled) ChristmasColors.xmasBackground else DefaultColors.background
+    val surface: Color get() = if (christmasEnabled) ChristmasColors.xmasSurface else DefaultColors.surface
+    val elevated: Color get() = if (christmasEnabled) ChristmasColors.xmasElevated else DefaultColors.elevated
+    val controlTrack: Color get() = if (christmasEnabled) ChristmasColors.xmasControlTrack else DefaultColors.controlTrack
+    val border: Color get() = if (christmasEnabled) ChristmasColors.xmasBorder else DefaultColors.border
+    val outline: Color get() = if (christmasEnabled) ChristmasColors.xmasOutline else DefaultColors.outline
+    val primary: Color get() = if (christmasEnabled) ChristmasColors.xmasPrimary else DefaultColors.primary
+    val primaryDark: Color get() = if (christmasEnabled) ChristmasColors.xmasPrimaryDark else DefaultColors.primaryDark
+    val text: Color get() = if (christmasEnabled) ChristmasColors.xmasText else DefaultColors.text
+    val secondary: Color get() = if (christmasEnabled) ChristmasColors.xmasSecondary else DefaultColors.secondary
+    val muted: Color get() = if (christmasEnabled) ChristmasColors.xmasMuted else DefaultColors.muted
+    val coral: Color get() = if (christmasEnabled) ChristmasColors.xmasCoral else DefaultColors.coral
+    val lilac: Color get() = if (christmasEnabled) ChristmasColors.xmasLilac else DefaultColors.lilac
+    val ember: Color get() = if (christmasEnabled) ChristmasColors.xmasEmber else DefaultColors.ember
+    val jellyfin: Color get() = if (christmasEnabled) ChristmasColors.xmasJellyfin else DefaultColors.jellyfin
+    val youTubeMusic: Color get() = if (christmasEnabled) ChristmasColors.xmasYouTubeMusic else DefaultColors.youTubeMusic
+}
+
+private fun currentColorScheme() = darkColorScheme(
     primary = Palette.primary,
     onPrimary = Palette.background,
     primaryContainer = Palette.primaryDark,
@@ -91,6 +130,10 @@ private val type = Typography(
 )
 
 @Composable
-internal fun SoundtrailTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, typography = type, content = content)
+internal fun SoundtrailTheme(
+    christmasTheme: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    Palette.christmasEnabled = christmasTheme
+    MaterialTheme(colorScheme = currentColorScheme(), typography = type, content = content)
 }

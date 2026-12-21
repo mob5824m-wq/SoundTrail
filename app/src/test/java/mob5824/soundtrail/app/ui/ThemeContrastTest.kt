@@ -142,4 +142,24 @@ class ThemeContrastTest {
             themeXml.contains("android:forceDarkAllowed") && themeXml.contains(">false<")
         )
     }
+
+    @Test fun `optional Christmas theme colors meet WCAG AA contrast on all surfaces`() {
+        val palette = parsePalette(themeSource)
+        val surfaces = listOf("xmasBackground", "xmasSurface", "xmasElevated")
+        val foregrounds = listOf(
+            "xmasText", "xmasSecondary", "xmasMuted", "xmasPrimary", "xmasCoral",
+            "xmasLilac", "xmasEmber", "xmasJellyfin", "xmasYouTubeMusic"
+        )
+        for (bgName in surfaces) {
+            val bg = palette.getValue(bgName)
+            for (fgName in foregrounds) {
+                val fg = palette.getValue(fgName)
+                val ratio = contrastRatio(fg, bg)
+                assertTrue(
+                    "$fgName on $bgName is ${"%.2f".format(ratio)}:1 (must be >= 4.5:1 WCAG AA)",
+                    ratio >= 4.5
+                )
+            }
+        }
+    }
 }

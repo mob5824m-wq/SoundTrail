@@ -29,6 +29,9 @@ internal object AppSettingsPolicy {
     const val PREF_SHARE_ANONYMOUS_ANALYTICS = "share_anonymous_analytics"
     const val PREF_WALK_MODE_TRAIL_ID = "walk_mode_trail_id"
     const val PREF_WALK_MODE_STOP_INDEX = "walk_mode_stop_index"
+    const val PREF_CHRISTMAS_THEME_ENABLED = "christmas_theme_enabled"
+    const val PREF_CHRISTMAS_PROMPT_SHOWN = "christmas_theme_prompt_shown"
+    const val PREF_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
     const val DEFAULT_SPEAK_REPLIES = true
     const val DEFAULT_PIN_ARRIVAL_ALERTS = true
     const val DEFAULT_TIME_RULES_ONLY_AT_HOME = false
@@ -37,6 +40,7 @@ internal object AppSettingsPolicy {
     const val DEFAULT_AUTO_CHECK_UPDATES = false
     const val DEFAULT_AUTO_DOWNLOAD_UPDATES = false
     const val DEFAULT_SHARE_ANONYMOUS_ANALYTICS = false
+    const val DEFAULT_CHRISTMAS_THEME_ENABLED = false
     const val DEFAULT_YOUTUBE_CLIENT = "auto"
 
     data class YouTubeClientOption(
@@ -198,6 +202,27 @@ internal class AppSettingsStore(context: Context) {
         )
         set(value) {
             prefs.edit().putBoolean(AppSettingsPolicy.PREF_ONLINE_LYRICS_ENABLED, value).apply()
+        }
+
+    var christmasThemeEnabled: Boolean
+        get() = prefs.getBoolean(
+            AppSettingsPolicy.PREF_CHRISTMAS_THEME_ENABLED,
+            AppSettingsPolicy.DEFAULT_CHRISTMAS_THEME_ENABLED
+        )
+        set(value) {
+            prefs.edit().putBoolean(AppSettingsPolicy.PREF_CHRISTMAS_THEME_ENABLED, value).apply()
+        }
+
+    var christmasPromptShown: Boolean
+        get() = prefs.getBoolean(AppSettingsPolicy.PREF_CHRISTMAS_PROMPT_SHOWN, false)
+        set(value) {
+            prefs.edit().putBoolean(AppSettingsPolicy.PREF_CHRISTMAS_PROMPT_SHOWN, value).apply()
+        }
+
+    var lastSeenVersionCode: Long
+        get() = prefs.getLong(AppSettingsPolicy.PREF_LAST_SEEN_VERSION_CODE, 0L)
+        set(value) {
+            prefs.edit().putLong(AppSettingsPolicy.PREF_LAST_SEEN_VERSION_CODE, value).apply()
         }
 
     var carAutoStartWakeWord: Boolean

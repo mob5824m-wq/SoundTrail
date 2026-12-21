@@ -81,6 +81,7 @@ import mob5824.soundtrail.app.voice.CarWakeStatus
 import mob5824.soundtrail.app.data.GeoPoint
 import mob5824.soundtrail.app.data.ListeningRecap
 import mob5824.soundtrail.app.data.MusicPin
+import mob5824.soundtrail.app.data.ReleaseNotesEntry
 import mob5824.soundtrail.app.data.SoundTrailLogic
 import mob5824.soundtrail.app.data.TrailLeg
 import mob5824.soundtrail.app.integrations.AddressMatch
@@ -198,6 +199,10 @@ internal fun SoundtrailApp(
     onClearListenBrainzPending: () -> Unit = {},
     onDisconnectListenBrainz: () -> Unit,
     onSetShowAlbumCovers: (Boolean) -> Unit = {},
+    onSetChristmasTheme: (Boolean) -> Unit = {},
+    onAnswerChristmasPrompt: (Boolean) -> Unit = {},
+    onDismissReleaseNotes: () -> Unit = {},
+    onOpenReleaseNotes: () -> Unit = {},
     onSetOnlineLyricsEnabled: (Boolean) -> Unit = {},
     onSetYouTubePreferredClient: (String) -> Unit = {},
     onSetPinArrivalAlerts: (Boolean) -> Unit = {},
@@ -345,6 +350,20 @@ internal fun SoundtrailApp(
             onPlayOnce = { onAnswerArrivalPrompt(true, false) },
             onAlwaysPlay = { onAnswerArrivalPrompt(true, true) },
             onDismiss = { onAnswerArrivalPrompt(false, false) }
+        )
+    }
+
+    state.releaseNotes?.let { notes ->
+        ReleaseNotesDialog(
+            notes = notes,
+            onDismiss = onDismissReleaseNotes
+        )
+    }
+
+    if (state.releaseNotes == null && state.showChristmasPrompt) {
+        ChristmasThemePromptDialog(
+            onTurnOn = { onAnswerChristmasPrompt(true) },
+            onDismiss = { onAnswerChristmasPrompt(false) }
         )
     }
 
@@ -567,6 +586,8 @@ internal fun SoundtrailApp(
                     onClearListenBrainzPending = onClearListenBrainzPending,
                     onDisconnectListenBrainz = onDisconnectListenBrainz,
                     onSetShowAlbumCovers = onSetShowAlbumCovers,
+                    onSetChristmasTheme = onSetChristmasTheme,
+                    onOpenReleaseNotes = onOpenReleaseNotes,
                     onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
                     onSetPinArrivalAlerts = onSetPinArrivalAlerts,
                     onTogglePinAutoPlay = onTogglePinAutoPlay,
@@ -1275,6 +1296,109 @@ private fun VerifiedUpdateReadyDock(
         } else {
             TextButton(onClick = onOpenUpdateSettings) {
                 Text("Details", color = Palette.primary)
+            }
+        }
+    }
+}
+
+/** First-open opt-in prompt for the festive Christmas theme. */
+@Composable
+private fun ChristmasThemePromptDialog(
+    onTurnOn: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text("Try the Christmas theme?", color = Palette.text)
+        },
+        text = {
+            Text(
+                "Dress Soundtrail in evergreen pine, holly red, and warm gold accents. " +
+                    "You can turn it on or off anytime in Settings.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Palette.secondary
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onTurnOn) {
+                Text("Turn on", color = Palette.primary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Not now", color = Palette.secondary)
+            }
+        },
+        containerColor = Palette.elevated
+    )
+}
+
+/** Post-update "What's new" popup showing the version number and Added / Changed / Removed items. */
+@Composable
+private fun ReleaseNotesDialog(
+    notes: ReleaseNotesEntry,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Eyebrow("WHAT'S NEW")
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "Soundtrail v${notes.versionName}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Palette.text
+                )
+            }
+        },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (notes.added.isNotEmpty()) {
+                    ReleaseNotesGroup("Added", Palette.primary, notes.added)
+                }
+                if (notes.changed.isNotEmpty()) {
+                    ReleaseNotesGroup("Changed", Palette.lilac, notes.changed)
+                }
+                if (notes.removed.isNotEmpty()) {
+                    ReleaseNotesGroup("Removed", Palette.coral, notes.removed)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Got it", color = Palette.primary)
+            }
+        },
+        containerColor = Palette.elevated
+    )
+}
+
+@Composable
+private fun ReleaseNotesGroup(
+    heading: String,
+    accent: Color,
+    items: List<String>
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(
+            heading.uppercase(Locale.US),
+            style = MaterialTheme.typography.labelMedium,
+            color = accent
+        )
+        items.forEach { line ->
+            Row(verticalAlignment = Alignment.Top) {
+                Text("• ", color = accent, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    line,
+                    color = Palette.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

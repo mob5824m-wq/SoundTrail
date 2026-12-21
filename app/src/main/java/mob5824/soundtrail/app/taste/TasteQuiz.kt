@@ -256,9 +256,9 @@ internal object TasteQuiz {
         Question(
             id = "genres",
             prompt = "What do you reach for first?",
-            hint = "Pick up to three. This is the one that changes your mixes most.",
+            hint = "Pick up to ten. This is the one that shapes your recommendations most.",
             options = genres,
-            limit = 3
+            limit = 10
         ),
         Question(
             id = "discovery",

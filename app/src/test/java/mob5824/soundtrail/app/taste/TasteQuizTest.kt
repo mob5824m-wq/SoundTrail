@@ -110,9 +110,9 @@ class TasteQuizTest {
     // ----- limits and cleaning -----
 
     @Test fun `a question refuses more answers than its limit`() {
-        val tooMany = setOf("pop", "rock", "metal", "jazz", "edm")
+        val tooMany = TasteQuiz.genres.take(15).map { it.id }.toSet()
         val limited = TasteAnswers().with("genres", tooMany)
-        assertTrue(limited.ids("genres").size <= 3)
+        assertEquals(10, limited.ids("genres").size)
     }
 
     @Test fun `clearing one question is a skip, not a stale answer`() {

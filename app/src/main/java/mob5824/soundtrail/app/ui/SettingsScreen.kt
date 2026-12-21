@@ -153,6 +153,8 @@ internal fun SettingsScreen(
     onClearListenBrainzPending: () -> Unit,
     onDisconnectListenBrainz: () -> Unit,
     onSetShowAlbumCovers: (Boolean) -> Unit,
+    onSetChristmasTheme: (Boolean) -> Unit = {},
+    onOpenReleaseNotes: () -> Unit = {},
     onSetOnlineLyricsEnabled: (Boolean) -> Unit = {},
     onSetPinArrivalAlerts: (Boolean) -> Unit = {},
     onTogglePinAutoPlay: (String) -> Unit = {},
@@ -234,6 +236,11 @@ internal fun SettingsScreen(
             AlbumCoversSettingsCard(
                 showAlbumCovers = state.showAlbumCovers,
                 onSetShowAlbumCovers = onSetShowAlbumCovers
+            )
+            Spacer(Modifier.height(10.dp))
+            ChristmasThemeSettingsCard(
+                enabled = state.christmasThemeEnabled,
+                onToggle = onSetChristmasTheme
             )
             Spacer(Modifier.height(10.dp))
             LyricsSettingsCard(
@@ -331,7 +338,8 @@ internal fun SettingsScreen(
             Spacer(Modifier.height(10.dp))
             AppUpdateSettingsCard(
                 update = state.appUpdate,
-                actions = appUpdateActions
+                actions = appUpdateActions,
+                onOpenReleaseNotes = onOpenReleaseNotes
             )
             Spacer(Modifier.height(10.dp))
             CloudSyncSettingsCard(
@@ -1494,7 +1502,8 @@ private fun LyricsSettingsCard(
 @Composable
 private fun AppUpdateSettingsCard(
     update: AppUpdateUiState,
-    actions: AppUpdateActions
+    actions: AppUpdateActions,
+    onOpenReleaseNotes: () -> Unit = {}
 ) {
     val storeManaged = update.storeInstallerLabel != null
     val busy = update.phase == AppUpdatePhase.CHECKING ||
@@ -1662,6 +1671,10 @@ private fun AppUpdateSettingsCard(
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
             Spacer(Modifier.height(10.dp))
+            TextButton(onClick = onOpenReleaseNotes) {
+                Text("View release notes (v${update.installedVersionName.ifBlank { "1.3.1" }})", color = Palette.primary)
+            }
+            Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Auto-check for updates", style = MaterialTheme.typography.bodyMedium)
@@ -1743,6 +1756,39 @@ private fun TasteCard(
                     Text("Clear", color = Palette.muted)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ChristmasThemeSettingsCard(
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit
+) {
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .background(Palette.primary.copy(alpha = .16f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("🎄", style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Christmas theme", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (enabled) "On · evergreen pine, holly & gold"
+                    else "Off · default Soundtrail dark theme",
+                    color = if (enabled) Palette.primary else Palette.secondary,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = onToggle
+            )
         }
     }
 }

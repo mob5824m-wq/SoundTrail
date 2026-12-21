@@ -304,7 +304,14 @@ class MainActivity : ComponentActivity() {
                 onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
             }
 
-            SoundtrailTheme {
+            SoundtrailTheme(christmasTheme = state.christmasThemeEnabled) {
+                LaunchedEffect(state.christmasThemeEnabled) {
+                    val barColor = Palette.background.toArgb()
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.dark(barColor),
+                        navigationBarStyle = SystemBarStyle.dark(barColor)
+                    )
+                }
                 // The entry quiz stands in front of the app on a fresh install, and only then.
                 // It is dismissible, it writes nothing until Save, and skipping it leaves every
                 // mix exactly as it would have been — so it is a door, not a toll gate.
@@ -418,6 +425,10 @@ class MainActivity : ComponentActivity() {
                     onClearListenBrainzPending = model::clearListenBrainzPending,
                     onDisconnectListenBrainz = model::disconnectListenBrainz,
                     onSetShowAlbumCovers = model::setShowAlbumCovers,
+                    onSetChristmasTheme = model::setChristmasThemeEnabled,
+                    onAnswerChristmasPrompt = model::answerChristmasPrompt,
+                    onDismissReleaseNotes = model::dismissReleaseNotes,
+                    onOpenReleaseNotes = model::openReleaseNotes,
                     onSetOnlineLyricsEnabled = model::setOnlineLyricsEnabled,
                     onSetYouTubePreferredClient = model::setYouTubePreferredClient,
                     onSetPinArrivalAlerts = model::setPinArrivalAlerts,

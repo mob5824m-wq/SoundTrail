@@ -94,7 +94,7 @@ internal fun TasteQuizScreen(
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 20.dp),
+        Modifier.fillMaxSize().background(Palette.background).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -105,13 +105,14 @@ internal fun TasteQuizScreen(
             Spacer(Modifier.height(5.dp))
             Text(
                 if (entry) "A quick word about you" else "Your taste",
-                style = MaterialTheme.typography.headlineLarge
+                style = MaterialTheme.typography.headlineLarge,
+                color = Palette.text
             )
             Spacer(Modifier.height(6.dp))
             Text(
                 "Four questions, all optional. Answers stay on this phone — they are not synced, " +
-                    "not backed up, and never sent anywhere. What they do is tilt the mixes the " +
-                    "Mood tab builds toward the music you actually like.",
+                    "not backed up, and never sent anywhere. What they do is gently tilt Ask " +
+                    "and location-based music toward what you actually like.",
                 style = MaterialTheme.typography.bodyMedium, color = Palette.secondary
             )
             Spacer(Modifier.height(16.dp))
@@ -120,9 +121,9 @@ internal fun TasteQuizScreen(
         TasteQuiz.questions.forEach { question ->
             item(key = question.id) {
                 SurfaceCard(Modifier.fillMaxWidth()) {
-                    Text(question.prompt, style = MaterialTheme.typography.titleMedium)
+                    Text(question.prompt, style = MaterialTheme.typography.titleMedium, color = Palette.text)
                     Spacer(Modifier.height(3.dp))
-                    Text(question.hint, color = Palette.muted,
+                    Text(question.hint, color = Palette.secondary,
                         style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(11.dp))
                     val selected = answers.ids(question.id)
@@ -167,12 +168,12 @@ internal fun TasteQuizScreen(
                 answers.artists.none { it.equals(cleanedDraft, ignoreCase = true) }
 
             SurfaceCard(Modifier.fillMaxWidth()) {
-                Text("Name a few artists you love", style = MaterialTheme.typography.titleMedium)
+                Text("Name a few artists you love", style = MaterialTheme.typography.titleMedium, color = Palette.text)
                 Spacer(Modifier.height(3.dp))
                 Text(
                     "Optional, up to ${TasteQuiz.MAX_ARTISTS}. Start typing to pick from the " +
                         "list or add your own — suggestions stay on this phone.",
-                    color = Palette.muted, style = MaterialTheme.typography.labelMedium
+                    color = Palette.secondary, style = MaterialTheme.typography.labelMedium
                 )
                 Spacer(Modifier.height(11.dp))
                 if (answers.artists.isNotEmpty()) {
@@ -180,10 +181,11 @@ internal fun TasteQuizScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(name, modifier = Modifier.weight(1f), maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium)
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Palette.text)
                             TextButton(onClick = {
                                 answers = answers.copy(artists = answers.artists - name)
-                            }) { Text("Remove") }
+                            }) { Text("Remove", color = Palette.coral) }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -277,7 +279,7 @@ internal fun TasteQuizScreen(
             PrimaryButton("Save and continue", { onSave(answers) }, Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = { onSave(TasteAnswers()) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Skip everything for now")
+                Text("Skip everything for now", color = Palette.primary)
             }
             if (alreadyAnswered && onClear != null) {
                 TextButton(onClick = onClear, modifier = Modifier.fillMaxWidth()) {

@@ -27,8 +27,11 @@ import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
@@ -60,6 +63,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -92,26 +97,25 @@ internal data class AppUpdateActions(
 
 internal enum class SettingsSection(val label: String) {
     ALL("All"),
-    DISPLAY_AUDIO("Display & Audio"),
+    DISPLAY_AUDIO("Playback"),
     SOURCES("Sources"),
-    MOOD_AI("Mood & AI"),
-    VOICE_PLACES("Voice & Places"),
+    VOICE_PLACES("Places & Voice"),
     SYNC_DATA("Sync & Data")
 }
 
 /**
  * Unified Settings screen reachable from the top-right gear button in [BrandHeader] on every tab.
  *
- * Brings together every app preference, music source, model setting, voice/location automation,
- * offline audio manager, cloud sync control, backup snapshot, and listening history action in one
- * place, with quick category chips at the top.
+ * Groups preferences into clean, scannable categories with collapsible detail cards so the screen
+ * stays calm at a glance while keeping every control one tap away.
  */
 @Composable
 internal fun SettingsScreen(
     state: AppState,
     lists: ListsActions,
-    mood: MoodActions,
     assistant: AssistantActions,
+    onOpenTasteQuiz: () -> Unit,
+    onClearTasteQuiz: () -> Unit,
     sleepTimer: SleepTimerActions,
     insights: InsightsActions,
     initialSection: SettingsSection = SettingsSection.ALL,
@@ -195,13 +199,7 @@ internal fun SettingsScreen(
                 Text("Settings", style = MaterialTheme.typography.headlineLarge)
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Every preference, music source, model, automation, backup, and privacy switch in one place.",
-            color = Palette.secondary,
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
             Modifier
                 .fillMaxWidth()
@@ -230,27 +228,33 @@ internal fun SettingsScreen(
         }
 
         if (shows(SettingsSection.DISPLAY_AUDIO)) {
-            Spacer(Modifier.height(20.dp))
-            SectionHeading("Display & playback")
+            Spacer(Modifier.height(18.dp))
+            SectionHeading("Playback & taste")
             Spacer(Modifier.height(10.dp))
             AlbumCoversSettingsCard(
                 showAlbumCovers = state.showAlbumCovers,
                 onSetShowAlbumCovers = onSetShowAlbumCovers
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             LyricsSettingsCard(
                 onlineLyricsEnabled = state.onlineLyricsEnabled,
                 onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+            TasteCard(
+                state = state,
+                onOpenQuiz = onOpenTasteQuiz,
+                onClearQuiz = onClearTasteQuiz
+            )
+            Spacer(Modifier.height(10.dp))
             DefaultSearchSourceCard(
                 selected = state.searchProvider,
                 jellyfinConnected = state.jellyfinConnected,
                 onSelect = onSelectSearchProvider
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             SleepTimerSettingsCard(sleepTimer = sleepTimer)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             OfflineAudioSettingsCard(
                 state = state,
                 onManage = { offlineAudioManagerOpen = true },
@@ -259,7 +263,7 @@ internal fun SettingsScreen(
         }
 
         if (shows(SettingsSection.SOURCES)) {
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(18.dp))
             SectionHeading("Music sources & scrobbling")
             Spacer(Modifier.height(10.dp))
             YouTubeMusicSettingsCard(
@@ -268,7 +272,7 @@ internal fun SettingsScreen(
                 onOpenYouTubeMusicSearch = onOpenYouTubeMusicSearch,
                 initiallyExpanded = section == SettingsSection.SOURCES
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             JellyfinSettingsCard(
                 state = state,
                 onConnectJellyfin = onConnectJellyfin,
@@ -276,7 +280,7 @@ internal fun SettingsScreen(
                 onOpenJellyfin = onOpenJellyfin,
                 initiallyExpanded = section == SettingsSection.SOURCES && !state.jellyfinConnected
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             ListenBrainzSettingsCard(
                 state = state,
                 onSetListenBrainzEnabled = onSetListenBrainzEnabled,
@@ -287,23 +291,12 @@ internal fun SettingsScreen(
             )
         }
 
-        if (shows(SettingsSection.MOOD_AI)) {
-            Spacer(Modifier.height(20.dp))
-            SectionHeading("Mood engine & personalization")
-            Spacer(Modifier.height(10.dp))
-            TasteCard(state = state, actions = mood)
-            Spacer(Modifier.height(12.dp))
-            MoodTagLookupCard(mood = state.mood, actions = mood)
-            Spacer(Modifier.height(12.dp))
-            MoodReadingCard(mood = state.mood, actions = mood, onNotice = onNotice)
-        }
-
         if (shows(SettingsSection.VOICE_PLACES)) {
-            Spacer(Modifier.height(20.dp))
-            SectionHeading("Voice, location & automations")
+            Spacer(Modifier.height(18.dp))
+            SectionHeading("Places, voice & automations")
             Spacer(Modifier.height(10.dp))
             VoiceSettingsCard(state = state, assistant = assistant)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             HomeSettingsCard(
                 state = state,
                 onLocate = onLocate,
@@ -313,18 +306,18 @@ internal fun SettingsScreen(
                 onSetTimeRulesOnlyAtHome = onSetTimeRulesOnlyAtHome,
                 onNotice = onNotice
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             LocationSettingsCard(state = state, onLocate = onLocate)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             PinArrivalSettingsCard(
                 state = state,
                 onSetPinArrivalAlerts = onSetPinArrivalAlerts,
                 onToggleWatch = lists.onToggleWatch,
                 onTogglePinAutoPlay = onTogglePinAutoPlay
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             WatchCard(state = state, actions = lists)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             AutomationsSettingsCard(
                 state = state,
                 lists = lists,
@@ -333,14 +326,14 @@ internal fun SettingsScreen(
         }
 
         if (shows(SettingsSection.SYNC_DATA)) {
-            Spacer(Modifier.height(20.dp))
-            SectionHeading("Updates, cloud sync, backups & history")
+            Spacer(Modifier.height(18.dp))
+            SectionHeading("Updates, sync & data")
             Spacer(Modifier.height(10.dp))
             AppUpdateSettingsCard(
                 update = state.appUpdate,
                 actions = appUpdateActions
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             CloudSyncSettingsCard(
                 state = state,
                 syncBusy = state.syncBusy,
@@ -360,14 +353,14 @@ internal fun SettingsScreen(
                 onDisconnectCloudSync = onDisconnectCloudSync,
                 onDeleteCloudSyncAccount = onDeleteCloudSyncAccount
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             BackupSettingsCard(
                 backupBusy = backupBusy,
                 onExportBackup = onExportBackup,
                 onImportBackup = onImportBackup,
                 managedBackups = managedBackups
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             val recap = remember(state.pins, state.playlists, state.trails, historyVersion) {
                 insights.buildRecap()
             }
@@ -382,7 +375,7 @@ internal fun SettingsScreen(
                 onOpenInsights = onOpenInsights,
                 onRequestClearHistory = { confirmClearHistory = true }
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             PrivacySummaryCard()
         }
 
@@ -453,35 +446,81 @@ internal fun SettingsScreen(
     }
 }
 
+/**
+ * Consistent collapsible settings card: shows a crisp single-row header with icon, title, live
+ * status summary, and expand/collapse chevron so Settings stays scannable at a glance.
+ */
+@Composable
+private fun CollapsibleSettingsCard(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    summary: String,
+    summaryColor: Color = Palette.secondary,
+    initiallyExpanded: Boolean = false,
+    busy: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .background(iconTint.copy(alpha = .15f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = iconTint)
+                } else {
+                    Icon(icon, null, tint = iconTint, modifier = Modifier.size(20.dp))
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    summary,
+                    color = summaryColor,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                tint = Palette.muted
+            )
+        }
+        if (expanded) {
+            Spacer(Modifier.height(12.dp))
+            content()
+        }
+    }
+}
+
 @Composable
 private fun DefaultSearchSourceCard(
     selected: MusicProvider,
     jellyfinConnected: Boolean,
     onSelect: (MusicProvider) -> Unit
 ) {
-    SurfaceCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(43.dp)
-                    .background(Palette.primary.copy(alpha = .15f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Search, null, tint = Palette.primary)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Default search source", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    if (selected == MusicProvider.YOUTUBE_MUSIC) "YouTube Music · no account needed"
-                    else if (jellyfinConnected) "Jellyfin · your connected server"
-                    else "Jellyfin · connect a server below to search",
-                    color = Palette.secondary,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
+    CollapsibleSettingsCard(
+        icon = Icons.Rounded.Search,
+        iconTint = Palette.primary,
+        title = "Default search source",
+        summary = when {
+            selected == MusicProvider.YOUTUBE_MUSIC -> "YouTube Music · no account needed"
+            jellyfinConnected -> "Jellyfin · connected server"
+            else -> "Jellyfin · connect a server below"
         }
-        Spacer(Modifier.height(10.dp))
+    ) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -515,45 +554,20 @@ private fun DefaultSearchSourceCard(
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Controls which catalogue opens by default on the Search tab. You can still switch " +
-                "between YouTube Music and Jellyfin anytime while searching.",
-            color = Palette.muted,
-            style = MaterialTheme.typography.labelMedium
-        )
     }
 }
 
 @Composable
 private fun SleepTimerSettingsCard(sleepTimer: SleepTimerActions) {
     val timerState by sleepTimer.state.collectAsState()
-    SurfaceCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(43.dp)
-                    .background(Palette.lilac.copy(alpha = .16f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Bedtime, null, tint = Palette.lilac)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Sleep timer", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    SleepTimerMath.statusText(timerState),
-                    color = if (timerState.active) Palette.lilac else Palette.secondary,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            if (timerState.active) {
-                TextButton(onClick = sleepTimer.onCancel) {
-                    Text("Off", color = Palette.coral)
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
+    CollapsibleSettingsCard(
+        icon = Icons.Rounded.Bedtime,
+        iconTint = Palette.lilac,
+        title = "Sleep timer",
+        summary = SleepTimerMath.statusText(timerState),
+        summaryColor = if (timerState.active) Palette.lilac else Palette.secondary,
+        initiallyExpanded = timerState.active
+    ) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -609,12 +623,12 @@ private fun SleepTimerSettingsCard(sleepTimer: SleepTimerActions) {
                 style = MaterialTheme.typography.titleSmall
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "Gently fades volume down over the final 15 seconds before pausing playback.",
-            color = Palette.muted,
-            style = MaterialTheme.typography.labelMedium
-        )
+        if (timerState.active) {
+            Spacer(Modifier.height(6.dp))
+            TextButton(onClick = sleepTimer.onCancel) {
+                Text("Turn off timer", color = Palette.coral)
+            }
+        }
     }
 }
 
@@ -626,32 +640,16 @@ private fun OfflineAudioSettingsCard(
 ) {
     val blocked = state.offlineAudioBusy || state.syncBusy || state.backupBusy ||
         state.jellyfinDownloads.isNotEmpty()
-    SurfaceCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(43.dp)
-                    .background(Palette.primary.copy(alpha = .15f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.AudioFile, null, tint = Palette.primary)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Offline audio storage", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "${state.offlineAudioFiles.size} " +
-                        "${if (state.offlineAudioFiles.size == 1) "file" else "files"} · " +
-                        "${formatAudioStorage(state.audioStorageBytes)} on this device",
-                    color = Palette.secondary,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
+    CollapsibleSettingsCard(
+        icon = Icons.Rounded.AudioFile,
+        iconTint = Palette.primary,
+        title = "Offline audio storage",
+        summary = "${state.offlineAudioFiles.size} " +
+            "${if (state.offlineAudioFiles.size == 1) "file" else "files"} · " +
+            formatAudioStorage(state.audioStorageBytes)
+    ) {
         Text(
-            "Local audio attached to playlists and offline Jellyfin downloads live in private app " +
-                "storage and are never uploaded to cloud sync.",
+            "Local audio and offline Jellyfin downloads stay in private storage and are never cloud-synced.",
             color = Palette.muted,
             style = MaterialTheme.typography.labelMedium
         )
@@ -678,31 +676,26 @@ private fun VoiceSettingsCard(
     assistant: AssistantActions
 ) {
     val speakReplies = state.assistant.speakReplies
-    SurfaceCard(Modifier.fillMaxWidth()) {
+    val summary = buildList {
+        add(if (speakReplies && assistant.speakerAvailable) "Spoken replies on" else "Spoken replies off")
+        add(if (state.carWakeStatus.active) "Car Play active" else "Car Play off")
+    }.joinToString(" · ")
+    CollapsibleSettingsCard(
+        icon = if (speakReplies) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+        iconTint = if (speakReplies || state.carWakeStatus.active) Palette.primary else Palette.muted,
+        title = "Voice & Car Play wake word",
+        summary = summary,
+        summaryColor = if (state.carWakeStatus.active) Palette.primary else Palette.secondary
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(43.dp)
-                    .background(Palette.primary.copy(alpha = .15f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    if (speakReplies) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                    null,
-                    tint = if (speakReplies) Palette.primary else Palette.muted
-                )
-            }
-            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Spoken Ask replies", style = MaterialTheme.typography.titleLarge)
+                Text("Spoken Ask replies", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    when {
-                        !assistant.speakerAvailable -> "Speech synthesis unavailable on this device"
-                        speakReplies -> "On · reads Ask answers out loud"
-                        else -> "Off · replies stay on screen only"
-                    },
-                    color = if (speakReplies && assistant.speakerAvailable) Palette.primary else Palette.secondary,
-                    style = MaterialTheme.typography.bodyMedium
+                    if (!assistant.speakerAvailable) "Speech synthesis unavailable on this device"
+                    else if (speakReplies) "Reads Ask answers out loud"
+                    else "Replies stay on screen only",
+                    color = Palette.secondary,
+                    style = MaterialTheme.typography.labelMedium
                 )
             }
             Switch(
@@ -710,56 +703,20 @@ private fun VoiceSettingsCard(
                 onCheckedChange = assistant.onSetSpeakReplies
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Rounded.Mic,
-                null,
-                tint = if (assistant.micAvailable) Palette.primary else Palette.muted,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (assistant.micAvailable) {
-                    "Voice input available on the Ask tab (microphone opens only when tapped or when Car Play wake word is turned on)."
-                } else {
-                    "No system speech recognizer found; typed requests still work on the Ask tab."
-                },
-                color = Palette.muted,
-                style = MaterialTheme.typography.labelMedium
-            )
-        }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .background(
-                        if (state.carWakeStatus.active) Palette.primary.copy(alpha = .18f)
-                        else Palette.elevated,
-                        CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Rounded.DirectionsCar,
-                    null,
-                    tint = if (state.carWakeStatus.active) Palette.primary else Palette.muted
-                )
-            }
-            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Car Play wake word", style = MaterialTheme.typography.titleMedium)
+                Text("Car Play wake word", style = MaterialTheme.typography.titleSmall)
                 Text(
                     if (state.carWakeStatus.active) {
-                        "Active · listening for “Sound Trail” or “SoundTrail”"
+                        "Listening for “Sound Trail” or “SoundTrail”"
                     } else {
-                        "Off · hands-free requests with “Sound Trail” or “SoundTrail”"
+                        "Say “Sound Trail” hands-free anytime"
                     },
                     color = if (state.carWakeStatus.active) Palette.primary else Palette.secondary,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.labelMedium
                 )
             }
             Switch(
@@ -769,12 +726,12 @@ private fun VoiceSettingsCard(
             )
         }
         if (assistant.micAvailable) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Auto-start with Android Auto", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "Turn on the “Sound Trail” wake word automatically when your car connects.",
+                        "Starts wake-word listening when your car connects.",
                         color = Palette.secondary,
                         style = MaterialTheme.typography.labelMedium
                     )
@@ -1254,43 +1211,34 @@ private fun PinArrivalSettingsCard(
 ) {
     var manageOpen by rememberSaveable { mutableStateOf(false) }
     val preApprovedCount = state.pins.count { it.autoPlayOnArrival }
-    SurfaceCard(Modifier.fillMaxWidth()) {
+    val summary = when {
+        !state.pinArrivalAlerts -> "Off"
+        preApprovedCount == 0 -> "On · ask before playing"
+        preApprovedCount == 1 -> "On · 1 pin auto-plays"
+        else -> "On · $preApprovedCount pins auto-play"
+    }
+    CollapsibleSettingsCard(
+        icon = Icons.Rounded.LocationOn,
+        iconTint = Palette.primary,
+        title = "Pin arrival notifications",
+        summary = summary,
+        summaryColor = if (state.pinArrivalAlerts) Palette.primary else Palette.secondary
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(43.dp)
-                    .background(Palette.primary.copy(alpha = .15f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.LocationOn, null, tint = Palette.primary)
-            }
-            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Pin arrival notifications", style = MaterialTheme.typography.titleLarge)
+                Text("Notify on arrival", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    when {
-                        !state.pinArrivalAlerts -> "Off"
-                        preApprovedCount == 0 -> "Ask before playing · 0 pre-approved pins"
-                        preApprovedCount == 1 -> "1 pin pre-approved to always play"
-                        else -> "$preApprovedCount pins pre-approved to always play"
-                    },
-                    color = Palette.secondary,
-                    style = MaterialTheme.typography.bodyMedium
+                    "Ask to play a place's playlist when you arrive; pre-approved pins play automatically.",
+                    color = Palette.muted,
+                    style = MaterialTheme.typography.labelMedium
                 )
             }
+            Spacer(Modifier.width(8.dp))
             Switch(
                 checked = state.pinArrivalAlerts,
                 onCheckedChange = onSetPinArrivalAlerts
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "When you arrive at a saved pin, Soundtrail sends a push notification asking if you " +
-                "want to play that place's playlist. Pre-approved pins skip the question and start " +
-                "playing automatically.",
-            color = Palette.muted,
-            style = MaterialTheme.typography.labelMedium
-        )
         if (state.pinArrivalAlerts && !state.watchStatus.running) {
             Spacer(Modifier.height(10.dp))
             Row(
@@ -1382,38 +1330,33 @@ private fun AutomationsSettingsCard(
     onNotice: (String) -> Unit
 ) {
     var creatingRule by rememberSaveable { mutableStateOf(false) }
-    SurfaceCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(43.dp)
-                    .background(Palette.lilac.copy(alpha = .16f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Schedule, null, tint = Palette.lilac)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Automation rules", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    if (state.automations.isEmpty()) "No rules saved yet"
-                    else "${state.automations.count { it.enabled }} of ${state.automations.size} active",
-                    color = Palette.secondary,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            TextButton(onClick = { creatingRule = !creatingRule }) {
+    var editingRuleId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingRule = editingRuleId?.let { id -> state.automations.firstOrNull { it.id == id } }
+    CollapsibleSettingsCard(
+        icon = Icons.Rounded.Schedule,
+        iconTint = Palette.lilac,
+        title = "Automation rules",
+        summary = if (state.automations.isEmpty()) "No rules saved"
+        else "${state.automations.count { it.enabled }} of ${state.automations.size} active",
+        initiallyExpanded = creatingRule || editingRule != null
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "Trigger playlists from places, days, times, or GPS motion.",
+                color = Palette.muted,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = {
+                editingRuleId = null
+                creatingRule = !creatingRule
+            }) {
                 Text(if (creatingRule) "Close" else "+ New", color = Palette.primary)
             }
-        }
-        if (state.automations.isEmpty() && !creatingRule) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Point a playlist at a saved place, GPS motion (walking, running, driving), or " +
-                    "a time window. Triggers cool down for 15 minutes; location stays on-device.",
-                color = Palette.muted,
-                style = MaterialTheme.typography.labelMedium
-            )
         }
         if (state.automations.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
@@ -1426,18 +1369,31 @@ private fun AutomationsSettingsCard(
                     homePlace = state.homePlace,
                     timeRulesOnlyAtHome = state.timeRulesOnlyAtHome,
                     onToggle = { lists.onSaveRule(rule.copy(enabled = !rule.enabled)) },
-                    onDelete = { lists.onDeleteRule(rule.id) }
+                    onDelete = {
+                        if (editingRuleId == rule.id) editingRuleId = null
+                        lists.onDeleteRule(rule.id)
+                    },
+                    onEdit = {
+                        creatingRule = false
+                        editingRuleId = if (editingRuleId == rule.id) null else rule.id
+                    }
                 )
             }
         }
-        if (creatingRule) {
+        if (creatingRule || editingRule != null) {
             Spacer(Modifier.height(10.dp))
             RuleForm(
                 state = state,
                 onNotice = onNotice,
+                initialRule = editingRule,
+                onCancel = {
+                    creatingRule = false
+                    editingRuleId = null
+                },
                 onSave = { rule ->
                     lists.onSaveRule(rule)
                     creatingRule = false
+                    editingRuleId = null
                 }
             )
         }
@@ -1456,52 +1412,30 @@ private fun PlayHistorySettingsCard(
     onOpenInsights: () -> Unit,
     onRequestClearHistory: () -> Unit
 ) {
-    SurfaceCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(43.dp)
-                    .background(Palette.coral.copy(alpha = .16f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Insights, null, tint = Palette.coral)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Sound Map & play history", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "$totalPins pins · $totalPlaylists playlists · $totalTrails trails · $totalLocalPlays local plays",
-                    color = Palette.secondary,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Recap statistics are computed strictly on-device from your library and local plays.",
-            color = Palette.muted,
-            style = MaterialTheme.typography.labelMedium
-        )
-        Spacer(Modifier.height(6.dp))
+    CollapsibleSettingsCard(
+        icon = Icons.Rounded.Insights,
+        iconTint = Palette.coral,
+        title = "Sound Map & play history",
+        summary = "$totalPins pins · $totalPlaylists lists · $totalTrails trails · $totalLocalPlays plays"
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onOpenInsights) {
                 Text("Open Sound Map recap", color = Palette.primary)
             }
             if (totalLocalPlays > 0) {
                 TextButton(onClick = onRequestClearHistory) {
-                    Text("Clear play history…", color = Palette.coral)
+                    Text("Clear history…", color = Palette.coral)
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Share anonymous app usage counts", style = MaterialTheme.typography.bodyMedium)
+                Text("Share anonymous usage counts", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "Off by default. Sends only coarse feature counters (never songs, places, " +
-                        "coordinates, account IDs, or quiz answers) over HTTPS to $syncEffectiveServer.",
+                    "Off by default. Sends only coarse feature counters (no songs, places, or quiz answers) to $syncEffectiveServer.",
                     color = Palette.secondary,
                     style = MaterialTheme.typography.labelMedium
                 )
@@ -1576,31 +1510,14 @@ private fun AppUpdateSettingsCard(
     }
     val shortInstalledFp = AppUpdatePolicy.formatShortFingerprint(update.installedSignerSha256)
 
-    SurfaceCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(43.dp)
-                    .background(Palette.primary.copy(alpha = .15f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                if (busy) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Rounded.SystemUpdate, null, tint = Palette.primary)
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("App updates & verification", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "Installed: v${update.installedVersionName.ifBlank { "1.2.1" }} " +
-                        "(build ${update.installedVersionCode}) · $signerLabel",
-                    color = Palette.secondary,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
+    CollapsibleSettingsCard(
+        icon = Icons.Rounded.SystemUpdate,
+        iconTint = Palette.primary,
+        title = "App updates",
+        summary = "v${update.installedVersionName.ifBlank { "1.3.0" }} (build ${update.installedVersionCode}) · $signerLabel",
+        initiallyExpanded = update.available != null || busy,
+        busy = busy
+    ) {
 
         if (update.installedSignerSha256.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
@@ -1773,6 +1690,58 @@ private fun AppUpdateSettingsCard(
                     checked = update.autoDownloadEnabled,
                     onCheckedChange = actions.onSetAutoDownload
                 )
+            }
+        }
+    }
+}
+
+/**
+ * What the entry taste quiz understood, and the way back into it.
+ *
+ * Shown in Settings so listeners can update or clear their preferences anytime. When skipped,
+ * the card says so and offers the quiz again.
+ */
+@Composable
+private fun TasteCard(
+    state: AppState,
+    onOpenQuiz: () -> Unit,
+    onClearQuiz: () -> Unit
+) {
+    val taste = state.taste
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(30.dp).background(Palette.lilac.copy(alpha = .16f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Favorite, null, tint = Palette.lilac, modifier = Modifier.size(17.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Your taste", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    when {
+                        taste.profile != null -> taste.summary
+                        taste.completed -> "Not answered — Ask results use your request alone."
+                        else -> "Not answered yet."
+                    },
+                    color = Palette.muted,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onOpenQuiz) {
+                Text(
+                    if (taste.profile == null) "Take taste quiz" else "Edit taste",
+                    color = Palette.primary
+                )
+            }
+            if (taste.profile != null) {
+                TextButton(onClick = onClearQuiz) {
+                    Text("Clear", color = Palette.muted)
+                }
             }
         }
     }

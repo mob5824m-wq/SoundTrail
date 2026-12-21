@@ -1,23 +1,49 @@
 package mob5824.soundtrail.app.data
 
 import android.content.Context
+import mob5824.soundtrail.app.playback.QueueEntry
+import mob5824.soundtrail.app.playback.toQueueEntry
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
 
 /**
- * An ordered sequence of geotagged pins forming a walk, drive, or listening story.
+ * A separate playlist assigned to the segment between two consecutive pins on a [SoundTrail].
  *
- * Stored locally on the phone as pin ids in route order so editing or deleting a pin never
- * leaves stale track metadata behind.
+ * Kept distinct from the song or place playlist attached to either endpoint pin so traveling
+ * between Pin A and Pin B can play its own dedicated playlist.
+ */
+data class TrailLeg(
+    val fromPinId: String,
+    val toPinId: String,
+    val playlistId: String
+)
+
+/**
+ * An ordered sequence of geotagged pins forming a walk, drive, or listening story, optionally
+ * carrying a separate playlist to play between consecutive pins ([legs]).
+ *
+ * Stored locally on the phone as pin and playlist ids in route order so editing or deleting a pin
+ * or playlist never leaves stale track metadata behind.
  */
 data class SoundTrail(
     val id: String,
     val name: String,
     val note: String,
     val pinIds: List<String>,
-    val createdAt: Long
+    val createdAt: Long,
+    val legs: List<TrailLeg> = emptyList()
+)
+
+/** Trigger emitted when the listener leaves [fromPin] along a trail leg that has its own playlist. */
+internal data class TrailLegTrigger(
+    val trail: SoundTrail,
+    val fromPin: MusicPin,
+    val toPin: MusicPin,
+    val leg: TrailLeg,
+    val playlist: Playlist,
+    val entries: List<QueueEntry>
 )
 
 /** Live Walk Mode progress along an active [SoundTrail]. */
@@ -58,6 +84,111 @@ internal object SoundTrailLogic {
 
     /** Default arrival radius for Walk Mode auto-advance along a trail. */
     const val DEFAULT_ARRIVAL_METERS = 75.0
+
+    /** Distance beyond a stop at which the listener is considered "between pins" on the next leg. */
+    const val LEG_DEPARTURE_METERS = 120.0
+
+    /** Returns the [TrailLeg] assigned between [fromPinId] and [toPinId], or null if none. */
+    fun legBetween(trail: SoundTrail, fromPinId: String, toPinId: String): TrailLeg? =
+        trail.legs.firstOrNull {
+            it.fromPinId == fromPinId && it.toPinId == toPinId && it.playlistId.isNotBlank()
+        }
+
+    /** Returns the [TrailLeg] leaving [stops] at [fromStopIndex] toward the next stop, if any. */
+    fun legAfterStop(trail: SoundTrail, stops: List<MusicPin>, fromStopIndex: Int): TrailLeg? {
+        if (fromStopIndex < 0 || fromStopIndex + 1 >= stops.size) return null
+        return legBetween(trail, stops[fromStopIndex].id, stops[fromStopIndex + 1].id)
+    }
+
+    /**
+     * Builds the full playback queue for a [SoundTrail]: each stop's pin song interleaved with
+     * any separate playlist assigned to the leg between that stop and the next stop.
+     */
+    fun buildTrailQueue(
+        trail: SoundTrail,
+        stops: List<MusicPin>,
+        playlists: List<Playlist>
+    ): List<QueueEntry> {
+        if (stops.isEmpty()) return emptyList()
+        val playlistsById = playlists.associateBy { it.id }
+        val entries = ArrayList<QueueEntry>(stops.size)
+        for (i in stops.indices) {
+            val stopEntry = stops[i].toQueueEntry()
+            if (stopEntry.hasSource) entries.add(stopEntry)
+            if (i + 1 < stops.size) {
+                val leg = legBetween(trail, stops[i].id, stops[i + 1].id)
+                val legPlaylist = leg?.let { playlistsById[it.playlistId] }
+                if (legPlaylist != null) {
+                    legPlaylist.items
+                        .map { it.toQueueEntry(legPlaylist.name) }
+                        .filter { it.hasSource }
+                        .forEach(entries::add)
+                }
+            }
+        }
+        return entries
+    }
+
+    /**
+     * Detects when the listener leaves a pin that starts a [TrailLeg] with its own separate
+     * playlist, so GPS Watch can start the between-pins playlist automatically.
+     *
+     * If [preferredTrailId] (for example, an active Walk Mode trail) matches, it is chosen first;
+     * otherwise the matching trail whose next stop is closest to [location] wins.
+     */
+    fun detectLegDeparture(
+        previousInsidePinIds: Set<String>,
+        currentInsidePinIds: Set<String>,
+        location: GeoPoint?,
+        trails: List<SoundTrail>,
+        pins: List<MusicPin>,
+        playlists: List<Playlist>,
+        preferredTrailId: String? = null
+    ): TrailLegTrigger? {
+        if (previousInsidePinIds.isEmpty() || trails.isEmpty() || playlists.isEmpty()) return null
+        val departedIds = previousInsidePinIds - currentInsidePinIds
+        if (departedIds.isEmpty()) return null
+
+        val pinsById = pins.associateBy { it.id }
+        val playlistsById = playlists.associateBy { it.id }
+        val candidates = ArrayList<TrailLegTrigger>()
+
+        for (trail in trails) {
+            val stops = orderedPins(trail, pins)
+            if (stops.size < 2) continue
+            for (i in 0 until stops.size - 1) {
+                val fromPin = stops[i]
+                val toPin = stops[i + 1]
+                if (fromPin.id !in departedIds) continue
+                val leg = legBetween(trail, fromPin.id, toPin.id) ?: continue
+                val playlist = playlistsById[leg.playlistId] ?: continue
+                val entries = playlist.items
+                    .map { it.toQueueEntry(playlist.name) }
+                    .filter { it.hasSource }
+                if (entries.isEmpty()) continue
+                if (pinsById[fromPin.id] == null || pinsById[toPin.id] == null) continue
+                candidates.add(
+                    TrailLegTrigger(
+                        trail = trail,
+                        fromPin = fromPin,
+                        toPin = toPin,
+                        leg = leg,
+                        playlist = playlist,
+                        entries = entries
+                    )
+                )
+            }
+        }
+
+        if (candidates.isEmpty()) return null
+        preferredTrailId?.let { prefId ->
+            candidates.firstOrNull { it.trail.id == prefId }?.let { return it }
+        }
+        if (location != null && location.isValid()) {
+            return candidates.minByOrNull { location.distanceTo(it.toPin.point) }
+        }
+        return candidates.first()
+    }
 
     /** Resolves a trail's pin ids into live [MusicPin]s in route order, skipping deleted pins. */
     fun orderedPins(trail: SoundTrail, pins: List<MusicPin>): List<MusicPin> {
@@ -173,13 +304,27 @@ internal class TrailStore(context: Context) {
                     }
                 }
                 if (pinIds.size < 2) continue
+                val legs = ArrayList<TrailLeg>()
+                val legArr = obj.optJSONArray("legs")
+                if (legArr != null) {
+                    for (j in 0 until legArr.length()) {
+                        val legObj = legArr.optJSONObject(j) ?: continue
+                        val fromId = legObj.optString("fromPinId", "").trim()
+                        val toId = legObj.optString("toPinId", "").trim()
+                        val plId = legObj.optString("playlistId", "").trim()
+                        if (fromId.isNotEmpty() && toId.isNotEmpty() && plId.isNotEmpty()) {
+                            legs.add(TrailLeg(fromPinId = fromId, toPinId = toId, playlistId = plId))
+                        }
+                    }
+                }
                 list.add(
                     SoundTrail(
                         id = id,
                         name = name,
                         note = obj.optString("note", "").trim(),
                         pinIds = pinIds,
-                        createdAt = obj.optLong("createdAt", 0L)
+                        createdAt = obj.optLong("createdAt", 0L),
+                        legs = legs
                     )
                 )
             }
@@ -217,6 +362,17 @@ internal class TrailStore(context: Context) {
         for (trail in trails) {
             val pinArr = JSONArray()
             for (pid in trail.pinIds) pinArr.put(pid)
+            val legArr = JSONArray()
+            for (leg in trail.legs) {
+                if (leg.fromPinId.isNotBlank() && leg.toPinId.isNotBlank() && leg.playlistId.isNotBlank()) {
+                    legArr.put(
+                        JSONObject()
+                            .put("fromPinId", leg.fromPinId)
+                            .put("toPinId", leg.toPinId)
+                            .put("playlistId", leg.playlistId)
+                    )
+                }
+            }
             array.put(
                 JSONObject()
                     .put("id", trail.id)
@@ -224,6 +380,7 @@ internal class TrailStore(context: Context) {
                     .put("note", trail.note)
                     .put("pinIds", pinArr)
                     .put("createdAt", trail.createdAt)
+                    .put("legs", legArr)
             )
         }
         prefs.edit().putString(KEY_TRAILS, array.toString()).apply()

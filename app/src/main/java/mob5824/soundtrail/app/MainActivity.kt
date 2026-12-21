@@ -40,7 +40,6 @@ import mob5824.soundtrail.app.ui.AssistantActions
 import mob5824.soundtrail.app.ui.InsightsActions
 import mob5824.soundtrail.app.ui.ListsActions
 import mob5824.soundtrail.app.ui.ManagedBackupControls
-import mob5824.soundtrail.app.ui.MoodActions
 import mob5824.soundtrail.app.ui.Palette
 import mob5824.soundtrail.app.ui.PlayerSheetActions
 import mob5824.soundtrail.app.ui.SleepTimerActions
@@ -361,37 +360,6 @@ class MainActivity : ComponentActivity() {
                         onSaveRule = { rule -> model.saveAutomation(rule) },
                         onDeleteRule = model::deleteAutomation
                     ),
-                    mood = MoodActions(
-                        onTextChange = model::setMoodText,
-                        onEnergyHint = model::setMoodEnergyHint,
-                        onSearchTarget = model::setMoodSearchTarget,
-                        onAnalyze = { model.analyzeMood() },
-                        onQuickMood = { moodId -> model.analyzeMood(moodId) },
-                        onPlayMix = model::playMoodMix,
-                        onPlayTrack = model::playMoodTrack,
-                        onStopMix = model::stopMoodMix,
-                        onSaveMix = model::saveMoodMixAsPlaylist,
-                        onImproveTags = { model.improveMoodMix() },
-                        onSetTagLookup = model::setMoodTagLookup,
-                        onSetAiEnabled = model::setMoodAiEnabled,
-                        onConfirmAiConsent = model::confirmMoodAiConsent,
-                        onCancelAiConsent = model::cancelMoodAiConsent,
-                        onForgetAiConsent = model::forgetMoodAiConsent,
-                        onSetAiProvider = model::setMoodAiProvider,
-                        onSetAiModel = model::setMoodAiModel,
-                        onSetOllamaUrl = model::setMoodOllamaUrl,
-                        onSetOllamaModel = model::setMoodOllamaModel,
-                        onSetOpenAiUrl = model::setMoodOpenAiUrl,
-                        onSetOpenAiModel = model::setMoodOpenAiModel,
-                        onDetectModels = model::detectMoodModels,
-                        onTestAi = model::testMoodAi,
-                        onSaveAiKey = model::saveMoodAiKey,
-                        onClearAiKey = model::clearMoodAiKey,
-                        onPlayFound = model::playMoodFound,
-                        onPlayAllFound = model::playAllMoodFound,
-                        onOpenQuiz = model::openTasteQuiz,
-                        onClearQuiz = model::clearTasteQuiz
-                    ),
                     onLocate = onLocate,
                     onSearch = model::search,
                     onSelectSearchProvider = model::setSearchProvider,
@@ -477,9 +445,6 @@ class MainActivity : ComponentActivity() {
                         onToggleCarWakeWord = toggleCarWakeWord,
                         onPauseResumeCarWakeWord = { paused -> CarWakeWordService.setPaused(this, paused) },
                         onSetCarAutoStartWakeWord = setCarAutoStart,
-                        // Soundtrail fills this in itself: the Mood tab lives inside the app
-                        // shell, and the shell is what knows which tab is showing.
-                        onOpenMood = {},
                         micAvailable = voiceIn.available,
                         speakerAvailable = speakerReady
                     ),
@@ -488,6 +453,7 @@ class MainActivity : ComponentActivity() {
                         onDeleteTrail = model::deleteTrail,
                         onSelectTrail = model::selectTrail,
                         onPlayTrail = model::playTrail,
+                        onPlayLegPlaylist = model::playPlaylist,
                         onToggleWalkMode = model::toggleTrailWalkMode
                     ),
                     sleepTimer = SleepTimerActions(

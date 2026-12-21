@@ -28,6 +28,8 @@ import mob5824.soundtrail.app.data.PlaylistStore
 import mob5824.soundtrail.app.data.SoundTrailLogic
 import mob5824.soundtrail.app.data.TrailStore
 import mob5824.soundtrail.app.playback.PlaybackHub
+import mob5824.soundtrail.app.playback.toQueueEntry
+import java.time.LocalDate
 import java.time.LocalTime
 
 /**
@@ -377,12 +379,26 @@ class LocationWatchService : Service() {
             location = point,
             minuteOfDay = minuteOfDay,
             home = home,
-            timeRulesOnlyAtHome = timeOnlyAtHome
+            timeRulesOnlyAtHome = timeOnlyAtHome,
+            dayOfWeek = LocalDate.now().dayOfWeek.value
         )
         val due = AutomationEngine.due(allRules, triggerContext, now, rules::lastFiredAt)
         val rule = due.firstOrNull() ?: return
         val playlist = allPlaylists.firstOrNull { it.id == rule.playlistId } ?: return
+        val hub = PlaybackHub.shared(this)
+        val playableEntries = playlist.items.map { it.toQueueEntry(playlist.name) }.filter { it.hasSource }
+        val nowPlaying = hub.player.state.value
+        val activeIds = if (nowPlaying != null && (nowPlaying.playing || nowPlaying.buffering)) {
+            hub.queueState.value.entries.mapTo(HashSet()) { it.mediaId }
+        } else {
+            emptySet()
+        }
+        val alreadyPlayingPlaylist = activeIds.isNotEmpty() && playableEntries.any { it.mediaId in activeIds }
         rules.markFired(rule.id, now)
+        if (alreadyPlayingPlaylist) return
+        if (rule.autoPlay && playableEntries.isNotEmpty()) {
+            hub.play(playableEntries, 0)
+        }
         notifyTrigger(rule, playlist.name, home, timeOnlyAtHome)
     }
 
@@ -400,24 +416,64 @@ class LocationWatchService : Service() {
             emptySet()
         }
 
+        val previousInside = arrivalState.insidePinIds()
+        val allPins = pins.all()
+        val allTrails = trails.all()
         val outcome = PinArrivalPolicy.evaluate(
             location = point,
-            pins = pins.all(),
+            pins = allPins,
             playlists = allPlaylists,
             automations = allRules,
-            trails = trails.all(),
-            previousInsidePinIds = arrivalState.insidePinIds(),
+            trails = allTrails,
+            previousInsidePinIds = previousInside,
             nowMs = now,
             lastFiredAt = arrivalState::lastFiredAt,
             activePlayingMediaIds = activeIds
         )
         arrivalState.saveInsidePinIds(outcome.insidePinIds)
-        val decision = outcome.decision ?: return
-        arrivalState.markFired(decision.clusterPinIds, now)
-        if (decision.autoPlay) {
-            hub.play(decision.entries, 0)
+        val decision = outcome.decision
+        if (decision != null) {
+            arrivalState.markFired(decision.clusterPinIds, now)
+            if (decision.autoPlay) {
+                hub.play(decision.entries, 0)
+            }
+            postArrivalNotification(this, decision)
+            return
         }
-        postArrivalNotification(this, decision)
+
+        // If the listener just left a pin that starts a trail leg with its own separate playlist,
+        // automatically start that between-pins playlist (works with GPS Watch even without Walk Mode).
+        val legTrigger = SoundTrailLogic.detectLegDeparture(
+            previousInsidePinIds = previousInside,
+            currentInsidePinIds = outcome.insidePinIds,
+            location = point,
+            trails = allTrails,
+            pins = allPins,
+            playlists = allPlaylists,
+            preferredTrailId = appSettings.walkModeTrailId
+        ) ?: return
+        val alreadyPlayingLeg = activeIds.isNotEmpty() &&
+            legTrigger.entries.any { it.mediaId in activeIds }
+        if (!alreadyPlayingLeg) {
+            hub.play(legTrigger.entries, 0)
+            val fromLabel = legTrigger.fromPin.place.takeIf {
+                it.isNotBlank() && !it.equals("Somewhere special", ignoreCase = true)
+            } ?: legTrigger.fromPin.title
+            val toLabel = legTrigger.toPin.place.takeIf {
+                it.isNotBlank() && !it.equals("Somewhere special", ignoreCase = true)
+            } ?: legTrigger.toPin.title
+            val notification = NotificationCompat.Builder(this, ARRIVAL_AUTO_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_soundtrail_notification)
+                .setContentTitle("On trail \u201C${legTrigger.trail.name}\u201D")
+                .setContentText("Playing \u201C${legTrigger.playlist.name}\u201D between $fromLabel and $toLabel.")
+                .setContentIntent(openListsIntent())
+                .setAutoCancel(true)
+                .build()
+            runCatching {
+                getSystemService(NotificationManager::class.java)
+                    ?.notify(arrivalNotificationId("leg:${legTrigger.trail.id}:${legTrigger.fromPin.id}"), notification)
+            }
+        }
     }
 
     private fun evaluateWalkMode(trailId: String, point: GeoPoint) {
@@ -459,17 +515,19 @@ class LocationWatchService : Service() {
 
     private fun describe(rule: AutomationRule, home: HomePlace?, timeOnlyAtHome: Boolean): String {
         val parts = buildList {
+            if (rule.daysOfWeek.isNotEmpty() && rule.daysOfWeek.size < 7) {
+                add(AutomationRule.formatDays(rule.daysOfWeek))
+            }
+            if (rule.fromMinute != null && rule.toMinute != null) {
+                add("${AutomationRule.formatTime12h(rule.fromMinute)}–${AutomationRule.formatTime12h(rule.toMinute)}")
+            }
             if (rule.requiresHome(timeOnlyAtHome)) {
                 val homeLabel = home?.label?.takeIf { it.isNotBlank() } ?: HomePlace.DEFAULT_LABEL
                 add("at $homeLabel")
             }
             rule.place?.let { add("at your saved spot") }
             rule.activity?.let { add(it.label.lowercase()) }
-            if (rule.fromMinute != null && rule.toMinute != null) {
-                add("between %02d:%02d and %02d:%02d".format(
-                    rule.fromMinute!! / 60, rule.fromMinute!! % 60, rule.toMinute!! / 60, rule.toMinute!! % 60
-                ))
-            }
+            if (rule.autoPlay) add("auto-playing")
         }
         return parts.joinToString(" · ").ifBlank { "trigger matched" }
     }

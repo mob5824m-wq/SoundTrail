@@ -74,10 +74,11 @@ class AppSettingsTest {
                 elements.contains("contentDescription = \"Settings\"")
         )
         assertTrue(
-            "SoundtrailApp must provide LocalOpenSettings and render SettingsScreen without a separate Connect tab",
+            "SoundtrailApp must provide LocalOpenSettings and render SettingsScreen without Connect or Mood tabs",
             app.contains("LocalOpenSettings provides openSettingsAction") &&
                 app.contains("SettingsScreen(") &&
-                !app.contains("Tab.CONNECT")
+                !app.contains("Tab.CONNECT") &&
+                !app.contains("Tab.MOOD")
         )
         assertFalse(
             "ConnectionsScreen tab should be removed once consolidated into SettingsScreen",
@@ -94,8 +95,6 @@ class AppSettingsTest {
             "JellyfinSettingsCard(",
             "ListenBrainzSettingsCard(",
             "TasteCard(",
-            "MoodTagLookupCard(",
-            "MoodReadingCard(",
             "VoiceSettingsCard(",
             "HomeSettingsCard(",
             "LocationSettingsCard(",

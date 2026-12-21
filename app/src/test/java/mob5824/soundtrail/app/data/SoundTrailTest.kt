@@ -97,4 +97,76 @@ class SoundTrailTest {
         assertNull(completed.nextStopIndex)
         assertEquals("Route complete · all 3 stops reached", completed.summaryLine(handsFreeGps = true))
     }
+
+    @Test fun `buildTrailQueue interleaves each stop with any separate between-pins playlist`() {
+        val p1 = pin("a", 43.6500, -79.3800)
+        val p2 = pin("b", 43.6550, -79.3800)
+        val betweenPlaylist = Playlist(
+            id = "pl-drive",
+            name = "Sunday Drive",
+            items = listOf(
+                PlaylistItem("i1", "Drive Song 1", "Driver", "ytmusic:track:11111111111", MusicProvider.YOUTUBE_MUSIC, 1L),
+                PlaylistItem("i2", "Drive Song 2", "Driver", "ytmusic:track:22222222222", MusicProvider.YOUTUBE_MUSIC, 2L)
+            ),
+            createdAt = 1L
+        )
+        val trail = SoundTrail(
+            id = "t1",
+            name = "Home to Church",
+            note = "",
+            pinIds = listOf("a", "b"),
+            createdAt = 1L,
+            legs = listOf(TrailLeg(fromPinId = "a", toPinId = "b", playlistId = "pl-drive"))
+        )
+
+        val queue = SoundTrailLogic.buildTrailQueue(trail, listOf(p1, p2), listOf(betweenPlaylist))
+        assertEquals(listOf("Song a", "Drive Song 1", "Drive Song 2", "Song b"), queue.map { it.title })
+    }
+
+    @Test fun `detectLegDeparture fires separate between-pins playlist when leaving the starting pin`() {
+        val p1 = pin("a", 43.6500, -79.3800)
+        val p2 = pin("b", 43.6550, -79.3800)
+        val betweenPlaylist = Playlist(
+            id = "pl-between",
+            name = "In Between",
+            items = listOf(
+                PlaylistItem("i1", "Transit Track", "Band", "ytmusic:track:33333333333", MusicProvider.YOUTUBE_MUSIC, 1L)
+            ),
+            createdAt = 1L
+        )
+        val trail = SoundTrail(
+            id = "t1",
+            name = "Pin A to Pin B",
+            note = "",
+            pinIds = listOf("a", "b"),
+            createdAt = 1L,
+            legs = listOf(TrailLeg(fromPinId = "a", toPinId = "b", playlistId = "pl-between"))
+        )
+
+        // Still inside Pin A -> no departure trigger
+        assertNull(
+            SoundTrailLogic.detectLegDeparture(
+                previousInsidePinIds = setOf("a"),
+                currentInsidePinIds = setOf("a"),
+                location = GeoPoint(43.6500, -79.3800),
+                trails = listOf(trail),
+                pins = listOf(p1, p2),
+                playlists = listOf(betweenPlaylist)
+            )
+        )
+
+        // Left Pin A -> triggers the separate between-pins playlist
+        val trigger = SoundTrailLogic.detectLegDeparture(
+            previousInsidePinIds = setOf("a"),
+            currentInsidePinIds = emptySet(),
+            location = GeoPoint(43.6520, -79.3800),
+            trails = listOf(trail),
+            pins = listOf(p1, p2),
+            playlists = listOf(betweenPlaylist)
+        )
+        assertEquals("pl-between", trigger?.playlist?.id)
+        assertEquals("a", trigger?.fromPin?.id)
+        assertEquals("b", trigger?.toPin?.id)
+        assertEquals(1, trigger?.entries?.size)
+    }
 }

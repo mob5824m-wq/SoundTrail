@@ -187,6 +187,13 @@ internal object BackupFormat {
         rule.fromMinute?.let { put("fromMinute", it) }
         rule.toMinute?.let { put("toMinute", it) }
         put("cooldown", rule.cooldownMinutes)
+        if (rule.daysOfWeek.isNotEmpty()) {
+            put("daysOfWeek", JSONArray().also { arr ->
+                rule.daysOfWeek.filter { it in 1..7 }.sorted().forEach { arr.put(it) }
+            })
+        }
+        if (rule.autoPlay) put("autoPlay", true)
+        if (rule.oncePerWindow) put("oncePerWindow", true)
     }
 
     internal fun parseRule(entry: JSONObject): AutomationRule? {
@@ -195,6 +202,13 @@ internal object BackupFormat {
         }?.takeIf(GeoPoint::isValid)
         val activity = entry.optString("activity").takeIf { it.isNotBlank() && it != "null" }
             ?.let { name -> MotionKind.entries.firstOrNull { it.name == name } }
+        val days = HashSet<Int>()
+        entry.optJSONArray("daysOfWeek")?.let { arr ->
+            for (d in 0 until arr.length()) {
+                val v = arr.optInt(d, -1)
+                if (v in 1..7) days.add(v)
+            }
+        }
         return AutomationRule(
             id = entry.getString("id"),
             name = entry.getString("name"),
@@ -206,7 +220,10 @@ internal object BackupFormat {
             activity = activity,
             fromMinute = entry.optInt("fromMinute", -1).takeIf { it >= 0 },
             toMinute = entry.optInt("toMinute", -1).takeIf { it >= 0 },
-            cooldownMinutes = entry.optLong("cooldown", AutomationRule.DEFAULT_COOLDOWN_MINUTES)
+            cooldownMinutes = entry.optLong("cooldown", AutomationRule.DEFAULT_COOLDOWN_MINUTES),
+            daysOfWeek = days,
+            autoPlay = entry.optBoolean("autoPlay", false),
+            oncePerWindow = entry.optBoolean("oncePerWindow", false)
         )
     }
 }

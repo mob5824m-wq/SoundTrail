@@ -29,7 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.DirectionsCar
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Mic
@@ -83,6 +82,7 @@ import mob5824.soundtrail.app.data.GeoPoint
 import mob5824.soundtrail.app.data.ListeningRecap
 import mob5824.soundtrail.app.data.MusicPin
 import mob5824.soundtrail.app.data.SoundTrailLogic
+import mob5824.soundtrail.app.data.TrailLeg
 import mob5824.soundtrail.app.integrations.AddressMatch
 import mob5824.soundtrail.app.integrations.MusicProvider
 import mob5824.soundtrail.app.integrations.JellyfinCollection
@@ -114,7 +114,7 @@ internal data class PinDraft(
 }
 
 private enum class Tab(val label: String) {
-    HOME("Explore"), SEARCH("Search"), ASK("Ask"), MOOD("Mood"), PINS("Pins"), LISTS("Lists")
+    HOME("Explore"), SEARCH("Search"), ASK("Ask"), PINS("Pins"), LISTS("Lists")
 }
 
 private data class PinWithDistance(val pin: MusicPin, val distanceMeters: Double?)
@@ -130,10 +130,11 @@ private fun orderPins(pins: List<MusicPin>, location: GeoPoint?): List<PinWithDi
 }
 
 internal data class TrailActions(
-    val onCreateTrail: (name: String, note: String, pinIds: List<String>) -> Boolean,
+    val onCreateTrail: (name: String, note: String, pinIds: List<String>, legs: List<TrailLeg>) -> Boolean,
     val onDeleteTrail: (String) -> Unit,
     val onSelectTrail: (String?) -> Unit,
     val onPlayTrail: (String) -> Unit,
+    val onPlayLegPlaylist: (String) -> Unit = {},
     val onToggleWalkMode: (String) -> Unit
 )
 
@@ -159,7 +160,6 @@ internal fun SoundtrailApp(
     openListsSignal: Int,
     nowPlaying: StateFlow<NowPlaying?>,
     lists: ListsActions,
-    mood: MoodActions,
     assistant: AssistantActions,
     trails: TrailActions,
     sleepTimer: SleepTimerActions,
@@ -339,16 +339,6 @@ internal fun SoundtrailApp(
         )
     }
 
-    // The destination question belongs to the app, not to the Mood tab: a spoken request on the
-    // Ask tab can trigger a model reading too, and it must ask from wherever the listener is.
-    state.mood.consentRequest?.let { request ->
-        MoodAiConsentDialog(
-            request = request,
-            onConfirm = mood.onConfirmAiConsent,
-            onCancel = mood.onCancelAiConsent
-        )
-    }
-
     state.arrivalPrompt?.let { prompt ->
         ArrivalPromptDialog(
             decision = prompt,
@@ -510,6 +500,7 @@ internal fun SoundtrailApp(
             } else if (showTrailCreator) {
                 TrailCreatorScreen(
                     pins = state.pins,
+                    playlists = state.playlists,
                     onBack = { showTrailCreator = false },
                     onSave = trails.onCreateTrail
                 )
@@ -529,11 +520,9 @@ internal fun SoundtrailApp(
                 SettingsScreen(
                     state = state,
                     lists = lists,
-                    mood = mood,
-                    assistant = assistant.copy(onOpenMood = {
-                        showSettings = false
-                        tab = Tab.MOOD
-                    }),
+                    assistant = assistant,
+                    onOpenTasteQuiz = onOpenTasteQuiz,
+                    onClearTasteQuiz = onClearTasteQuiz,
                     sleepTimer = sleepTimer,
                     insights = insights,
                     initialSection = settingsSection,
@@ -595,8 +584,7 @@ internal fun SoundtrailApp(
                     onPlay = onPlay, onMap = onMap, onDelete = { pendingDelete = it },
                     onToggleAutoPlay = { onTogglePinAutoPlay(it.id) },
                     onEditPin = ::openEditPin,
-                    onSharePin = { shareTarget = ShareTarget.PinTarget(it) },
-                    onOpenMood = { tab = Tab.MOOD }
+                    onSharePin = { shareTarget = ShareTarget.PinTarget(it) }
                 )
                 Tab.SEARCH -> MusicSearchScreen(
                     state, onSearch,
@@ -618,6 +606,7 @@ internal fun SoundtrailApp(
                 )
                 Tab.PINS -> PinsScreen(
                     state, onLocate = onLocate,
+                    onNewPin = { draft = PinDraft() },
                     onPlay = onPlay,
                     onPlayPinGroup = onPlayPinGroup,
                     onMap = onMap, onDelete = { pendingDelete = it },
@@ -629,6 +618,10 @@ internal fun SoundtrailApp(
                     },
                     onImportShareCard = onImportBackup,
                     onToggleWatch = lists.onToggleWatch,
+                    onSaveRule = lists.onSaveRule,
+                    onDeleteRule = lists.onDeleteRule,
+                    onPlayPlaylist = lists.onPlayPlaylist,
+                    onNotice = onNotice,
                     onDropPin = { point ->
                         draft = PinDraft(lat = point.latitude, lon = point.longitude)
                     },
@@ -642,17 +635,10 @@ internal fun SoundtrailApp(
                         showInsights = true
                     }
                 )
-                // The shell knows which tab is showing, so it is the one that can open the Mood
-                // tab from inside an answer.
                 Tab.ASK -> AssistantScreen(
                     state,
-                    assistant.copy(onOpenMood = { tab = Tab.MOOD }),
+                    assistant,
                     onNotice
-                )
-                Tab.MOOD -> MoodScreen(
-                    state = state,
-                    actions = mood,
-                    onOpenSettings = { openSettingsAt(SettingsSection.MOOD_AI) }
                 )
                 Tab.LISTS -> ListsScreen(
                     state = state,
@@ -709,7 +695,6 @@ private fun BottomTabs(selected: Tab, onSelect: (Tab) -> Unit) {
                 Tab.HOME -> Icons.Rounded.Home
                 Tab.SEARCH -> Icons.Rounded.Search
                 Tab.ASK -> Icons.Rounded.Mic
-                Tab.MOOD -> Icons.Rounded.Favorite
                 Tab.PINS -> Icons.Rounded.Bookmark
                 Tab.LISTS -> Icons.Rounded.QueueMusic
             }
@@ -741,8 +726,7 @@ private fun HomeScreen(
     onDelete: (MusicPin) -> Unit,
     onToggleAutoPlay: (MusicPin) -> Unit,
     onEditPin: (MusicPin) -> Unit,
-    onSharePin: (MusicPin) -> Unit,
-    onOpenMood: () -> Unit
+    onSharePin: (MusicPin) -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -752,8 +736,6 @@ private fun HomeScreen(
         BrandHeader()
         Spacer(Modifier.height(20.dp))
         HomeHero(onNewPin)
-        Spacer(Modifier.height(14.dp))
-        MoodBanner(state, onOpenMood)
         Spacer(Modifier.height(14.dp))
         LocationBanner(state.location, state.locating, onLocate)
         Spacer(Modifier.height(20.dp))
@@ -832,43 +814,6 @@ private fun HomeHero(onNewPin: () -> Unit) {
     }
 }
 
-/**
- * One tap from the home screen to the thing a listener asks for most often: "match my mood".
- *
- * This card used to carry a second button that handed the moment to another app's music player.
- * That hand-off is gone with the services it belonged to; everything this app plays, it plays
- * itself, from the listener's own server or their own audio file.
- */
-@Composable
-private fun MoodBanner(state: AppState, onOpenMood: () -> Unit) {
-    SurfaceCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).background(Palette.primary.copy(alpha = .15f), CircleShape),
-                contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Favorite, null, tint = Palette.primary, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("What's your mood?", style = MaterialTheme.typography.titleMedium)
-                val mood = state.mood
-                Text(
-                    when {
-                        mood.analyzing -> "Reading it…"
-                        mood.profile != null && mood.mix.isNotEmpty() ->
-                            "${mood.profile.label} \u00b7 ${mood.mix.size} songs matched"
-                        mood.profile != null -> "${mood.profile.label} \u00b7 add songs to fill the mix"
-                        else -> "Say how you feel; get a mix from your own library."
-                    },
-                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            TextButton(onClick = onOpenMood) {
-                Text(if (state.mood.profile == null) "Open" else "See mix", color = Palette.primary)
-            }
-        }
-    }
-}
-
 @Composable
 private fun LocationBanner(point: GeoPoint?, locating: Boolean, onLocate: () -> Unit) {
     SurfaceCard(Modifier.fillMaxWidth()) {
@@ -896,6 +841,7 @@ private fun LocationBanner(point: GeoPoint?, locating: Boolean, onLocate: () -> 
 @Composable
 private fun PinsScreen(
     state: AppState, onLocate: () -> Unit,
+    onNewPin: () -> Unit,
     onPlay: (MusicPin) -> Unit,
     onPlayPinGroup: (List<MusicPin>) -> Unit,
     onMap: (GeoPoint) -> Unit, onDelete: (MusicPin) -> Unit,
@@ -905,6 +851,10 @@ private fun PinsScreen(
     onShareTrail: (mob5824.soundtrail.app.data.SoundTrail, List<MusicPin>) -> Unit,
     onImportShareCard: () -> Unit,
     onToggleWatch: (Boolean) -> Unit,
+    onSaveRule: (mob5824.soundtrail.app.automation.AutomationRule) -> Unit,
+    onDeleteRule: (String) -> Unit,
+    onPlayPlaylist: (String) -> Unit,
+    onNotice: (String) -> Unit,
     onDropPin: (GeoPoint) -> Unit,
     onDropPinAtNamedPlace: (GeoPoint, String) -> Unit,
     trails: TrailActions,
@@ -1004,6 +954,7 @@ private fun PinsScreen(
         TrailsPanel(
             trails = state.trails,
             pins = state.pins,
+            playlists = state.playlists,
             activeTrailId = state.activeTrailId,
             walkModeTrailId = state.walkModeTrailId,
             walkModeStopIndex = state.walkModeStopIndex,
@@ -1014,6 +965,7 @@ private fun PinsScreen(
                 if (id != null) showingMap = true
             },
             onPlayTrail = trails.onPlayTrail,
+            onPlayLegPlaylist = trails.onPlayLegPlaylist,
             onToggleWalkMode = trails.onToggleWalkMode,
             onDeleteTrail = trails.onDeleteTrail,
             onNewTrail = onNewTrail,
@@ -1076,6 +1028,11 @@ private fun PinsScreen(
                 onToggleAutoPlay = onToggleAutoPlay,
                 onEditPin = onEditPin,
                 onSharePin = onSharePin,
+                appState = state,
+                onSaveHomeRule = onSaveRule,
+                onDeleteHomeRule = onDeleteRule,
+                onPlayPlaylist = onPlayPlaylist,
+                onNotice = onNotice,
                 modifier = Modifier.weight(1f).fillMaxWidth()
             )
         } else {
@@ -1112,6 +1069,9 @@ private fun PinsScreen(
                 item { Spacer(Modifier.height(20.dp)) }
             }
         }
+        Spacer(Modifier.height(10.dp))
+        PrimaryButton("Add pin", onNewPin, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(10.dp))
     }
 }
 

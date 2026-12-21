@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
@@ -49,8 +50,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import mob5824.soundtrail.app.data.GeoPoint
 import mob5824.soundtrail.app.data.MusicPin
+import mob5824.soundtrail.app.data.Playlist
 import mob5824.soundtrail.app.data.SoundTrail
 import mob5824.soundtrail.app.data.SoundTrailLogic
+import mob5824.soundtrail.app.data.TrailLeg
 
 /**
  * Horizontal strip of saved Sound Trails shown inside the Pins tab so listeners can preview a
@@ -60,6 +63,7 @@ import mob5824.soundtrail.app.data.SoundTrailLogic
 internal fun TrailsPanel(
     trails: List<SoundTrail>,
     pins: List<MusicPin>,
+    playlists: List<Playlist> = emptyList(),
     activeTrailId: String?,
     walkModeTrailId: String?,
     walkModeStopIndex: Int = -1,
@@ -67,6 +71,7 @@ internal fun TrailsPanel(
     watchRunning: Boolean = false,
     onSelectTrail: (String?) -> Unit,
     onPlayTrail: (String) -> Unit,
+    onPlayLegPlaylist: (String) -> Unit = {},
     onToggleWalkMode: (String) -> Unit,
     onDeleteTrail: (String) -> Unit,
     onNewTrail: () -> Unit,
@@ -215,6 +220,7 @@ internal fun TrailsPanel(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                val playlistsById = playlists.associateBy { it.id }
                 stops.forEachIndexed { idx, pin ->
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 3.dp),
@@ -241,6 +247,45 @@ internal fun TrailsPanel(
                             style = MaterialTheme.typography.bodySmall,
                             color = Palette.text
                         )
+                    }
+                    if (idx + 1 < stops.size) {
+                        val leg = SoundTrailLogic.legBetween(activeTrail, pin.id, stops[idx + 1].id)
+                        val legPlaylist = leg?.let { playlistsById[it.playlistId] }
+                        if (legPlaylist != null) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 24.dp, top = 2.dp, bottom = 4.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Palette.lilac.copy(alpha = 0.12f))
+                                    .border(1.dp, Palette.lilac.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                    .clickable { onPlayLegPlaylist(legPlaylist.id) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.QueueMusic,
+                                    null,
+                                    tint = Palette.lilac,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "Between stops · ${legPlaylist.name} (${legPlaylist.items.size})",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Palette.lilac,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    Icons.Rounded.PlayArrow,
+                                    "Play ${legPlaylist.name}",
+                                    tint = Palette.lilac,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -280,12 +325,26 @@ internal fun TrailsPanel(
 @Composable
 internal fun TrailCreatorScreen(
     pins: List<MusicPin>,
+    playlists: List<Playlist> = emptyList(),
     onBack: () -> Unit,
-    onSave: (name: String, note: String, pinIds: List<String>) -> Boolean
+    onSave: (name: String, note: String, pinIds: List<String>, legs: List<TrailLeg>) -> Boolean
 ) {
     var name by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
     var chosenIds by rememberSaveable { mutableStateOf(listOf<String>()) }
+    // Encoded as "fromPinId|toPinId|playlistId" so it survives configuration changes cleanly.
+    var legEntries by rememberSaveable { mutableStateOf(listOf<String>()) }
+
+    fun selectedLegPlaylist(fromId: String, toId: String): String? {
+        val prefix = "$fromId|$toId|"
+        return legEntries.firstOrNull { it.startsWith(prefix) }?.removePrefix(prefix)?.takeIf { it.isNotBlank() }
+    }
+
+    fun setLegPlaylist(fromId: String, toId: String, playlistId: String?) {
+        val prefix = "$fromId|$toId|"
+        val without = legEntries.filterNot { it.startsWith(prefix) }
+        legEntries = if (playlistId.isNullOrBlank()) without else without + "$prefix$playlistId"
+    }
 
     val byId = pins.associateBy { it.id }
     val chosenPins = chosenIds.mapNotNull { byId[it] }
@@ -392,6 +451,88 @@ internal fun TrailCreatorScreen(
                             Icon(Icons.Rounded.KeyboardArrowDown, "Move down", tint = Palette.secondary)
                         }
                     }
+                    if (idx + 1 < chosenPins.size) {
+                        val nextPin = chosenPins[idx + 1]
+                        val currentPlaylistId = selectedLegPlaylist(pin.id, nextPin.id)
+                        val fromLabel = pin.place.takeIf {
+                            it.isNotBlank() && !it.equals("Somewhere special", ignoreCase = true)
+                        } ?: pin.title
+                        val toLabel = nextPin.place.takeIf {
+                            it.isNotBlank() && !it.equals("Somewhere special", ignoreCase = true)
+                        } ?: nextPin.title
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 26.dp, top = 2.dp, bottom = 8.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Palette.elevated)
+                                .border(1.dp, Palette.border, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                "Between $fromLabel \u2192 $toLabel",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Palette.lilac
+                            )
+                            if (playlists.isEmpty()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    "Create a playlist in Lists to play a separate playlist between these pins.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Palette.muted
+                                )
+                            } else {
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val noneSelected = currentPlaylistId == null
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (noneSelected) Palette.primary.copy(alpha = 0.18f) else Palette.surface)
+                                            .border(
+                                                1.dp,
+                                                if (noneSelected) Palette.primary else Palette.border,
+                                                RoundedCornerShape(8.dp)
+                                            )
+                                            .clickable { setLegPlaylist(pin.id, nextPin.id, null) }
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            "None",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (noneSelected) Palette.primary else Palette.secondary
+                                        )
+                                    }
+                                    playlists.forEach { pl ->
+                                        val picked = currentPlaylistId == pl.id
+                                        Box(
+                                            Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (picked) Palette.lilac.copy(alpha = 0.2f) else Palette.surface)
+                                                .border(
+                                                    1.dp,
+                                                    if (picked) Palette.lilac else Palette.border,
+                                                    RoundedCornerShape(8.dp)
+                                                )
+                                                .clickable { setLegPlaylist(pin.id, nextPin.id, pl.id) }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                pl.name,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (picked) Palette.lilac else Palette.text
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -449,7 +590,19 @@ internal fun TrailCreatorScreen(
         Spacer(Modifier.height(16.dp))
         PrimaryButton(
             "Save Sound Trail",
-            { if (onSave(name.trim(), note.trim(), chosenIds)) onBack() },
+            {
+                val legs = buildList {
+                    for (i in 0 until chosenPins.size - 1) {
+                        val fromId = chosenPins[i].id
+                        val toId = chosenPins[i + 1].id
+                        val plId = selectedLegPlaylist(fromId, toId)
+                        if (!plId.isNullOrBlank()) {
+                            add(TrailLeg(fromPinId = fromId, toPinId = toId, playlistId = plId))
+                        }
+                    }
+                }
+                if (onSave(name.trim(), note.trim(), chosenIds, legs)) onBack()
+            },
             Modifier.fillMaxWidth(),
             enabled = name.isNotBlank() && chosenIds.size >= 2
         )

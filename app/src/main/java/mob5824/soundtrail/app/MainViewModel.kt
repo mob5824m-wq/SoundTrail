@@ -47,6 +47,8 @@ import mob5824.soundtrail.app.data.Playlist
 import mob5824.soundtrail.app.data.PlaylistImporter
 import mob5824.soundtrail.app.data.PlaylistItem
 import mob5824.soundtrail.app.data.PlaylistStore
+import mob5824.soundtrail.app.data.ReleaseNotesEntry
+import mob5824.soundtrail.app.data.ReleaseNotesPolicy
 import mob5824.soundtrail.app.data.ShareCardFormat
 import mob5824.soundtrail.app.data.SoundTrail
 import mob5824.soundtrail.app.data.SoundTrailLogic
@@ -238,7 +240,13 @@ internal data class AppState(
     /** True when coarse anonymous feature counters may be sent to the configured sync server (off by default). */
     val shareAnonymousAnalytics: Boolean = AppSettingsPolicy.DEFAULT_SHARE_ANONYMOUS_ANALYTICS,
     /** Self-update & X.509 / SHA-256 package verification state. */
-    val appUpdate: AppUpdateUiState = AppUpdateUiState()
+    val appUpdate: AppUpdateUiState = AppUpdateUiState(),
+    /** True when the optional festive Christmas color palette is active. */
+    val christmasThemeEnabled: Boolean = AppSettingsPolicy.DEFAULT_CHRISTMAS_THEME_ENABLED,
+    /** True on first open until the listener chooses whether to turn on the Christmas theme. */
+    val showChristmasPrompt: Boolean = false,
+    /** Non-null when showing the post-update Release Notes popup (Added / Changed / Removed). */
+    val releaseNotes: ReleaseNotesEntry? = null
 )
 
 /**
@@ -413,6 +421,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             carWakeStatus = CarWakeWordService.status.value,
             carAutoStartWakeWord = appSettings.carAutoStartWakeWord,
             shareAnonymousAnalytics = appSettings.shareAnonymousAnalytics,
+            christmasThemeEnabled = appSettings.christmasThemeEnabled,
+            showChristmasPrompt = !appSettings.christmasPromptShown,
             appUpdate = appUpdater.readInstalledIdentity().let { identity ->
                 AppUpdateUiState(
                     installedVersionName = identity.versionName,
@@ -423,6 +433,25 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                     autoCheckEnabled = appSettings.autoCheckUpdates && identity.storeLabel == null,
                     autoDownloadEnabled = appSettings.autoDownloadUpdates && identity.storeLabel == null
                 )
+            },
+            releaseNotes = run {
+                val identity = appUpdater.readInstalledIdentity()
+                val hasExistingData = tasteStore.completed ||
+                    pins.all().isNotEmpty() ||
+                    playlists.all().isNotEmpty()
+                val show = ReleaseNotesPolicy.shouldShowAfterUpdate(
+                    lastSeenVersionCode = appSettings.lastSeenVersionCode,
+                    currentVersionCode = identity.versionCode,
+                    hasExistingData = hasExistingData
+                )
+                if (show) {
+                    ReleaseNotesPolicy.current(identity.versionCode, identity.versionName)
+                } else {
+                    if (appSettings.lastSeenVersionCode <= 0 && identity.versionCode > 0) {
+                        appSettings.lastSeenVersionCode = identity.versionCode
+                    }
+                    null
+                }
             },
             taste = tasteStore.profile().let { saved ->
                 TasteUiState(
@@ -976,6 +1005,52 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             if (sent) {
                 appAnalytics.acknowledgeFlush(pending)
             }
+        }
+    }
+
+    // ----- Christmas theme & post-update release notes -----
+
+    fun setChristmasThemeEnabled(enabled: Boolean) {
+        appSettings.christmasThemeEnabled = enabled
+        appSettings.christmasPromptShown = true
+        _state.update {
+            it.copy(
+                christmasThemeEnabled = enabled,
+                showChristmasPrompt = false
+            )
+        }
+        notify(if (enabled) "Christmas theme turned on." else "Default theme restored.")
+    }
+
+    fun answerChristmasPrompt(enable: Boolean) {
+        appSettings.christmasThemeEnabled = enable
+        appSettings.christmasPromptShown = true
+        _state.update {
+            it.copy(
+                christmasThemeEnabled = enable,
+                showChristmasPrompt = false
+            )
+        }
+        if (enable) notify("Christmas theme turned on — toggle anytime in Settings.")
+    }
+
+    fun dismissReleaseNotes() {
+        val currentCode = _state.value.appUpdate.installedVersionCode
+        if (currentCode > 0) {
+            appSettings.lastSeenVersionCode = currentCode
+        }
+        _state.update { it.copy(releaseNotes = null) }
+    }
+
+    fun openReleaseNotes() {
+        val update = _state.value.appUpdate
+        _state.update {
+            it.copy(
+                releaseNotes = ReleaseNotesPolicy.current(
+                    versionCode = update.installedVersionCode,
+                    versionName = update.installedVersionName
+                )
+            )
         }
     }
 

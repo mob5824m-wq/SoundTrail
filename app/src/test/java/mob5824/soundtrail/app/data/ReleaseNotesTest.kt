@@ -1,0 +1,54 @@
+package mob5824.soundtrail.app.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ReleaseNotesTest {
+
+    @Test fun `release notes show after an update and stay quiet on fresh installs or same version`() {
+        // Fresh install with no prior data -> do not show "after update" dialog.
+        assertFalse(
+            ReleaseNotesPolicy.shouldShowAfterUpdate(
+                lastSeenVersionCode = 0,
+                currentVersionCode = 27,
+                hasExistingData = false
+            )
+        )
+        // Existing install upgrading from a build before version tracking -> show.
+        assertTrue(
+            ReleaseNotesPolicy.shouldShowAfterUpdate(
+                lastSeenVersionCode = 0,
+                currentVersionCode = 27,
+                hasExistingData = true
+            )
+        )
+        // Normal version bump -> show.
+        assertTrue(
+            ReleaseNotesPolicy.shouldShowAfterUpdate(
+                lastSeenVersionCode = 26,
+                currentVersionCode = 27,
+                hasExistingData = false
+            )
+        )
+        // Already seen this version -> do not show again.
+        assertFalse(
+            ReleaseNotesPolicy.shouldShowAfterUpdate(
+                lastSeenVersionCode = 27,
+                currentVersionCode = 27,
+                hasExistingData = true
+            )
+        )
+    }
+
+    @Test fun `current release notes include version number and Added, Changed, and Removed sections`() {
+        val entry = ReleaseNotesPolicy.current(versionCode = 27, versionName = "1.3.1")
+        assertEquals(27, entry.versionCode)
+        assertEquals("1.3.1", entry.versionName)
+        assertFalse(entry.isEmpty)
+        assertTrue(entry.added.isNotEmpty())
+        assertTrue(entry.changed.isNotEmpty())
+        assertTrue(entry.removed.isNotEmpty())
+    }
+}

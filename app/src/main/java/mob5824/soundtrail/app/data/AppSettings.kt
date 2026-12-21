@@ -219,10 +219,10 @@ internal class AppSettingsStore(context: Context) {
             prefs.edit().putBoolean(AppSettingsPolicy.PREF_CHRISTMAS_PROMPT_SHOWN, value).apply()
         }
 
-    var lastSeenVersionCode: Int
-        get() = prefs.getInt(AppSettingsPolicy.PREF_LAST_SEEN_VERSION_CODE, 0)
+    var lastSeenVersionCode: Long
+        get() = prefs.getLong(AppSettingsPolicy.PREF_LAST_SEEN_VERSION_CODE, 0L)
         set(value) {
-            prefs.edit().putInt(AppSettingsPolicy.PREF_LAST_SEEN_VERSION_CODE, value).apply()
+            prefs.edit().putLong(AppSettingsPolicy.PREF_LAST_SEEN_VERSION_CODE, value).apply()
         }
 
     var carAutoStartWakeWord: Boolean

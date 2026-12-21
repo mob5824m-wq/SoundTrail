@@ -5,7 +5,7 @@ package mob5824.soundtrail.app.data
  * an app update.
  */
 internal data class ReleaseNotesEntry(
-    val versionCode: Int,
+    val versionCode: Long,
     val versionName: String,
     val added: List<String>,
     val changed: List<String>,
@@ -27,17 +27,17 @@ internal object ReleaseNotesPolicy {
      * are treated as an update so brand-new installs are not greeted with an "after update" dialog.
      */
     fun shouldShowAfterUpdate(
-        lastSeenVersionCode: Int,
-        currentVersionCode: Int,
+        lastSeenVersionCode: Long,
+        currentVersionCode: Long,
         hasExistingData: Boolean
     ): Boolean {
-        if (currentVersionCode <= 0) return false
-        if (lastSeenVersionCode <= 0) return hasExistingData
+        if (currentVersionCode <= 0L) return false
+        if (lastSeenVersionCode <= 0L) return hasExistingData
         return currentVersionCode > lastSeenVersionCode
     }
 
     /** Release notes for the current build, parameterized with the live installed version. */
-    fun current(versionCode: Int, versionName: String): ReleaseNotesEntry = ReleaseNotesEntry(
+    fun current(versionCode: Long, versionName: String): ReleaseNotesEntry = ReleaseNotesEntry(
         versionCode = versionCode,
         versionName = versionName.trim().ifBlank { "1.3.1" },
         added = listOf(

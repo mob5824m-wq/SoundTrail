@@ -11,40 +11,40 @@ class ReleaseNotesTest {
         // Fresh install with no prior data -> do not show "after update" dialog.
         assertFalse(
             ReleaseNotesPolicy.shouldShowAfterUpdate(
-                lastSeenVersionCode = 0,
-                currentVersionCode = 27,
+                lastSeenVersionCode = 0L,
+                currentVersionCode = 27L,
                 hasExistingData = false
             )
         )
         // Existing install upgrading from a build before version tracking -> show.
         assertTrue(
             ReleaseNotesPolicy.shouldShowAfterUpdate(
-                lastSeenVersionCode = 0,
-                currentVersionCode = 27,
+                lastSeenVersionCode = 0L,
+                currentVersionCode = 27L,
                 hasExistingData = true
             )
         )
         // Normal version bump -> show.
         assertTrue(
             ReleaseNotesPolicy.shouldShowAfterUpdate(
-                lastSeenVersionCode = 26,
-                currentVersionCode = 27,
+                lastSeenVersionCode = 26L,
+                currentVersionCode = 27L,
                 hasExistingData = false
             )
         )
         // Already seen this version -> do not show again.
         assertFalse(
             ReleaseNotesPolicy.shouldShowAfterUpdate(
-                lastSeenVersionCode = 27,
-                currentVersionCode = 27,
+                lastSeenVersionCode = 27L,
+                currentVersionCode = 27L,
                 hasExistingData = true
             )
         )
     }
 
     @Test fun `current release notes include version number and Added, Changed, and Removed sections`() {
-        val entry = ReleaseNotesPolicy.current(versionCode = 27, versionName = "1.3.1")
-        assertEquals(27, entry.versionCode)
+        val entry = ReleaseNotesPolicy.current(versionCode = 27L, versionName = "1.3.1")
+        assertEquals(27L, entry.versionCode)
         assertEquals("1.3.1", entry.versionName)
         assertFalse(entry.isEmpty)
         assertTrue(entry.added.isNotEmpty())

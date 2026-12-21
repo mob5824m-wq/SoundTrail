@@ -253,11 +253,11 @@ internal object TasteAskRanker {
         if (playlists.size <= 1 || taste == null || (taste.isEmpty && taste.artists.isEmpty())) {
             return playlists
         }
-        val total = playlists.size.toDouble()
+        val denom = maxOf(10, playlists.size).toDouble()
         return playlists.mapIndexed { index, collection ->
-            // Base relevance preserves search order across 0.55..0.88 so taste's <=0.12 tilt
-            // can nudge close candidates without burying an exact top match.
-            val base = 0.88 - (index / total) * 0.33
+            // Gentle position decay (~0.033 per slot for <=10 results) so taste's <=0.12 tilt
+            // can promote a close match within the top tier without overriding an exact top hit.
+            val base = 0.88 - (index / denom) * 0.33
             val tilted = scoreTextWithTaste(
                 base = base,
                 title = collection.title,
@@ -276,9 +276,9 @@ internal object TasteAskRanker {
         if (hits.size <= 1 || taste == null || (taste.isEmpty && taste.artists.isEmpty())) {
             return hits
         }
-        val total = hits.size.toDouble()
+        val denom = maxOf(10, hits.size).toDouble()
         return hits.mapIndexed { index, hit ->
-            val base = 0.88 - (index / total) * 0.33
+            val base = 0.88 - (index / denom) * 0.33
             val tilted = scoreTextWithTaste(
                 base = base,
                 title = hit.title,

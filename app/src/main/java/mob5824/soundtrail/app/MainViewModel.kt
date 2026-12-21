@@ -1429,7 +1429,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                     artist = track.artist,
                     provider = track.provider,
                     detail = "${profile.label} \u00b7 ${track.origin}",
-                    itemId = track.id,
+                    itemId = track.key,
                     url = url
                 )
             }

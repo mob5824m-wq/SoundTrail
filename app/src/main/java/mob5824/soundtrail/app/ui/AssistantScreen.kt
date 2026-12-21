@@ -69,7 +69,6 @@ internal data class AssistantActions(
     val onMic: () -> Unit,
     val onSetSpeakReplies: (Boolean) -> Unit,
     val onPlayHit: (AssistantHit) -> Unit,
-    val onOpenMood: () -> Unit,
     /** False when this phone has no speech recognition, which hides the button. */
     val micAvailable: Boolean,
     /** False when this phone cannot speak this language, which hides that switch. */
@@ -81,6 +80,7 @@ internal data class AssistantActions(
 
 /** Examples that show what a spoken request sounds like, without being a manual. */
 private val examples = listOf(
+    "I’m going to church",
     "I’m on my way to the gym",
     "Play Sunsets by The xx",
     "Something calm for a long drive"
@@ -413,12 +413,6 @@ private fun ReplyCard(ask: AssistantUiState, actions: AssistantActions) {
         }
 
         if (ask.hits.isEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = actions.onOpenMood) {
-                    Text("Open the Mood tab", color = Palette.lilac)
-                }
-            }
             return@SurfaceCard
         }
 

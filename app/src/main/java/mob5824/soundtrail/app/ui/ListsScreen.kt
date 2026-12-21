@@ -1,5 +1,6 @@
 package mob5824.soundtrail.app.ui
 
+import android.app.TimePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -57,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
@@ -547,10 +550,14 @@ internal fun AutomationRow(
     homePlace: HomePlace? = null,
     timeRulesOnlyAtHome: Boolean = false,
     onToggle: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onEdit: (() -> Unit)? = null
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 7.dp),
+        Modifier
+            .fillMaxWidth()
+            .then(if (onEdit != null) Modifier.clickable(onClick = onEdit) else Modifier)
+            .padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -559,6 +566,11 @@ internal fun AutomationRow(
             Text(rule.summary(playlistName, homePlace, timeRulesOnlyAtHome), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = Palette.secondary, style = MaterialTheme.typography.labelMedium)
         }
+        if (onEdit != null) {
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Rounded.Edit, "Edit ${rule.name}", tint = Palette.secondary, modifier = Modifier.size(17.dp))
+            }
+        }
         Switch(checked = rule.enabled, onCheckedChange = { onToggle() })
         IconButton(onClick = onDelete) {
             Icon(Icons.Rounded.Delete, "Delete ${rule.name}", tint = Palette.muted, modifier = Modifier.size(18.dp))
@@ -566,45 +578,99 @@ internal fun AutomationRow(
     }
 }
 
-private fun AutomationRule.summary(
+internal fun AutomationRule.summary(
     playlistName: String,
     homePlace: HomePlace?,
     timeRulesOnlyAtHome: Boolean
 ): String {
     val homeLabel = homePlace?.label?.takeIf { it.isNotBlank() } ?: HomePlace.DEFAULT_LABEL
     val parts = buildList {
+        if (daysOfWeek.isNotEmpty() && daysOfWeek.size < 7) {
+            add(AutomationRule.formatDays(daysOfWeek))
+        }
+        if (fromMinute != null && toMinute != null) {
+            add("${AutomationRule.formatTime12h(fromMinute)}–${AutomationRule.formatTime12h(toMinute)}")
+        }
         when {
-            onlyAtHome -> add("only at $homeLabel")
+            onlyAtHome -> add("at $homeLabel")
             requiresHome(timeRulesOnlyAtHome) -> add("at $homeLabel")
         }
-        place?.let { add("near a saved spot (${radiusMeters.toInt()} m)") }
+        place?.let { add("near spot (${radiusMeters.toInt()} m)") }
         activity?.let { add("while ${it.label.lowercase()}") }
-        if (fromMinute != null && toMinute != null) {
-            add("· %02d:%02d–%02d:%02d".format(fromMinute!! / 60, fromMinute!! % 60, toMinute!! / 60, toMinute!! % 60))
-        }
+        if (autoPlay) add("Auto-play")
     }
-    return "▶ $playlistName · " + (parts.joinToString(" ").ifBlank { "no conditions" })
+    return "▶ $playlistName · " + (parts.joinToString(" · ").ifBlank { "no conditions" })
 }
 
+private data class TimePreset(val label: String, val fromMinute: Int, val toMinute: Int)
+
+private val timePresets = listOf(
+    TimePreset("Morning", 6 * 60, 10 * 60),
+    TimePreset("Afternoon", 12 * 60, 17 * 60),
+    TimePreset("Evening", 17 * 60, 21 * 60),
+    TimePreset("Night", 21 * 60, 1 * 60)
+)
+
 @Composable
-internal fun RuleForm(state: AppState, onNotice: (String) -> Unit, onSave: (AutomationRule) -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var playlistId by rememberSaveable { mutableStateOf("") }
-    var menuOpen by rememberSaveable { mutableStateOf(false) }
-    var whereMode by rememberSaveable {
-        mutableStateOf(if (state.homePlace != null && state.timeRulesOnlyAtHome) "Only at Home" else "Anywhere")
+internal fun RuleForm(
+    state: AppState,
+    onNotice: (String) -> Unit,
+    onSave: (AutomationRule) -> Unit,
+    initialRule: AutomationRule? = null,
+    lockToHome: Boolean = false,
+    onCancel: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val formKey = initialRule?.id ?: if (lockToHome) "new-home" else "new"
+    var name by rememberSaveable(formKey) { mutableStateOf(initialRule?.name.orEmpty()) }
+    var playlistId by rememberSaveable(formKey) { mutableStateOf(initialRule?.playlistId.orEmpty()) }
+    var menuOpen by rememberSaveable(formKey) { mutableStateOf(false) }
+    var whereMode by rememberSaveable(formKey) {
+        mutableStateOf(
+            when {
+                lockToHome -> "Only at Home"
+                initialRule?.onlyAtHome == true -> "Only at Home"
+                initialRule?.place != null -> "Current spot"
+                initialRule != null -> "Anywhere"
+                state.homePlace != null && state.timeRulesOnlyAtHome -> "Only at Home"
+                else -> "Anywhere"
+            }
+        )
     }
-    var radius by rememberSaveable { mutableStateOf("150") }
-    var activityName by rememberSaveable { mutableStateOf("Any motion") }
-    var from by rememberSaveable { mutableStateOf("") }
-    var to by rememberSaveable { mutableStateOf("") }
+    var radius by rememberSaveable(formKey) {
+        mutableStateOf((initialRule?.radiusMeters?.toInt() ?: 150).toString())
+    }
+    var activityName by rememberSaveable(formKey) {
+        mutableStateOf(initialRule?.activity?.label ?: "Any motion")
+    }
+    var fromMinute by rememberSaveable(formKey) { mutableStateOf(initialRule?.fromMinute) }
+    var toMinute by rememberSaveable(formKey) { mutableStateOf(initialRule?.toMinute) }
+    var selectedDays by rememberSaveable(formKey) {
+        mutableStateOf(initialRule?.daysOfWeek?.toList().orEmpty())
+    }
+    var autoPlay by rememberSaveable(formKey) { mutableStateOf(initialRule?.autoPlay ?: false) }
 
     if (playlistId.isBlank() && state.playlists.isNotEmpty()) playlistId = state.playlists.first().id
+
+    fun openTimePicker(current: Int?, defaultHour: Int, onPicked: (Int) -> Unit) {
+        val h = (current ?: (defaultHour * 60)) / 60
+        val m = (current ?: (defaultHour * 60)) % 60
+        TimePickerDialog(
+            context,
+            { _, pickedHour, pickedMinute -> onPicked(pickedHour * 60 + pickedMinute) },
+            h,
+            m,
+            false
+        ).show()
+    }
+
+    val daySet = selectedDays.toSet()
 
     Column {
         OutlinedTextField(
             value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(),
-            singleLine = true, label = { Text("Automation name *") }
+            singleLine = true, label = { Text("Schedule name *") },
+            placeholder = { Text(if (lockToHome) "e.g. Weekday Morning, Sunday Evening" else "e.g. Morning Routine") }
         )
         Spacer(Modifier.height(10.dp))
         Box {
@@ -628,95 +694,284 @@ internal fun RuleForm(state: AppState, onNotice: (String) -> Unit, onSave: (Auto
                 }
             }
         }
+        if (!lockToHome) {
+            Spacer(Modifier.height(12.dp))
+            Text("Where should it fire?", style = MaterialTheme.typography.labelMedium,
+                color = Palette.secondary)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Anywhere", "Only at Home", "Current spot").forEach { option ->
+                    val selected = whereMode == option
+                    val shape = RoundedCornerShape(50)
+                    Text(
+                        option,
+                        modifier = Modifier
+                            .clip(shape)
+                            .background(if (selected) Palette.primary.copy(alpha = .18f) else Palette.elevated)
+                            .border(
+                                1.dp,
+                                if (selected) Palette.primary.copy(alpha = .7f) else Palette.border,
+                                shape
+                            )
+                            .clickable {
+                                if (option == "Current spot" && state.location == null && initialRule?.place == null) {
+                                    onNotice("Find your location first (tap Locate above).")
+                                } else {
+                                    whereMode = option
+                                }
+                            }
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                        color = if (selected) Palette.primary else Palette.secondary,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+            when (whereMode) {
+                "Only at Home" -> {
+                    Spacer(Modifier.height(6.dp))
+                    val home = state.homePlace
+                    Text(
+                        if (home != null) {
+                            "Fires only within ${home.radiusMeters.toInt()} m of ${home.label}."
+                        } else {
+                            "Set your Home location in the Home card above before saving."
+                        },
+                        color = if (home != null) Palette.primary else Palette.coral,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                "Current spot" -> {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = radius, onValueChange = { radius = it.take(4) }, modifier = Modifier.fillMaxWidth(),
+                        singleLine = true, label = { Text("Trigger radius in meters (20–2000)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf<Pair<String, MotionKind?>>(
+                    "Any motion" to null,
+                    MotionKind.WALKING.label to MotionKind.WALKING,
+                    MotionKind.RUNNING.label to MotionKind.RUNNING,
+                    MotionKind.DRIVING.label to MotionKind.DRIVING
+                ).forEach { (label, _) ->
+                    val on = activityName == label
+                    Text(
+                        label,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(if (on) Palette.lilac else Palette.elevated)
+                            .clickable { activityName = label }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        color = if (on) Palette.background else Palette.secondary,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+        }
+
         Spacer(Modifier.height(12.dp))
-        Text("Where & when should it fire?", style = MaterialTheme.typography.labelMedium,
-            color = Palette.secondary)
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Anywhere", "Only at Home", "Current spot").forEach { option ->
-                val selected = whereMode == option
+        Text("Days of week", style = MaterialTheme.typography.labelMedium, color = Palette.secondary)
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                "Every day" to emptyList(),
+                "Weekdays" to AutomationRule.WEEKDAYS.sorted(),
+                "Weekends" to AutomationRule.WEEKENDS.sorted()
+            ).forEach { (label, target) ->
+                val active = (target.isEmpty() && (daySet.isEmpty() || daySet.size == 7)) ||
+                    (target.isNotEmpty() && daySet == target.toSet())
                 val shape = RoundedCornerShape(50)
                 Text(
-                    option,
+                    label,
                     modifier = Modifier
                         .clip(shape)
-                        .background(if (selected) Palette.primary.copy(alpha = .18f) else Palette.elevated)
+                        .background(if (active) Palette.primary.copy(alpha = .18f) else Palette.elevated)
+                        .border(1.dp, if (active) Palette.primary.copy(alpha = .7f) else Palette.border, shape)
+                        .clickable { selectedDays = target }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    color = if (active) Palette.primary else Palette.secondary,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf(
+                7 to "S", 1 to "M", 2 to "T", 3 to "W", 4 to "T", 5 to "F", 6 to "S"
+            ).forEach { (isoDay, letter) ->
+                val picked = daySet.isEmpty() || isoDay in daySet
+                val explicitlyPicked = isoDay in daySet
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                explicitlyPicked -> Palette.primary
+                                daySet.isEmpty() -> Palette.primary.copy(alpha = .16f)
+                                else -> Palette.elevated
+                            }
+                        )
                         .border(
                             1.dp,
-                            if (selected) Palette.primary.copy(alpha = .7f) else Palette.border,
-                            shape
+                            if (picked) Palette.primary.copy(alpha = .55f) else Palette.border,
+                            CircleShape
                         )
                         .clickable {
-                            if (option == "Current spot" && state.location == null) {
-                                onNotice("Find your location first (tap Locate above).")
-                            } else {
-                                whereMode = option
+                            selectedDays = when {
+                                daySet.isEmpty() -> listOf(isoDay)
+                                isoDay in daySet -> (daySet - isoDay).sorted()
+                                else -> {
+                                    val next = daySet + isoDay
+                                    if (next.size == 7) emptyList() else next.sorted()
+                                }
                             }
                         }
-                        .padding(horizontal = 11.dp, vertical = 6.dp),
-                    color = if (selected) Palette.primary else Palette.secondary,
-                    style = MaterialTheme.typography.labelMedium
-                )
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        letter,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = when {
+                            explicitlyPicked -> Palette.background
+                            daySet.isEmpty() -> Palette.primary
+                            else -> Palette.muted
+                        }
+                    )
+                }
             }
         }
-        when (whereMode) {
-            "Only at Home" -> {
-                Spacer(Modifier.height(6.dp))
-                val home = state.homePlace
+
+        Spacer(Modifier.height(12.dp))
+        Text("Time window", style = MaterialTheme.typography.labelMedium, color = Palette.secondary)
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            timePresets.forEach { preset ->
+                val active = fromMinute == preset.fromMinute && toMinute == preset.toMinute
+                val shape = RoundedCornerShape(50)
                 Text(
-                    if (home != null) {
-                        "Fires only within ${home.radiusMeters.toInt()} m of ${home.label}."
-                    } else {
-                        "Set your Home location in the Home card above before saving."
-                    },
-                    color = if (home != null) Palette.primary else Palette.coral,
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
-            "Current spot" -> {
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = radius, onValueChange = { radius = it.take(4) }, modifier = Modifier.fillMaxWidth(),
-                    singleLine = true, label = { Text("Trigger radius in meters (20–2000)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf<Pair<String, MotionKind?>>(
-                "Any motion" to null,
-                MotionKind.WALKING.label to MotionKind.WALKING,
-                MotionKind.RUNNING.label to MotionKind.RUNNING,
-                MotionKind.DRIVING.label to MotionKind.DRIVING
-            ).forEach { (label, _) ->
-                val on = activityName == label
-                Text(
-                    label,
-                    modifier = Modifier.clip(RoundedCornerShape(50))
-                        .background(if (on) Palette.lilac else Palette.elevated)
-                        .clickable { activityName = label }
+                    preset.label,
+                    modifier = Modifier
+                        .clip(shape)
+                        .background(if (active) Palette.lilac.copy(alpha = .22f) else Palette.elevated)
+                        .border(1.dp, if (active) Palette.lilac else Palette.border, shape)
+                        .clickable {
+                            fromMinute = preset.fromMinute
+                            toMinute = preset.toMinute
+                            if (name.isBlank()) name = if (lockToHome) "${preset.label} at Home" else preset.label
+                        }
                         .padding(horizontal = 10.dp, vertical = 5.dp),
-                    color = if (on) Palette.background else Palette.secondary,
+                    color = if (active) Palette.lilac else Palette.secondary,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+            if (fromMinute != null || toMinute != null) {
+                Text(
+                    "Any time",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Palette.elevated)
+                        .clickable { fromMinute = null; toMinute = null }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    color = Palette.muted,
                     style = MaterialTheme.typography.labelMedium
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = from, onValueChange = { from = it }, modifier = Modifier.weight(1f),
-                singleLine = true, label = { Text("From (HH:MM)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next)
-            )
-            OutlinedTextField(
-                value = to, onValueChange = { to = it }, modifier = Modifier.weight(1f),
-                singleLine = true, label = { Text("Until (HH:MM)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done)
-            )
+            val fromLabel = fromMinute?.let { AutomationRule.formatTime12h(it) } ?: "Pick start"
+            val toLabel = toMinute?.let { AutomationRule.formatTime12h(it) } ?: "Pick end"
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Palette.elevated)
+                    .border(
+                        1.dp,
+                        if (fromMinute != null) Palette.primary.copy(alpha = .55f) else Palette.border,
+                        RoundedCornerShape(12.dp)
+                    )
+                    .clickable { openTimePicker(fromMinute, 8) { fromMinute = it } }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Column {
+                    Text("From", style = MaterialTheme.typography.labelSmall, color = Palette.muted)
+                    Text(
+                        fromLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (fromMinute != null) Palette.text else Palette.secondary
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Palette.elevated)
+                    .border(
+                        1.dp,
+                        if (toMinute != null) Palette.primary.copy(alpha = .55f) else Palette.border,
+                        RoundedCornerShape(12.dp)
+                    )
+                    .clickable { openTimePicker(toMinute, 10) { toMinute = it } }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Column {
+                    Text("Until", style = MaterialTheme.typography.labelSmall, color = Palette.muted)
+                    Text(
+                        toLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (toMinute != null) Palette.text else Palette.secondary
+                    )
+                }
+            }
         }
-        if (whereMode == "Anywhere" &&
-            (from.isNotBlank() || to.isNotBlank()) &&
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Palette.elevated)
+                .border(
+                    1.dp,
+                    if (autoPlay) Palette.primary.copy(alpha = .55f) else Palette.border,
+                    RoundedCornerShape(12.dp)
+                )
+                .clickable { autoPlay = !autoPlay }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Auto-play when triggered", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (autoPlay) "Starts playing automatically once per time window"
+                    else "Sends a notification asking if you want to play",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.secondary
+                )
+            }
+            Switch(checked = autoPlay, onCheckedChange = { autoPlay = it })
+        }
+
+        if (!lockToHome &&
+            whereMode == "Anywhere" &&
+            (fromMinute != null || toMinute != null) &&
             state.timeRulesOnlyAtHome &&
             state.homePlace != null
         ) {
@@ -728,39 +983,53 @@ internal fun RuleForm(state: AppState, onNotice: (String) -> Unit, onSave: (Auto
             )
         }
         Spacer(Modifier.height(12.dp))
-        PrimaryButton("Save automation", {
-            val fromMinute = from.trim().parseMinutes()
-            val toMinute = to.trim().parseMinutes()
-            val useSpot = whereMode == "Current spot"
-            val useHome = whereMode == "Only at Home"
-            when {
-                name.isBlank() -> onNotice("Name this automation first.")
-                playlistId.isBlank() -> onNotice("Pick a playlist to trigger.")
-                !useSpot && !useHome && activityName == "Any motion" && fromMinute == null ->
-                    onNotice("Set Home, a place, a motion, or a time window.")
-                useHome && state.homePlace == null ->
-                    onNotice("Set your Home location in the Home card above first.")
-                useSpot && state.location == null ->
-                    onNotice("Find your location first (tap Locate above).")
-                from.isBlank() != to.isBlank() ->
-                    onNotice("Fill both time fields, or leave both empty.")
-                (fromMinute == null) != (toMinute == null) ->
-                    onNotice("Use HH:MM in both time fields, or leave both empty.")
-                useSpot && (radius.toIntOrNull()?.let { it in 20..2000 } != true) ->
-                    onNotice("Radius must be 20–2000 meters.")
-                else -> onSave(AutomationRule(
-                    id = UUID.randomUUID().toString(),
-                    name = name.trim().take(80),
-                    playlistId = playlistId,
-                    place = if (useSpot) state.location else null,
-                    radiusMeters = radius.toIntOrNull()?.coerceIn(20, 2000)?.toDouble() ?: 150.0,
-                    onlyAtHome = useHome,
-                    activity = MotionKind.entries.firstOrNull { it.label == activityName },
-                    fromMinute = fromMinute,
-                    toMinute = toMinute
-                ))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onCancel != null) {
+                TextButton(onClick = onCancel) {
+                    Text("Cancel", color = Palette.secondary)
+                }
             }
-        }, Modifier.fillMaxWidth())
+            PrimaryButton(
+                if (initialRule != null) "Save changes" else "Save schedule",
+                {
+                    val useSpot = !lockToHome && whereMode == "Current spot"
+                    val useHome = lockToHome || whereMode == "Only at Home"
+                    val spotPoint = if (useSpot) (initialRule?.place ?: state.location) else null
+                    when {
+                        name.isBlank() -> onNotice("Name this schedule first.")
+                        playlistId.isBlank() -> onNotice("Pick a playlist to trigger.")
+                        !useSpot && !useHome && activityName == "Any motion" && fromMinute == null ->
+                            onNotice("Set Home, a place, a motion, or a time window.")
+                        useHome && state.homePlace == null ->
+                            onNotice("Set your Home location first.")
+                        useSpot && spotPoint == null ->
+                            onNotice("Find your location first (tap Locate above).")
+                        (fromMinute == null) != (toMinute == null) ->
+                            onNotice("Pick both start and end times, or tap Any time.")
+                        useSpot && (radius.toIntOrNull()?.let { it in 20..2000 } != true) ->
+                            onNotice("Radius must be 20–2000 meters.")
+                        else -> onSave(
+                            AutomationRule(
+                                id = initialRule?.id ?: UUID.randomUUID().toString(),
+                                name = name.trim().take(80),
+                                playlistId = playlistId,
+                                enabled = initialRule?.enabled ?: true,
+                                place = spotPoint,
+                                radiusMeters = radius.toIntOrNull()?.coerceIn(20, 2000)?.toDouble() ?: 150.0,
+                                onlyAtHome = useHome,
+                                activity = if (lockToHome) null else MotionKind.entries.firstOrNull { it.label == activityName },
+                                fromMinute = fromMinute,
+                                toMinute = toMinute,
+                                daysOfWeek = daySet,
+                                autoPlay = autoPlay,
+                                oncePerWindow = fromMinute != null && toMinute != null
+                            )
+                        )
+                    }
+                },
+                Modifier.weight(1f)
+            )
+        }
     }
 }
 

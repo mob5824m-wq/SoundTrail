@@ -162,4 +162,85 @@ class AutomationRuleTest {
         assertTrue(arriveHomeOnly.satisfiedBy(insideHome.copy(minuteOfDay = 14 * 60)))
         assertFalse(arriveHomeOnly.satisfiedBy(outsideHome))
     }
+
+    @Test fun `day-of-week filter restricts Home schedules to matching days`() {
+        val home = HomePlace(point = place, label = "Home", radiusMeters = 150.0)
+        val weekdayMorning = AutomationRule(
+            id = "r-weekdays",
+            name = "Weekday Morning",
+            playlistId = "p-morning",
+            onlyAtHome = true,
+            fromMinute = 6 * 60,
+            toMinute = 10 * 60,
+            daysOfWeek = AutomationRule.WEEKDAYS,
+            autoPlay = true,
+            oncePerWindow = true
+        )
+        val sundayMorning = AutomationRule(
+            id = "r-sunday",
+            name = "Sunday Worship",
+            playlistId = "p-worship",
+            onlyAtHome = true,
+            fromMinute = 7 * 60,
+            toMinute = 11 * 60,
+            daysOfWeek = setOf(7),
+            autoPlay = true,
+            oncePerWindow = true
+        )
+
+        val mondayAt8 = TriggerContext(
+            motion = MotionKind.STATIONARY,
+            location = GeoPoint(51.5002, -0.1),
+            minuteOfDay = 8 * 60,
+            home = home,
+            dayOfWeek = 1
+        )
+        val sundayAt8 = mondayAt8.copy(dayOfWeek = 7)
+
+        assertTrue(weekdayMorning.satisfiedBy(mondayAt8))
+        assertFalse(sundayMorning.satisfiedBy(mondayAt8))
+        assertFalse(weekdayMorning.satisfiedBy(sundayAt8))
+        assertTrue(sundayMorning.satisfiedBy(sundayAt8))
+    }
+
+    @Test fun `oncePerWindow fires only once during an active time window and resets next day`() {
+        val home = HomePlace(point = place, label = "Home", radiusMeters = 150.0)
+        val morning = AutomationRule(
+            id = "r-once",
+            name = "Morning",
+            playlistId = "p1",
+            onlyAtHome = true,
+            fromMinute = 7 * 60,
+            toMinute = 9 * 60,
+            oncePerWindow = true
+        )
+        val ctx = TriggerContext(
+            motion = MotionKind.STATIONARY,
+            location = GeoPoint(51.5002, -0.1),
+            minuteOfDay = 7 * 60 + 30,
+            home = home,
+            dayOfWeek = 2
+        )
+        val firstFireMs = 1_000_000_000L
+        // 30 minutes later (still inside 7:00-9:00 window) -> must not re-fire
+        assertTrue(
+            AutomationEngine.due(listOf(morning), ctx, firstFireMs + 30 * 60_000L) { firstFireMs }.isEmpty()
+        )
+        // Next morning (24 hours later) -> due again
+        assertEquals(
+            listOf(morning),
+            AutomationEngine.due(listOf(morning), ctx, firstFireMs + 24 * 60 * 60_000L) { firstFireMs }
+        )
+    }
+
+    @Test fun `formatTime12h and formatDays produce clean human-readable labels`() {
+        assertEquals("12:00 AM", AutomationRule.formatTime12h(0))
+        assertEquals("7:30 AM", AutomationRule.formatTime12h(7 * 60 + 30))
+        assertEquals("12:00 PM", AutomationRule.formatTime12h(12 * 60))
+        assertEquals("9:15 PM", AutomationRule.formatTime12h(21 * 60 + 15))
+        assertEquals("Every day", AutomationRule.formatDays(emptySet()))
+        assertEquals("Weekdays", AutomationRule.formatDays(AutomationRule.WEEKDAYS))
+        assertEquals("Weekends", AutomationRule.formatDays(AutomationRule.WEEKENDS))
+        assertEquals("Mon, Wed, Fri", AutomationRule.formatDays(setOf(1, 3, 5)))
+    }
 }

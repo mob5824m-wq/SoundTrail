@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,9 +19,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,6 +71,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import mob5824.soundtrail.app.AppState
+import mob5824.soundtrail.app.automation.AutomationRule
+import mob5824.soundtrail.app.automation.HomePlace
 import mob5824.soundtrail.app.data.GeoPoint
 import mob5824.soundtrail.app.data.MusicPin
 import mob5824.soundtrail.app.integrations.MusicProvider
@@ -158,8 +171,15 @@ internal fun PinMapView(
     onToggleAutoPlay: ((MusicPin) -> Unit)? = null,
     onEditPin: ((MusicPin) -> Unit)? = null,
     onSharePin: ((MusicPin) -> Unit)? = null,
+    /** Full app state when available so tapping the Home house marker opens Home's schedule card. */
+    appState: AppState? = null,
+    onSaveHomeRule: ((AutomationRule) -> Unit)? = null,
+    onDeleteHomeRule: ((String) -> Unit)? = null,
+    onPlayPlaylist: ((String) -> Unit)? = null,
+    onNotice: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val homePlace: HomePlace? = appState?.homePlace
     val density = LocalDensity.current
     val clusterRadiusPx = with(density) { 28.dp.toPx().toDouble() }
     var viewSize by remember { mutableStateOf(Size.Zero) }
@@ -167,6 +187,7 @@ internal fun PinMapView(
     var zoom by remember { mutableStateOf(MapMath.MIN_ZOOM) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var selectedClusterId by remember { mutableStateOf<String?>(null) }
+    var selectedHome by remember { mutableStateOf(false) }
     var userMoved by remember { mutableStateOf(false) }
     var mapVersion by remember { mutableIntStateOf(0) }
     var loadState by remember { mutableStateOf(MapLoadState.IDLE) }
@@ -211,11 +232,11 @@ internal fun PinMapView(
         }
     }
 
-    // Frame every pin the first time the view has a size, and re-frame when the set of
-    // pins changes — until the user pans or zooms themselves.
-    LaunchedEffect(viewSize.width, viewSize.height, pins, userLocation) {
+    // Frame every pin (and Home, if set) the first time the view has a size, and re-frame when
+    // the set of pins changes — until the user pans or zooms themselves.
+    LaunchedEffect(viewSize.width, viewSize.height, pins, userLocation, homePlace) {
         if (viewSize.width <= 0f || viewSize.height <= 0f || userMoved) return@LaunchedEffect
-        val points = pins.map { it.point } + listOfNotNull(userLocation)
+        val points = pins.map { it.point } + listOfNotNull(userLocation, homePlace?.point)
         val (fittedCenter, fittedZoom) = MapMath.fitTo(
             points, viewSize.width.toDouble(), viewSize.height.toDouble()
         )
@@ -393,6 +414,20 @@ internal fun PinMapView(
                             val height = viewSize.height
                             val hitRadius = 34.dp.toPx()
                             val headOffset = 12.dp.toPx() * 1.8f
+                            val hitHome = homePlace?.let { home ->
+                                val (hx, hy) = MapMath.screenOffset(
+                                    home.point, center, zoom, width.toDouble(), height.toDouble()
+                                )
+                                val homeCenterY = hy - 14.dp.toPx()
+                                abs(hx - offset.x) <= hitRadius && abs(homeCenterY - offset.y) <= hitRadius
+                            } == true
+                            if (hitHome) {
+                                selectedHome = true
+                                selectedId = null
+                                selectedClusterId = null
+                                return@detectTapGestures
+                            }
+                            selectedHome = false
                             val hitCluster = clusters.firstOrNull { cluster ->
                                 val (mx, my) = MapMath.screenOffset(
                                     cluster.centerPoint, center, zoom, width.toDouble(), height.toDouble()
@@ -520,6 +555,19 @@ internal fun PinMapView(
                         countPaint = badgeTextPaint
                     )
                 }
+
+                // Distinct green house marker for the listener's saved Home location.
+                homePlace?.let { home ->
+                    val (hx, hy) = MapMath.screenOffset(home.point, center, zoom, width, height)
+                    if (hx in -60.0..(width + 60.0) && hy in -60.0..(height + 60.0)) {
+                        drawHomeMarker(
+                            x = hx.toFloat(),
+                            y = hy.toFloat(),
+                            color = Palette.primary,
+                            selected = selectedHome
+                        )
+                    }
+                }
             }
         }
 
@@ -558,7 +606,27 @@ internal fun PinMapView(
             }
         }
 
-        if (selectedCluster != null) {
+        if (selectedHome && homePlace != null && appState != null) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).padding(horizontal = 4.dp, vertical = 10.dp)
+                    .fillMaxWidth().heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                HomeScheduleMapCard(
+                    state = appState,
+                    home = homePlace,
+                    onSaveRule = { rule -> onSaveHomeRule?.invoke(rule) },
+                    onDeleteRule = { id -> onDeleteHomeRule?.invoke(id) },
+                    onPlayPlaylist = { id -> onPlayPlaylist?.invoke(id) },
+                    onDropPinHere = {
+                        selectedHome = false
+                        onDropPinAtNamedPlace(homePlace.point, homePlace.label)
+                    },
+                    onNotice = { msg -> onNotice?.invoke(msg) },
+                    onClose = { selectedHome = false }
+                )
+            }
+        } else if (selectedCluster != null) {
             Column(
                 Modifier.align(Alignment.BottomCenter).padding(horizontal = 4.dp, vertical = 10.dp)
                     .fillMaxWidth().heightIn(max = 350.dp)
@@ -1019,5 +1087,194 @@ private fun DrawScope.drawPinMarker(
         )
     } else {
         drawCircle(Palette.background, radius = radius * 0.42f, center = Offset(x, headY))
+    }
+}
+
+/**
+ * Distinct Home marker in the same Soundtrail green ([Palette.primary]), shaped as a house
+ * with a pitched roof and doorway cutout so Home stands out immediately on the map.
+ */
+private fun DrawScope.drawHomeMarker(
+    x: Float,
+    y: Float,
+    color: Color,
+    selected: Boolean
+) {
+    val scale = if (selected) 1.22f else 1.0f
+    val halfW = 11.dp.toPx() * scale
+    val wallH = 10.dp.toPx() * scale
+    val roofH = 9.dp.toPx() * scale
+    val overhang = 3.dp.toPx() * scale
+    val baseY = y - 2.dp.toPx()
+    val wallTopY = baseY - wallH
+    val roofPeakY = wallTopY - roofH
+
+    if (selected) {
+        drawCircle(
+            color.copy(alpha = 0.28f),
+            radius = 26.dp.toPx(),
+            center = Offset(x, wallTopY)
+        )
+    } else {
+        drawCircle(
+            color.copy(alpha = 0.16f),
+            radius = 19.dp.toPx(),
+            center = Offset(x, wallTopY)
+        )
+    }
+
+    // House walls + pitched roof with a dark halo for crisp contrast over map roads.
+    val housePath = Path().apply {
+        moveTo(x, roofPeakY)
+        lineTo(x + halfW + overhang, wallTopY)
+        lineTo(x + halfW, wallTopY)
+        lineTo(x + halfW, baseY)
+        lineTo(x - halfW, baseY)
+        lineTo(x - halfW, wallTopY)
+        lineTo(x - halfW - overhang, wallTopY)
+        close()
+    }
+    drawPath(
+        path = housePath,
+        color = Palette.background,
+        style = Stroke(width = 3.dp.toPx(), join = StrokeJoin.Round)
+    )
+    drawPath(path = housePath, color = color, style = Fill)
+
+    // Door cutout in the center of the house body.
+    val doorW = 5.dp.toPx() * scale
+    val doorH = 6.5.dp.toPx() * scale
+    drawRect(
+        color = Palette.background,
+        topLeft = Offset(x - doorW / 2f, baseY - doorH),
+        size = Size(doorW, doorH)
+    )
+}
+
+/**
+ * Interactive card opened by tapping the green Home house marker on the map.
+ * Lets the listener manage multiple Home playlists scheduled by day of week and time of day.
+ */
+@Composable
+private fun HomeScheduleMapCard(
+    state: AppState,
+    home: HomePlace,
+    onSaveRule: (AutomationRule) -> Unit,
+    onDeleteRule: (String) -> Unit,
+    onPlayPlaylist: (String) -> Unit,
+    onDropPinHere: () -> Unit,
+    onNotice: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    var adding by remember { mutableStateOf(false) }
+    var editingRuleId by remember { mutableStateOf<String?>(null) }
+    val homeRules = state.automations.filter { it.requiresHome(state.timeRulesOnlyAtHome) }
+    val editingRule = editingRuleId?.let { id -> homeRules.firstOrNull { it.id == id } }
+
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .background(Palette.primary.copy(alpha = 0.16f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Home, null, tint = Palette.primary, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(home.label, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "${homeRules.size} scheduled ${if (homeRules.size == 1) "playlist" else "playlists"} · ${home.radiusMeters.toInt()} m",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Palette.secondary
+                )
+            }
+            TextButton(onClick = {
+                editingRuleId = null
+                adding = !adding
+            }) {
+                Icon(Icons.Rounded.Add, null, tint = Palette.primary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(2.dp))
+                Text(if (adding) "Close" else "Add", color = Palette.primary)
+            }
+            IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Rounded.Close, "Close Home card", tint = Palette.muted, modifier = Modifier.size(18.dp))
+            }
+        }
+
+        if (homeRules.isEmpty() && !adding) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "No scheduled playlists for ${home.label} yet. Tap + Add to set playlists by day of week and time of day.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.secondary
+            )
+        } else if (homeRules.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            homeRules.forEach { rule ->
+                val playlistName = state.playlists.firstOrNull { it.id == rule.playlistId }?.name
+                    ?: "Missing playlist"
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { onPlayPlaylist(rule.playlistId) },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.PlayArrow,
+                            "Play $playlistName",
+                            tint = Palette.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Box(Modifier.weight(1f)) {
+                        AutomationRow(
+                            rule = rule,
+                            playlistName = playlistName,
+                            homePlace = home,
+                            timeRulesOnlyAtHome = state.timeRulesOnlyAtHome,
+                            onToggle = { onSaveRule(rule.copy(enabled = !rule.enabled)) },
+                            onDelete = {
+                                if (editingRuleId == rule.id) editingRuleId = null
+                                onDeleteRule(rule.id)
+                            },
+                            onEdit = {
+                                adding = false
+                                editingRuleId = if (editingRuleId == rule.id) null else rule.id
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (adding || editingRule != null) {
+            Spacer(Modifier.height(10.dp))
+            RuleForm(
+                state = state,
+                onNotice = onNotice,
+                initialRule = editingRule,
+                lockToHome = true,
+                onCancel = {
+                    adding = false
+                    editingRuleId = null
+                },
+                onSave = { rule ->
+                    onSaveRule(rule)
+                    adding = false
+                    editingRuleId = null
+                }
+            )
+        }
+
+        if (!adding && editingRule == null) {
+            Spacer(Modifier.height(4.dp))
+            TextButton(onClick = onDropPinHere) {
+                Text("Drop a song pin at ${home.label}", color = Palette.lilac)
+            }
+        }
     }
 }

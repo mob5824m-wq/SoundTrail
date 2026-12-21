@@ -55,7 +55,9 @@ data class TriggerContext(
     val location: GeoPoint?,
     val minuteOfDay: Int,
     val home: HomePlace? = null,
-    val timeRulesOnlyAtHome: Boolean = false
+    val timeRulesOnlyAtHome: Boolean = false,
+    /** ISO day of week: 1 = Monday .. 7 = Sunday; null skips day filtering. */
+    val dayOfWeek: Int? = null
 )
 
 /**
@@ -74,7 +76,13 @@ data class AutomationRule(
     val activity: MotionKind? = null,
     val fromMinute: Int? = null,
     val toMinute: Int? = null,
-    val cooldownMinutes: Long = 15L
+    val cooldownMinutes: Long = 15L,
+    /** ISO days of week (1=Mon..7=Sun) when this rule may fire; empty means every day. */
+    val daysOfWeek: Set<Int> = emptySet(),
+    /** True to start playing immediately via PlaybackHub instead of only posting a notification. */
+    val autoPlay: Boolean = false,
+    /** True to fire at most once per active time window instead of repeating every cooldown. */
+    val oncePerWindow: Boolean = false
 ) {
     val hasTimeWindow: Boolean
         get() = fromMinute != null && toMinute != null
@@ -85,8 +93,18 @@ data class AutomationRule(
     fun requiresHome(timeRulesOnlyAtHome: Boolean): Boolean =
         onlyAtHome || (hasTimeWindow && place == null && timeRulesOnlyAtHome)
 
+    fun effectiveCooldownMinutes(): Long {
+        if (oncePerWindow && fromMinute != null && toMinute != null) {
+            return maxOf(cooldownMinutes, windowDurationMinutes(fromMinute, toMinute).toLong() + 1L)
+        }
+        return cooldownMinutes
+    }
+
     fun satisfiedBy(context: TriggerContext): Boolean {
         if (!enabled || !hasCondition) return false
+        if (daysOfWeek.isNotEmpty() && context.dayOfWeek != null && context.dayOfWeek !in daysOfWeek) {
+            return false
+        }
         if (requiresHome(context.timeRulesOnlyAtHome)) {
             val home = context.home ?: return false
             if (!home.contains(context.location)) return false
@@ -116,8 +134,44 @@ data class AutomationRule(
             }
         }
 
+        /** Length of a time window in minutes (handles midnight wrap). */
+        fun windowDurationMinutes(fromMinute: Int, toMinute: Int): Int {
+            val f = fromMinute.coerceIn(0, MINUTES_PER_DAY - 1)
+            val t = toMinute.coerceIn(0, MINUTES_PER_DAY - 1)
+            return if (f <= t) t - f else (MINUTES_PER_DAY - f) + t
+        }
+
+        /** Formats a minute-of-day (0..1439) as a clean 12-hour clock label (e.g. "7:30 AM"). */
+        fun formatTime12h(minuteOfDay: Int): String {
+            val safe = minuteOfDay.coerceIn(0, MINUTES_PER_DAY - 1)
+            val h24 = safe / 60
+            val m = safe % 60
+            val amPm = if (h24 < 12) "AM" else "PM"
+            val h12 = when {
+                h24 == 0 -> 12
+                h24 > 12 -> h24 - 12
+                else -> h24
+            }
+            return "$h12:%02d $amPm".format(m)
+        }
+
+        /** Formats an ISO day-of-week set (1=Mon..7=Sun) into a compact label. */
+        fun formatDays(days: Set<Int>): String {
+            val valid = days.filter { it in 1..7 }.toSet()
+            if (valid.isEmpty() || valid.size == 7) return "Every day"
+            if (valid == WEEKDAYS) return "Weekdays"
+            if (valid == WEEKENDS) return "Weekends"
+            val labels = mapOf(
+                1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to "Fri", 6 to "Sat", 7 to "Sun"
+            )
+            // Display Sunday first only when weekend-like, otherwise Mon..Sun.
+            return listOf(1, 2, 3, 4, 5, 6, 7).filter { it in valid }.mapNotNull { labels[it] }.joinToString(", ")
+        }
+
         const val MINUTES_PER_DAY = 24 * 60
         val DEFAULT_COOLDOWN_MINUTES = 15L
+        val WEEKDAYS = setOf(1, 2, 3, 4, 5)
+        val WEEKENDS = setOf(6, 7)
     }
 }
 
@@ -131,7 +185,7 @@ object AutomationEngine {
     ): List<AutomationRule> = rules.filter { rule ->
         rule.satisfiedBy(context) && when (val fired = lastFiredAt(rule.id)) {
             null -> true
-            else -> nowMs - fired >= rule.cooldownMinutes * 60_000L
+            else -> nowMs - fired >= rule.effectiveCooldownMinutes() * 60_000L
         }
     }
 }
@@ -154,6 +208,14 @@ class AutomationStore(
                 }?.takeIf(GeoPoint::isValid)
                 val activity = entry.optString("activity").takeIf { it.isNotBlank() && it != "null" }
                     ?.let { name -> MotionKind.entries.firstOrNull { it.name == name } }
+                val daysArr = entry.optJSONArray("daysOfWeek")
+                val days = HashSet<Int>()
+                if (daysArr != null) {
+                    for (d in 0 until daysArr.length()) {
+                        val v = daysArr.optInt(d, -1)
+                        if (v in 1..7) days.add(v)
+                    }
+                }
                 AutomationRule(
                     id = entry.getString("id"),
                     name = entry.getString("name"),
@@ -165,7 +227,10 @@ class AutomationStore(
                     activity = activity,
                     fromMinute = entry.optInt("fromMinute", -1).takeIf { it >= 0 },
                     toMinute = entry.optInt("toMinute", -1).takeIf { it >= 0 },
-                    cooldownMinutes = entry.optLong("cooldown", AutomationRule.DEFAULT_COOLDOWN_MINUTES)
+                    cooldownMinutes = entry.optLong("cooldown", AutomationRule.DEFAULT_COOLDOWN_MINUTES),
+                    daysOfWeek = days,
+                    autoPlay = entry.optBoolean("autoPlay", false),
+                    oncePerWindow = entry.optBoolean("oncePerWindow", false)
                 )
             }.getOrNull()
         }
@@ -215,6 +280,13 @@ class AutomationStore(
                 rule.fromMinute?.let { put("fromMinute", it) }
                 rule.toMinute?.let { put("toMinute", it) }
                 put("cooldown", rule.cooldownMinutes)
+                if (rule.daysOfWeek.isNotEmpty()) {
+                    put("daysOfWeek", JSONArray().also { arr ->
+                        rule.daysOfWeek.filter { it in 1..7 }.sorted().forEach { arr.put(it) }
+                    })
+                }
+                if (rule.autoPlay) put("autoPlay", true)
+                if (rule.oncePerWindow) put("oncePerWindow", true)
             })
         }
         prefs.edit().putString("rules", array.toString()).apply()

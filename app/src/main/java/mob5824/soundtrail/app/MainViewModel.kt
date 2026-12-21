@@ -51,6 +51,7 @@ import mob5824.soundtrail.app.data.ShareCardFormat
 import mob5824.soundtrail.app.data.SoundTrail
 import mob5824.soundtrail.app.data.SoundTrailLogic
 import mob5824.soundtrail.app.data.StoredAudioFile
+import mob5824.soundtrail.app.data.TrailLeg
 import mob5824.soundtrail.app.data.TrailStore
 import mob5824.soundtrail.app.integrations.AddressGeocoder
 import mob5824.soundtrail.app.integrations.AddressMatch
@@ -76,30 +77,16 @@ import mob5824.soundtrail.app.assistant.AssistantAnswer
 import mob5824.soundtrail.app.assistant.AssistantHit
 import mob5824.soundtrail.app.assistant.AssistantLibrary
 import mob5824.soundtrail.app.assistant.AssistantParser
+import mob5824.soundtrail.app.assistant.LocationMoodMapper
 import mob5824.soundtrail.app.assistant.PlacePlaylistMatcher
+import mob5824.soundtrail.app.assistant.TasteAskRanker
 import mob5824.soundtrail.app.assistant.toQueueEntry
 import mob5824.soundtrail.app.integrations.TrackResult
 import mob5824.soundtrail.app.location.DeviceLocation
-import mob5824.soundtrail.app.mood.DEFAULT_OLLAMA_MODEL
-import mob5824.soundtrail.app.mood.MoodAiException
-import mob5824.soundtrail.app.mood.MoodAiOutcome
-import mob5824.soundtrail.app.mood.MoodAiConsent
-import mob5824.soundtrail.app.mood.MoodAiConsentPrompt
-import mob5824.soundtrail.app.mood.MoodAiDestination
-import mob5824.soundtrail.app.mood.MoodAiProvider
-import mob5824.soundtrail.app.mood.MoodAiService
-import mob5824.soundtrail.app.mood.MoodAiUrls
 import mob5824.soundtrail.app.mood.MoodCandidate
 import mob5824.soundtrail.app.mood.MoodContext
 import mob5824.soundtrail.app.mood.MoodEngine
-import mob5824.soundtrail.app.mood.MoodMixTrack
 import mob5824.soundtrail.app.mood.MoodMixer
-import mob5824.soundtrail.app.mood.MoodPickResolver
-import mob5824.soundtrail.app.mood.MoodProfile
-import mob5824.soundtrail.app.mood.MoodPickSearch
-import mob5824.soundtrail.app.mood.MoodStore
-import mob5824.soundtrail.app.mood.MoodSearchTarget
-import mob5824.soundtrail.app.mood.TrackMoodTags
 import mob5824.soundtrail.app.taste.TasteAnswers
 import mob5824.soundtrail.app.taste.TasteProfile
 import mob5824.soundtrail.app.taste.TasteQuiz
@@ -218,8 +205,6 @@ internal data class AppState(
     val watchStatus: mob5824.soundtrail.app.automation.WatchStatus = mob5824.soundtrail.app.automation.WatchStatus(),
     /** Automatic on-device snapshots: the switch, the files kept, and whether one is writing. */
     val managedBackups: ManagedBackupStatus = ManagedBackupStatus(),
-    /** The mood reader: what the listener typed, what it meant, and the mix it produced. */
-    val mood: MoodUiState = MoodUiState(),
     val taste: TasteUiState = TasteUiState(),
     /** The Ask tab: what was said or typed, and the answer to it. */
     val assistant: AssistantUiState = AssistantUiState(),
@@ -305,79 +290,6 @@ internal data class TasteUiState(
     val showing: Boolean get() = open || !completed
 }
 
-/**
- * Everything the Mood tab renders. Kept next to the screen's other state so the UI stays a pure
- * function of [AppState].
- */
-internal data class MoodUiState(
-    val text: String = "",
-    /** 0–100 "how much energy do you want", or null for "let the words decide". */
-    val energyHint: Int? = null,
-    /** Where mood readings search for playable tracks (YouTube Music, Jellyfin, or local library). */
-    val searchTarget: MoodSearchTarget = MoodSearchTarget.default,
-    val analyzing: Boolean = false,
-    val profile: MoodProfile? = null,
-    val mix: List<MoodMixTrack> = emptyList(),
-    val error: String? = null,
-    /** Index into [mix] while the mix is playing, or -1. */
-    val queueIndex: Int = -1,
-    val queuePlaying: Boolean = false,
-    val aiEnabled: Boolean = false,
-    /**
-     * Where a reading comes from when [aiEnabled]: on-device, Ollama, an OpenAI-compatible
-     * endpoint, or the fixed hosted model.
-     */
-    val aiProvider: MoodAiProvider = MoodAiProvider.ON_DEVICE,
-    val aiModel: String = MoodStore.DEFAULT_AI_MODEL,
-    val ollamaUrl: String = "",
-    val ollamaModel: String = DEFAULT_OLLAMA_MODEL,
-    /** Models the listener's Ollama server reported on the last check. */
-    val ollamaModels: List<String> = emptyList(),
-    /** An OpenAI-compatible endpoint, as typed. */
-    val openAiUrl: String = "",
-    /** The model asked for there; blank until the listener names one. */
-    val openAiModel: String = "",
-    /** Models that endpoint listed on the last check. */
-    val openAiModels: List<String> = emptyList(),
-    /**
-     * Optional display labels reported by an OpenAI-compatible `/models` endpoint when `name`
-     * differs from `id`. Display only: the id is what gets sent.
-     */
-    val openAiModelLabels: Map<String, String> = emptyMap(),
-    /**
-     * The songs the last reading turned up, resolved to something real: a stored song, a search
-     * result with a link, or a row that opens the app that owns it.
-     */
-    val found: List<AssistantHit> = emptyList(),
-    /** A sentence about the search: what it could not match, or why it found nothing. */
-    val foundNote: String? = null,
-    /** True while a connection test or a model check is running. */
-    val aiBusy: Boolean = false,
-    /** A sentence from the last test, shown under the provider picker. */
-    val aiNote: String? = null,
-    /**
-     * An external destination waiting for approval. While this is set, no mood request has been
-     * sent; the app-wide dialog in SoundtrailApp owns the answer.
-     */
-    val consentRequest: MoodAiConsentPrompt? = null,
-    /**
-     * When an external endpoint was last approved on this device, or null. Shown beside the
-     * provider picker with the way to withdraw it — an approval nobody can find is not consent.
-     */
-    val aiConsentAt: Long? = null,
-    /** True when the selected provider has everything it needs right now. */
-    val aiReady: Boolean = false,
-    val aiKeySet: Boolean = false,
-    val aiKeySaved: Boolean = false,
-    val enrichEnabled: Boolean = false,
-    val enriching: Boolean = false,
-    val enrichProgress: Int = 0,
-    val enrichTotal: Int = 0,
-    val librarySize: Int = 0,
-    val untaggedCount: Int = 0,
-    val savedPlaylistName: String? = null
-)
-
 internal data class JellyfinDownloadProgress(val receivedBytes: Long, val totalBytes: Long)
 
 internal data class OfflineAudioItem(
@@ -386,9 +298,6 @@ internal data class OfflineAudioItem(
     val detail: String,
     val sizeBytes: Long
 )
-
-/** How many TheAudioDB lookups one mood refinement may make; keeps it quick and polite. */
-private const val MAX_MOOD_TAG_LOOKUPS = 12
 
 /** A burst of edits becomes one managed snapshot, not one per tap. */
 private const val MANAGED_BACKUP_DEBOUNCE_MS = 15_000L
@@ -429,17 +338,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private val locationReader = DeviceLocation(application)
     private val apps = DeviceApps(application)
     private val cloudSync = CloudSyncService(application, pins, playlists, automations, files)
-    private val moodPrefs = MoodStore(application)
 
     /**
-     * The entry quiz's answers. Shares `soundtrail_mood` with the mood settings on purpose: that
-     * file is already excluded from every backup and never synced, so the quiz inherits a rule
-     * that already exists instead of asking anyone to trust a new one.
+     * The entry quiz's answers. Shares `soundtrail_mood` on purpose: that file is already excluded
+     * from every backup and never synced, so the quiz inherits a rule that already exists instead
+     * of asking anyone to trust a new one.
      */
     private val tasteStore = TasteStore(application)
-
-    // The optional AI reader, and the on-device engine that always backs it up.
-    private val moodAi = MoodAiService(moodPrefs)
 
     /**
      * The app's one playback hub: the queue, the stream resolution, the media session and the
@@ -452,7 +357,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private val appSettings = AppSettingsStore(application)
     private val appUpdater = AppUpdateManager(application)
     private val lyrics = LyricsRepository(files)
-    private val moodPicks = MoodPickResolver(jellyfin, youTubeMusic)
 
     /**
      * The app's one player, shared with [mob5824.soundtrail.app.playback.PlaybackService] so
@@ -461,21 +365,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     val player: JellyfinPlayer = hub.player
     val queueState: StateFlow<QueueState> = hub.queueState
     val sleepTimer: StateFlow<SleepTimerState> = hub.sleepTimer
-
-    /** The media ids of the mix that is playing, so the Mood tab's rows light up as it goes. */
-    private var moodQueueKeys: List<String> = emptyList()
-
-    /** What the consent dialog was opened for, so confirming can finish that same action. */
-    private enum class MoodConsentAction { ENABLE, ANALYZE, TEST }
-
-    private data class PendingMoodConsent(
-        val action: MoodConsentAction,
-        val destination: MoodAiDestination,
-        val quickMoodId: String? = null,
-        val announce: Boolean = false
-    )
-
-    private var pendingMoodConsent: PendingMoodConsent? = null
 
     private val _state = MutableStateFlow(
         AppState(
@@ -506,21 +395,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             syncSessionId = cloudSync.sessionId,
             syncSessionExpiresAt = cloudSync.sessionExpiresAt,
             syncRollbackWarning = cloudSync.hasRollbackWarning,
-            mood = MoodUiState(
-                text = moodPrefs.lastText,
-                energyHint = moodPrefs.lastEnergyHint,
-                aiEnabled = moodPrefs.aiEnabled,
-                aiProvider = moodPrefs.aiProvider,
-                aiModel = moodPrefs.aiModel,
-                ollamaUrl = moodPrefs.ollamaUrl,
-                ollamaModel = moodPrefs.ollamaModel,
-                openAiUrl = moodPrefs.openAiUrl,
-                openAiModel = moodPrefs.openAiModel,
-                aiKeySet = moodPrefs.keySet(moodPrefs.aiProvider),
-                aiConsentAt = moodPrefs.consentAt(),
-                aiReady = moodAi.configured,
-                enrichEnabled = moodPrefs.tagLookupEnabled
-            ),
             assistant = AssistantUiState(speakReplies = appSettings.speakReplies),
             listenBrainzEnabled = scrobbles.settings().enabled,
             listenBrainzNowPlaying = scrobbles.settings().announceNowPlaying,
@@ -691,35 +565,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                     )
                 }
                 notify(message)
-            }
-        }
-        // Playback lives in the hub, so the Mood tab follows the song that is playing rather
-        // than owning a queue of its own: the mix that plays in the car lights up here too.
-        viewModelScope.launch {
-            player.state.collect { current ->
-                val playing = current?.playing == true
-                val index = current?.itemId?.let { itemId -> moodQueueKeys.indexOf(itemId) } ?: -1
-                val mood = _state.value.mood
-                if (mood.queuePlaying != playing || mood.queueIndex != index) {
-                    _state.update {
-                        it.copy(
-                            mood = it.mood.copy(
-                                queueIndex = index,
-                                queuePlaying = index >= 0 && playing
-                            )
-                        )
-                    }
-                }
-                // The mix played to its end: say so once, the way the app always has. The
-                // queue still has to be that very mix — the car, or another tap in the app,
-                // may have replaced it with a list of its own.
-                if (current?.completed == true && moodQueueKeys.isNotEmpty() &&
-                    current.itemId == moodQueueKeys.last() &&
-                    hub.queueState.value.entries.map { it.mediaId } == moodQueueKeys
-                ) {
-                    moodQueueKeys = emptyList()
-                    notify("That's the end of the mood mix.")
-                }
             }
         }
         // Anything the hub could not play is something the listener should read.
@@ -956,19 +801,28 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     // ----- Sound Trails (multi-pin route stories + walk mode) -----
 
-    fun createTrail(name: String, note: String, pinIds: List<String>): Boolean {
+    fun createTrail(
+        name: String,
+        note: String,
+        pinIds: List<String>,
+        legs: List<TrailLeg> = emptyList()
+    ): Boolean {
         val cleanName = name.trim().take(60)
         val uniqueIds = pinIds.distinct()
         if (cleanName.isBlank() || uniqueIds.size < 2) {
             notify("Give the trail a name and pick at least two soundspots.")
             return false
         }
+        val validPairs = (0 until uniqueIds.size - 1).mapTo(HashSet()) { uniqueIds[it] to uniqueIds[it + 1] }
+        val cleanLegs = legs.filter { (it.fromPinId to it.toPinId) in validPairs && it.playlistId.isNotBlank() }
+            .distinctBy { it.fromPinId to it.toPinId }
         val trail = SoundTrail(
             id = SoundTrailLogic.newId(),
             name = cleanName,
             note = note.trim().take(200),
             pinIds = uniqueIds,
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            legs = cleanLegs
         )
         val updated = trailStore.save(trail)
         _state.update { it.copy(trails = updated, activeTrailId = trail.id) }
@@ -1010,7 +864,12 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             appSettings.setWalkSession(id, 0)
             _state.update { it.copy(walkModeStopIndex = 0) }
         }
-        hub.playPins(stops, 0)
+        val queue = SoundTrailLogic.buildTrailQueue(trail, stops, _state.value.playlists)
+        if (queue.isNotEmpty()) {
+            hub.play(queue, 0)
+        } else {
+            hub.playPins(stops, 0)
+        }
         notify("Playing \u201C${trail.name}\u201D (${stops.size} stops).")
     }
 
@@ -1120,12 +979,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    // ----- Mood search source -----
-
-    fun setMoodSearchTarget(target: MoodSearchTarget) {
-        _state.update { it.copy(mood = it.mood.copy(searchTarget = target)) }
-    }
-
     // ----- Ask: talking to the app, and the answer coming back -----
 
     /** What was typed or spoken, as it is typed or heard. */
@@ -1177,21 +1030,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             answer("Say or type what you would like to hear.", emptyList(), said)
             return
         }
-        // "find music on Jellyfin that fits: rainy sunday" is the request the Mood tab builds for
-        // a model, so the same sentence typed or spoken here goes the same way: the words after
-        // "that fits" become the mood, rather than the whole sentence being searched for as if it
-        // were a song title. Where it looks is not part of the request: every reading searches the
-        // listener's Jellyfin server, whatever service the sentence happens to name.
         AssistantParser.findMusic(said)?.let { find ->
-            setMoodText(find.text)
-            _state.update {
-                it.copy(
-                    assistant = it.assistant.copy(
-                        input = "", question = said, hits = emptyList(), reply = null
-                    )
-                )
-            }
-            analyzeMood(announce = true)
+            answerMoodRequest(find.text, said)
             return
         }
         AssistantParser.destination(said)?.let { destination ->
@@ -1208,10 +1048,19 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 if (playable.isNotEmpty()) {
                     hub.play(playable.map { it.toQueueEntry() }, 0)
                 }
+                val sentence = PlacePlaylistMatcher.replySentence(destination, match)
+                _state.update { it.copy(assistant = it.assistant.copy(input = "")) }
+                answer(sentence, match.hits, said)
+                return
             }
-            val sentence = PlacePlaylistMatcher.replySentence(destination, match)
+            val locationMood = LocationMoodMapper.forDestination(destination)
+            if (locationMood != null) {
+                playLocationMoodCommunityPlaylist(locationMood, said)
+                return
+            }
+            val sentence = PlacePlaylistMatcher.replySentence(destination, null)
             _state.update { it.copy(assistant = it.assistant.copy(input = "")) }
-            answer(sentence, match?.hits.orEmpty(), said)
+            answer(sentence, emptyList(), said)
             return
         }
         AssistantParser.communityPlaylist(said)?.let { topic ->
@@ -1224,9 +1073,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             }
             viewModelScope.launch {
                 try {
-                    val playlistsFound = youTubeMusic.searchPlaylists(
-                        topic,
-                        YouTubeMusicPlaylistScope.COMMUNITY
+                    val playlistsFound = TasteAskRanker.rankCommunityPlaylists(
+                        youTubeMusic.searchPlaylists(topic, YouTubeMusicPlaylistScope.COMMUNITY),
+                        tasteStore.profile()
                     )
                     var chosen: YouTubeMusicCollection? = null
                     var chosenTracks: List<TrackResult> = emptyList()
@@ -1281,13 +1130,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             return
         }
         if (request.mood) {
-            // The mood engine reads "i feel like something calm" better than a search would, and
-            // the mix it builds plays exactly as a mix always has.
-            setMoodText(request.query)
-            _state.update {
-                it.copy(assistant = it.assistant.copy(input = "", question = said, hits = emptyList(), reply = null))
-            }
-            analyzeMood(announce = true)
+            answerMoodRequest(request.query, said)
             return
         }
         _state.update {
@@ -1358,7 +1201,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             }
             val searched = searchedJellyfin || searchedYouTube
 
-            val hits = AssistantAnswer.merge(mine, found)
+            val merged = AssistantAnswer.merge(mine, found)
+            val hits = TasteAskRanker.rankHits(merged, tasteStore.profile())
             val playing = AssistantAnswer.playable(hits)
             if (playing.isNotEmpty()) {
                 hub.play(playing.map { it.toQueueEntry() }, 0)
@@ -1465,781 +1309,197 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
         notify(
             if (profile == null) {
-                "Saved. With nothing picked, your mixes stay exactly as they were."
+                "Saved. With nothing picked, Ask results stay unchanged."
             } else {
-                "Saved. This tilts your next mix: $summary"
+                "Saved. This gently tilts Ask & location music: $summary"
             }
         )
     }
 
-    /** Forgets the answers, so the quiz asks again and mixes lose their tilt. */
+    /** Forgets the answers, so the quiz asks again and Ask results lose their tilt. */
     fun clearTasteQuiz() {
         tasteStore.clear()
         _state.update { it.copy(taste = TasteUiState()) }
-        notify("Quiz answers cleared. Mixes are back to the mood reading alone.")
-    }
-
-    fun setMoodText(text: String) {
-        val trimmed = text.take(400)
-        moodPrefs.lastText = trimmed
-        _state.update { it.copy(mood = it.mood.copy(text = trimmed, error = null)) }
-    }
-
-    /** 0–100, or null for "let my words decide how much energy I want". */
-    fun setMoodEnergyHint(percent: Int?) {
-        val bounded = percent?.coerceIn(0, 100)
-        moodPrefs.lastEnergyHint = bounded
-        _state.update { it.copy(mood = it.mood.copy(energyHint = bounded)) }
+        notify("Quiz answers cleared.")
     }
 
     /**
-     * Reads the mood and builds a mix from the listener's own library.
-     *
-     * When a model is switched on — Ollama on the listener's own hardware, or a hosted model with
-     * their key — it reads the description; every failure (no network, quota, a refusal,
-     * unreadable output) falls back to the on-device engine with a short explanation, so the
-     * feature never depends on a model being reachable. A quick-pick mood skips reading entirely.
+     * Resolves a spoken destination's mood (e.g. "church" -> worship music) to a YouTube Music
+     * community playlist, tilted locally by the listener's saved Taste Quiz profile, and starts
+     * playback immediately.
      */
-    fun analyzeMood(quickMoodId: String? = null, announce: Boolean = false) {
-        val mood = _state.value.mood
-        if (mood.consentRequest != null) {
-            // A second request arrived (a spoken one, say) while the destination prompt is open.
-            // Say where the answer is instead of quietly ignoring it.
-            notify("Answer the destination prompt first — nothing has been sent yet.")
-            return
-        }
-        if (mood.analyzing) return
-        val context = moodContext()
-        val useModel = mood.aiEnabled && mood.aiProvider != MoodAiProvider.ON_DEVICE && mood.aiReady
-        if (mood.aiEnabled && !mood.aiReady && mood.aiProvider != MoodAiProvider.ON_DEVICE) {
-            notify(missingProviderSetting(mood.aiProvider))
-        }
-        if (useModel && quickMoodId == null) {
-            // A mood request leaving the phone is exactly what the destination prompt exists
-            // for. Nothing is written to the network until the listener names this endpoint.
-            // A quick pick never calls a model, so it does not ask.
-            val destination = MoodAiConsent.destination(
-                mood.aiProvider, mood.ollamaUrl, mood.openAiUrl
-            )
-            if (destination != null && !moodPrefs.hasConsent(destination)) {
-                requestMoodConsent(
-                    MoodConsentAction.ANALYZE, destination, quickMoodId, announce
-                )
-                return
-            }
-        }
-        _state.update { it.copy(mood = it.mood.copy(analyzing = true, error = null, savedPlaylistName = null)) }
-        val target = mood.searchTarget
-        viewModelScope.launch {
-            val outcome = try {
-                when {
-                    quickMoodId != null ->
-                        MoodAiOutcome(
-                            MoodEngine.forMood(quickMoodId, context) ?: MoodEngine.analyze(mood.text, context)
-                        )
-                    useModel -> moodAi.readMood(mood.text, context, target)
-                    else -> MoodAiOutcome(MoodEngine.analyze(mood.text, context))
-                }
-            } catch (e: MoodAiException) {
-                notify("${e.message} Reading it on the device instead.")
-                MoodAiOutcome(MoodEngine.analyze(mood.text, context))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                MoodAiOutcome(MoodEngine.analyze(mood.text, context))
-            }
-            val profile = outcome.profile
-            val candidates = moodCandidates()
-            val mix = MoodMixer.build(profile, candidates, taste = _state.value.taste.profile)
-            recordAppMetric(AppMetricKey.MOOD_MIXES)
-            val untagged = MoodMixer.untagged(candidates).size
-            // The songs the answer came with are looked up for real before anything is offered:
-            // a model's suggestion becomes a row only once a search has confirmed it exists. With
-            // no model in the loop, the reading's own phrases are what the selected source is asked for.
-            val search = try {
-                if (outcome.picks.isNotEmpty()) {
-                    withContext(Dispatchers.IO) { moodPicks.fromPicks(outcome.picks, target) }
-                } else {
-                    withContext(Dispatchers.IO) { moodPicks.fromTerms(profile.searchTerms, target) }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                MoodPickSearch(error = e.message ?: "${target.short} could not be searched.")
-            }
-            _state.update {
-                it.copy(
-                    mood = it.mood.copy(
-                        analyzing = false,
-                        profile = profile,
-                        mix = mix,
-                        found = search.hits,
-                        foundNote = foundNote(search, target, fromModel = outcome.picks.isNotEmpty()),
-                        librarySize = candidates.size,
-                        untaggedCount = untagged,
-                        error = if (mix.isEmpty() && search.hits.isEmpty()) {
-                            "Nothing in your library yet — add a song from your Jellyfin server, or attach audio you own."
-                        } else null,
-                        queueIndex = -1,
-                        queuePlaying = false
-                    )
-                )
-            }
-            // A request that came in by voice is answered out loud, in the same words the card
-            // shows; the mix itself is on the Mood tab.
-            if (announce) {
-                val found = search.hits.size
-                val said = buildString {
-                    append("That reads as ${profile.label}.")
-                    append(
-                        when {
-                            found > 0 && mix.isEmpty() ->
-                                " ${found} song${if (found == 1) "" else "s"} found " +
-                                    "${target.phrase} on the Mood tab."
-                            found > 0 ->
-                                " ${found} song${if (found == 1) "" else "s"} found " +
-                                    "${target.phrase}, and ${mix.size} in your library."
-                            mix.isEmpty() -> " Nothing in your library fits it yet."
-                            else -> " ${mix.size} song${if (mix.size == 1) "" else "s"} on the Mood tab."
-                        }
-                    )
-                }
-                answer(said, emptyList(), _state.value.assistant.question)
-            }
-            // With tag lookups switched on, improve the mix in the background rather than
-            // pretending the first pass knows more than it does.
-            if (moodPrefs.tagLookupEnabled && untagged > 0) improveMoodMix(quiet = true)
-        }
-    }
-
-    /** Plays the whole mix in order, through the same queue as everything else. */
-    fun playMoodMix() {
-        if (_state.value.mood.mix.isEmpty()) {
-            notify("Build a mood mix first.")
-            return
-        }
-        playMixFrom(0)
-    }
-
-    /** Jumps to one song in the mix; playback continues through the rest of it. */
-    fun playMoodTrack(track: MoodMixTrack) {
-        val index = _state.value.mood.mix.indexOfFirst { it.key == track.key }.takeIf { it >= 0 } ?: 0
-        playMixFrom(index)
-    }
-
-    fun stopMoodMix() {
-        moodQueueKeys = emptyList()
-        hub.stopPlayback()
-        _state.update { it.copy(mood = it.mood.copy(queueIndex = -1, queuePlaying = false)) }
-    }
-
-    /**
-     * Saves the current mix as a playlist called "Mood · <label>". Re-saving the same mood
-     * replaces the songs the mix generated and keeps anything added by hand, so the playlist
-     * tracks how you feel today instead of growing forever.
-     */
-    fun saveMoodMixAsPlaylist() {
-        if (rejectMutationWhileSyncing()) return
-        val mood = _state.value.mood
-        val profile = mood.profile
-        if (profile == null || mood.mix.isEmpty()) {
-            notify("Build a mood mix first.")
-            return
-        }
-        val now = System.currentTimeMillis()
-        val name = "Mood \u00b7 ${profile.label}".take(80)
-        val existing = _state.value.playlists.firstOrNull { it.name == name }
-        val generated = mood.mix.map { track ->
-            PlaylistItem(
-                id = "mood:${profile.id}:${track.key.hashCode().toUInt().toString(16)}",
-                title = track.title,
-                artist = track.artist,
-                url = track.url,
-                provider = track.provider,
-                createdAt = now
-            )
-        }
-        val handAdded = existing?.items.orEmpty().filterNot { it.id.startsWith("mood:") }
-        val playlist = Playlist(
-            id = existing?.id ?: "mood-pl:${profile.id}",
-            name = name,
-            items = handAdded + generated,
-            createdAt = existing?.createdAt ?: now
-        )
-        val updated = (_state.value.playlists.filterNot { it.id == playlist.id } + playlist)
-            .sortedBy { it.createdAt }
-        playlists.replaceAll(updated)
-        _state.update {
-            it.copy(playlists = updated, mood = it.mood.copy(savedPlaylistName = name))
-        }
-        recordCloudSyncChanges()
-        notify("\u201C$name\u201D saved with ${generated.size} songs.")
-    }
-
-    /**
-     * Learns genre/mood tags for the songs the app knows nothing about, using TheAudioDB's free
-     * metadata API (no account, nothing stored about who asked). Capped per run, sequential, and
-     * entirely opt-in: the switch in the Mood tab is what decides whether artist and title ever
-     * leave the device.
-     */
-    fun improveMoodMix(quiet: Boolean = false) {
-        val mood = _state.value.mood
-        if (mood.enriching) return
-        val candidates = moodCandidates()
-        val targets = MoodMixer.untagged(candidates)
-            .filter { it.artist.isNotBlank() && !it.artist.equals("Unknown artist", ignoreCase = true) }
-            .take(MAX_MOOD_TAG_LOOKUPS)
-        if (targets.isEmpty()) {
-            if (!quiet) notify("Every song the mix looked at already has sound tags.")
-            return
-        }
-        _state.update {
-            it.copy(mood = it.mood.copy(enriching = true, enrichProgress = 0, enrichTotal = targets.size))
-        }
-        viewModelScope.launch {
-            val learned = mutableMapOf<String, TrackMoodTags.Tags>()
-            targets.forEach { candidate ->
-                runCatching {
-                    val info = audioDb.searchTracks(candidate.artist, candidate.title).firstOrNull()
-                    if (info != null) {
-                        val tags = TrackMoodTags.fromMetadata(info.genre, info.mood)
-                        if (!tags.isEmpty) learned[MoodStore.keyOf(candidate)] = tags
-                    }
-                }
-                _state.update { it.copy(mood = it.mood.copy(enrichProgress = it.mood.enrichProgress + 1)) }
-            }
-            if (learned.isNotEmpty()) moodPrefs.saveTags(learned)
-            _state.update { it.copy(mood = it.mood.copy(enriching = false, enrichEnabled = true)) }
-            // Re-score with what was just learned, so the mix visibly improves.
-            val profile = _state.value.mood.profile
-            if (profile != null) {
-                val refreshed = moodCandidates()
-                _state.update {
-                    it.copy(
-                        mood = it.mood.copy(
-                            mix = MoodMixer.build(
-                                profile, refreshed, taste = _state.value.taste.profile
-                            ),
-                            untaggedCount = MoodMixer.untagged(refreshed).size,
-                            librarySize = refreshed.size
-                        )
-                    )
-                }
-            }
-            if (!quiet || learned.isNotEmpty()) {
-                notify(
-                    if (learned.isEmpty()) "No sound tags found for those songs — titles alone still count."
-                    else "Learned sound tags for ${learned.size} song${if (learned.size == 1) "" else "s"}."
-                )
-            }
-        }
-    }
-
-    fun setMoodTagLookup(enabled: Boolean) {
-        moodPrefs.tagLookupEnabled = enabled
-        _state.update { it.copy(mood = it.mood.copy(enrichEnabled = enabled)) }
-        notify(
-            if (enabled) "Tag lookups on: artist and title go to TheAudioDB's free metadata API when a mix is built."
-            else "Tag lookups off. Mixes use what is already on this device."
-        )
-    }
-
-    /**
-     * Turns the model reading on or off.
-     *
-     * Turning it on for an external provider is where the listener first opts in, so that is the
-     * first place the destination prompt appears — but only when the provider is actually ready
-     * to send. A half-configured card still turns on; the prompt follows at the first request,
-     * when there is a real endpoint to name. Nothing is sent before either question is answered.
-     */
-    fun setMoodAiEnabled(enabled: Boolean) {
-        if (!enabled) {
-            // Turning the model off also answers any prompt that was waiting: there is nothing
-            // left to approve, and the on-device reading stays exactly where it was.
-            pendingMoodConsent = null
-            moodPrefs.aiEnabled = false
-            _state.update {
-                it.copy(mood = it.mood.copy(aiEnabled = false, aiNote = null, consentRequest = null))
-            }
-            notify("Model reading off. The on-device engine still reads your mood offline.")
-            return
-        }
-        if (pendingMoodConsent != null) return
-        val mood = _state.value.mood
-        val destination = MoodAiConsent.destination(
-            mood.aiProvider, mood.ollamaUrl, mood.openAiUrl
-        )
-        if (mood.aiProvider != MoodAiProvider.ON_DEVICE && mood.aiReady &&
-            destination != null && !moodPrefs.hasConsent(destination)
-        ) {
-            requestMoodConsent(MoodConsentAction.ENABLE, destination)
-            return
-        }
-        enableMoodAiNow()
-    }
-
-    /** Completes the switch once the destination is either on-device or already approved. */
-    private fun enableMoodAiNow() {
-        moodPrefs.aiEnabled = true
-        val mood = _state.value.mood
-        _state.update { it.copy(mood = it.mood.copy(aiEnabled = true, aiNote = null)) }
-        notify(
-            when {
-                mood.aiProvider == MoodAiProvider.ON_DEVICE ->
-                    "Already on the on-device engine — nothing leaves the device."
-                mood.aiReady -> "${mood.aiProvider.short} reading on. Your mood description and its context leave the device."
-                else -> missingProviderSetting(mood.aiProvider)
-            }
-        )
-    }
-
-    /**
-     * Shows the destination question and parks the action that needed it. The prompt names the
-     * endpoint the request would actually be built from, not what was typed, so a pasted
-     * `…/api/chat` and a bare host are described the same way.
-     */
-    private fun requestMoodConsent(
-        action: MoodConsentAction,
-        destination: MoodAiDestination,
-        quickMoodId: String? = null,
-        announce: Boolean = false
+    private fun playLocationMoodCommunityPlaylist(
+        suggestion: mob5824.soundtrail.app.assistant.LocationMoodSuggestion,
+        question: String
     ) {
-        pendingMoodConsent = PendingMoodConsent(action, destination, quickMoodId, announce)
         _state.update {
             it.copy(
-                mood = it.mood.copy(
-                    consentRequest = MoodAiConsentPrompt(
-                        providerLabel = destination.provider.label,
-                        endpoint = destination.endpoint
-                    )
-                )
-            )
-        }
-    }
-
-    /**
-     * The listener approved the endpoint on screen. The current setting is compared with the one
-     * they were shown first: if the provider or address moved while the dialog was open, the old
-     * approval is not silently reused for the new destination — the question is asked again.
-     */
-    fun confirmMoodAiConsent() {
-        val pending = pendingMoodConsent ?: return
-        pendingMoodConsent = null
-        _state.update { it.copy(mood = it.mood.copy(consentRequest = null)) }
-        val current = MoodAiConsent.destination(
-            moodPrefs.aiProvider, moodPrefs.ollamaUrl, moodPrefs.openAiUrl
-        )
-        if (current != pending.destination) {
-            notify("That provider or address changed while the prompt was open. Nothing was sent.")
-            when (pending.action) {
-                MoodConsentAction.ENABLE -> setMoodAiEnabled(true)
-                MoodConsentAction.ANALYZE -> analyzeMood(pending.quickMoodId, pending.announce)
-                MoodConsentAction.TEST -> testMoodAi()
-            }
-            return
-        }
-        moodPrefs.rememberConsent(pending.destination)
-        _state.update { it.copy(mood = it.mood.copy(aiConsentAt = moodPrefs.consentAt())) }
-        when (pending.action) {
-            MoodConsentAction.ENABLE -> enableMoodAiNow()
-            MoodConsentAction.ANALYZE -> analyzeMood(pending.quickMoodId, pending.announce)
-            MoodConsentAction.TEST -> testMoodAi()
-        }
-    }
-
-    /**
-     * The listener declined. Nothing is sent, and a reading that was waiting on the answer falls
-     * back to the on-device engine — the switch goes off rather than leaving a model selected
-     * that will keep asking before every request.
-     */
-    fun cancelMoodAiConsent() {
-        val pending = pendingMoodConsent
-        pendingMoodConsent = null
-        _state.update { it.copy(mood = it.mood.copy(consentRequest = null)) }
-        if (pending == null) return
-        val leaveModelOff = pending.action != MoodConsentAction.TEST
-        if (leaveModelOff) moodPrefs.aiEnabled = false
-        _state.update {
-            it.copy(
-                mood = it.mood.copy(
-                    aiEnabled = if (leaveModelOff) false else it.mood.aiEnabled,
-                    aiNote = if (leaveModelOff) null else it.mood.aiNote
-                )
-            )
-        }
-        notify(
-            when (pending.action) {
-                MoodConsentAction.TEST -> "Nothing was sent. The endpoint was not tested."
-                MoodConsentAction.ENABLE ->
-                    "Nothing was sent. The model reading stays off; the on-device engine is ready."
-                MoodConsentAction.ANALYZE ->
-                    "Nothing was sent. Mood readings stay on this device."
-            }
-        )
-    }
-
-    /**
-     * Withdraws the approval for the endpoint currently remembered. The next model request — a
-     * reading, a test, or switching the model on — asks again and names the destination, and in
-     * the meantime the on-device engine keeps reading. Nothing else is touched: the key, the
-     * address and the model stay as they are, so re-approving is one tap on the prompt.
-     */
-    fun forgetMoodAiConsent() {
-        pendingMoodConsent = null
-        moodPrefs.forgetConsent()
-        _state.update {
-            it.copy(mood = it.mood.copy(aiConsentAt = null, consentRequest = null))
-        }
-        notify(
-            "Endpoint approval forgotten. The next model request will ask again, naming the " +
-                "destination; readings stay on this device until then."
-        )
-    }
-
-    /**
-     * Switches where readings come from. The on-device engine is the default and the fallback, so
-     * this is a preference, never a requirement.
-     */
-    fun setMoodAiProvider(provider: MoodAiProvider) {
-        moodPrefs.aiProvider = provider
-        _state.update {
-            it.copy(
-                mood = it.mood.copy(
-                    aiProvider = provider,
-                    aiReady = moodAi.configured,
-                    aiKeySet = moodPrefs.keySet(provider),
-                    aiKeySaved = moodPrefs.keySet(provider),
-                    aiNote = null,
-                    ollamaModels = if (provider == MoodAiProvider.OLLAMA) it.mood.ollamaModels else emptyList(),
-                    openAiModels = if (provider == MoodAiProvider.OPENAI_COMPATIBLE) {
-                        it.mood.openAiModels
-                    } else {
-                        emptyList()
-                    },
-                    openAiModelLabels = if (provider == MoodAiProvider.OPENAI_COMPATIBLE) {
-                        it.mood.openAiModelLabels
-                    } else {
-                        emptyMap()
-                    }
-                )
-            )
-        }
-        notify(
-            when {
-                provider == MoodAiProvider.ON_DEVICE ->
-                    "Reading moods on this device: no network, no key, nothing sent."
-                provider == MoodAiProvider.OLLAMA && moodAi.configured ->
-                    "Ollama selected. Only your mood description goes to that address."
-                provider == MoodAiProvider.OLLAMA ->
-                    "Add your Ollama server's address below, or press Test to check it."
-                provider == MoodAiProvider.OPENAI_COMPATIBLE && moodAi.configured ->
-                    "That endpoint is ready. Only your mood description goes to the address you typed."
-                provider == MoodAiProvider.OPENAI_COMPATIBLE ->
-                    "Add the endpoint's address and the model name below, or press Test to check it."
-                moodPrefs.keySet(provider) -> "${provider.short} selected."
-                else -> "Paste an API key from ${provider.keyUrl} to use ${provider.short}."
-            }
-        )
-    }
-
-    /** The address of the listener's Ollama server, accepted in whatever form they pasted it. */
-    fun setMoodOllamaUrl(url: String) {
-        moodPrefs.ollamaUrl = url
-        val normalized = MoodAiUrls.normalize(url)
-        _state.update {
-            it.copy(
-                mood = it.mood.copy(
-                    ollamaUrl = moodPrefs.ollamaUrl,
-                    aiReady = moodAi.configured,
-                    aiNote = when {
-                        url.isBlank() -> null
-                        normalized == null -> "That does not look like an address. Try https://192.168.0.20:11434"
-                        else -> "Using ${MoodAiUrls.display(normalized)}"
-                    }
-                )
-            )
-        }
-    }
-
-    fun setMoodOllamaModel(name: String) {
-        moodPrefs.ollamaModel = name
-        _state.update { it.copy(mood = it.mood.copy(ollamaModel = moodPrefs.ollamaModel, aiNote = null)) }
-    }
-
-    /** Plays one found song, with the rest of the findings queued behind it. */
-    fun playMoodFound(hit: AssistantHit) {
-        val playable = AssistantAnswer.playable(_state.value.mood.found)
-        val index = playable.indexOfFirst { it.itemId != null && it.itemId == hit.itemId }
-            .takeIf { it >= 0 } ?: playable.indexOfFirst { it.url == hit.url }
-        if (playable.isEmpty() || index < 0) {
-            hub.playEntry(hit.toQueueEntry())
-            return
-        }
-        hub.play(playable.map { it.toQueueEntry() }, index)
-    }
-
-    /** Queues everything the reading found, in the order it was listed. */
-    fun playAllMoodFound() {
-        val playable = AssistantAnswer.playable(_state.value.mood.found)
-        if (playable.isEmpty()) {
-            notify("Nothing in these findings can play on this phone yet.")
-            return
-        }
-        hub.play(playable.map { it.toQueueEntry() }, 0)
-    }
-
-    /**
-     * The address of an OpenAI-compatible endpoint, accepted in whatever form it was pasted —
-     * a bare host, a whole `…/v1/chat/completions` from a README, or a LAN address with no scheme.
-     */
-    fun setMoodOpenAiUrl(url: String) {
-        moodPrefs.openAiUrl = url
-        val normalized = MoodAiUrls.normalizeOpenAi(url)
-        _state.update {
-            it.copy(
-                mood = it.mood.copy(
-                    openAiUrl = moodPrefs.openAiUrl,
-                    aiReady = moodAi.configured,
-                    aiNote = when {
-                        url.isBlank() -> null
-                        normalized == null ->
-                            "That does not look like an address. Try https://api.openai.com/v1"
-                        else -> "Using ${MoodAiUrls.display(normalized)}"
-                    }
-                )
-            )
-        }
-    }
-
-    fun setMoodOpenAiModel(name: String) {
-        moodPrefs.openAiModel = name
-        _state.update {
-            it.copy(
-                mood = it.mood.copy(
-                    openAiModel = moodPrefs.openAiModel,
-                    aiReady = moodAi.configured,
-                    aiNote = null
-                )
-            )
-        }
-    }
-
-    /**
-     * Asks the selected endpoint which models it has, so the listener picks instead of guessing:
-     * the tags an Ollama server has pulled, or the ids an OpenAI-compatible endpoint lists. A
-     * server that publishes no list is told apart from one that cannot be reached, because the
-     * first case still works with a model name typed by hand.
-     */
-    fun detectMoodModels() {
-        val mood = _state.value.mood
-        if (mood.aiBusy) return
-        val openAi = mood.aiProvider == MoodAiProvider.OPENAI_COMPATIBLE
-        if (openAi) {
-            if (MoodAiUrls.normalizeOpenAi(mood.openAiUrl) == null) {
-                notify("Add the endpoint's address first, for example https://api.openai.com/v1.")
-                return
-            }
-        } else if (MoodAiUrls.normalize(mood.ollamaUrl) == null) {
-            notify("Add your Ollama server's address first, for example https://192.168.0.20:11434.")
-            return
-        }
-        if (!openAi) moodPrefs.aiProvider = MoodAiProvider.OLLAMA
-        _state.update {
-            it.copy(
-                mood = it.mood.copy(
-                    aiProvider = moodPrefs.aiProvider,
-                    aiBusy = true,
-                    aiNote = null
+                assistant = it.assistant.copy(
+                    thinking = true,
+                    input = "",
+                    question = question,
+                    reply = null,
+                    hits = emptyList()
                 )
             )
         }
         viewModelScope.launch {
-            runCatching { moodAi.listModels() }
-                .onSuccess { listing ->
-                    val models = listing.models
-                    _state.update {
-                        it.copy(
-                            mood = it.mood.copy(
-                                aiBusy = false,
-                                ollamaModels = if (openAi) it.mood.ollamaModels else models,
-                                openAiModels = if (openAi) models else it.mood.openAiModels,
-                                openAiModelLabels = if (openAi) listing.labels else it.mood.openAiModelLabels,
-                                aiNote = when {
-                                    models.isEmpty() && openAi ->
-                                        "That endpoint answered but lists no models. Type the name " +
-                                            "of the one you want — the app will still use it."
-                                    models.isEmpty() ->
-                                        "That server answered but has no models yet. Run: ollama pull ${it.mood.ollamaModel}"
-                                    else ->
-                                        "${models.size} model${if (models.size == 1) "" else "s"} found — tap one to use it."
-                                },
-                                aiReady = moodAi.configured
-                            )
-                        )
-                    }
-                }
-                .onFailure { error ->
-                    _state.update { it.copy(mood = it.mood.copy(aiBusy = false, aiNote = error.message)) }
-                    notify(
-                        error.message ?: if (openAi) {
-                            "That endpoint could not be reached."
-                        } else {
-                            "That Ollama server could not be reached."
+            try {
+                val queries = listOf(suggestion.playlistQuery) + suggestion.fallbackQueries
+                val taste = tasteStore.profile()
+                var chosen: YouTubeMusicCollection? = null
+                var chosenTracks: List<TrackResult> = emptyList()
+                for (query in queries) {
+                    val playlistsFound = TasteAskRanker.rankCommunityPlaylists(
+                        youTubeMusic.searchPlaylists(query, YouTubeMusicPlaylistScope.COMMUNITY),
+                        taste
+                    )
+                    for (candidate in playlistsFound.take(3)) {
+                        val loaded = runCatching { loadPlaylistTrackResults(candidate.browseId) }
+                            .getOrDefault(emptyList())
+                        if (loaded.isNotEmpty()) {
+                            chosen = candidate
+                            chosenTracks = loaded
+                            break
                         }
+                    }
+                    if (chosen != null) break
+                }
+                if (chosen == null || chosenTracks.isEmpty()) {
+                    answer(
+                        "No playable ${suggestion.moodLabel} community playlist was found for ${suggestion.destination}.",
+                        emptyList(),
+                        question
+                    )
+                    return@launch
+                }
+                val hits = chosenTracks.map { track ->
+                    AssistantHit(
+                        title = track.title,
+                        artist = track.artist,
+                        provider = MusicProvider.YOUTUBE_MUSIC,
+                        detail = "Community \u00b7 ${chosen.title}",
+                        url = track.url
                     )
                 }
+                hub.play(hits.map { it.toQueueEntry() }, 0)
+                val unit = if (hits.size == 1) "song" else "songs"
+                answer(
+                    "Heading to ${suggestion.destination} — playing ${suggestion.moodLabel} from \u201C${chosen.title}\u201D (${hits.size} $unit).",
+                    hits,
+                    question
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                answer(
+                    e.message ?: "YouTube Music could not be searched for ${suggestion.moodLabel}.",
+                    emptyList(),
+                    question
+                )
+            }
         }
     }
 
     /**
-     * What to say about a search, in one line, without overstating what happened: how many of the
-     * named songs were found, what could not be matched, and — when nothing came back at all —
-     * whether that was the server's complaint, a missing connection, or simply no match.
+     * Answers a mood-style Ask request (e.g. "play something calm") on-device using the listener's
+     * saved Taste Quiz profile, falling back to YouTube Music community playlists when the local
+     * library has no matching tracks.
      */
-    private fun foundNote(search: MoodPickSearch, target: MoodSearchTarget, fromModel: Boolean): String? {
-        if (target == MoodSearchTarget.LIBRARY) return null
-        return when {
-            search.hits.isNotEmpty() && search.unmatched > 0 ->
-                "${search.hits.size} of the songs named were found ${target.phrase}; " +
-                    "${search.unmatched} could not be matched to anything real and were left out."
-            search.hits.isNotEmpty() -> null
-            search.error != null -> search.error
-            search.unmatched > 0 -> "None of the songs named could be found ${target.phrase}."
-            fromModel -> "Nothing that was named could be found ${target.phrase}."
-            else -> "Nothing came back from ${target.short} for that."
+    private fun answerMoodRequest(moodText: String, question: String) {
+        _state.update {
+            it.copy(
+                assistant = it.assistant.copy(
+                    thinking = true,
+                    input = "",
+                    question = question,
+                    reply = null,
+                    hits = emptyList()
+                )
+            )
         }
-    }
-
-    /** Probes the selected provider and reports exactly what happened. */
-    fun testMoodAi() {
-        val mood = _state.value.mood
-        if (mood.consentRequest != null) {
-            notify("Answer the destination prompt first — nothing has been sent yet.")
-            return
-        }
-        if (mood.aiBusy) return
-        if (!moodAi.configured) {
-            notify(missingProviderSetting(mood.aiProvider))
-            return
-        }
-        // A test probe leaves the device for the selected destination, so it asks for the same
-        // destination approval before anything is sent.
-        val destination = MoodAiConsent.destination(
-            mood.aiProvider, mood.ollamaUrl, mood.openAiUrl
-        )
-        if (destination != null && !moodPrefs.hasConsent(destination)) {
-            requestMoodConsent(MoodConsentAction.TEST, destination)
-            return
-        }
-        runMoodAiTest()
-    }
-
-    /** The probe itself, once the destination may be used. */
-    private fun runMoodAiTest() {
-        _state.update { it.copy(mood = it.mood.copy(aiBusy = true, aiNote = null)) }
         viewModelScope.launch {
-            runCatching { moodAi.testConnection() }
-                .onSuccess { note ->
-                    // A passing test says the endpoint answers; it does not say readings will use
-                    // it. That is the switch at the top of the card, and it is off on a fresh
-                    // install — so say so here, where someone who has just pasted a key is
-                    // looking, rather than leaving them to wonder why nothing ever goes out.
-                    val current = _state.value.mood
-                    val shown =
-                        if (!current.aiEnabled && current.aiProvider != MoodAiProvider.ON_DEVICE) {
-                            "$note Readings still come from the on-device engine until the switch " +
-                                "at the top of this card is on."
-                        } else {
-                            note
-                        }
-                    _state.update { it.copy(mood = it.mood.copy(aiBusy = false, aiNote = shown)) }
-                    notify(shown)
-                }
-                .onFailure { error ->
-                    val message = error.message ?: "That model could not be reached."
-                    _state.update { it.copy(mood = it.mood.copy(aiBusy = false, aiNote = message)) }
-                    notify(message)
-                }
-        }
-    }
-
-    /** Saves the credential for whichever provider is selected (Ollama's is optional). */
-    fun saveMoodAiKey(key: String) {
-        val provider = _state.value.mood.aiProvider
-        if (provider == MoodAiProvider.ON_DEVICE) {
-            notify("The on-device engine needs no key.")
-            return
-        }
-        moodPrefs.saveKey(provider, key)
-        val saved = moodPrefs.keySet(provider)
-        _state.update {
-            it.copy(
-                mood = it.mood.copy(
-                    aiKeySet = saved,
-                    aiKeySaved = saved,
-                    aiReady = moodAi.configured,
-                    aiNote = when {
-                        !saved -> null
-                        provider == MoodAiProvider.OLLAMA ->
-                            "Token saved. It is sent only to that address, as a bearer token."
-                        provider == MoodAiProvider.OPENAI_COMPATIBLE ->
-                            "Key saved. It is sent only to that address, as a bearer token."
-                        else -> null
-                    }
+            val profile = MoodEngine.analyze(moodText, moodContext())
+            val taste = tasteStore.profile()
+            val mix = MoodMixer.build(profile, moodCandidates(), limit = 16, taste = taste)
+            val libraryHits = mix.mapNotNull { track ->
+                val url = track.url?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                AssistantHit(
+                    title = track.title,
+                    artist = track.artist,
+                    provider = track.provider,
+                    detail = "${profile.label} \u00b7 ${track.origin}",
+                    itemId = track.key,
+                    url = url
                 )
-            )
-        }
-        if (saved) {
-            notify("Saved, encrypted with this device's key store.")
-            if (provider == MoodAiProvider.GEMINI || provider == MoodAiProvider.OPENAI_COMPATIBLE) {
-                testMoodAi()
             }
-        } else {
-            notify("Key cleared. The on-device engine reads your mood.")
-        }
-    }
-
-    fun setMoodAiModel(model: String) {
-        moodPrefs.aiModel = model
-        _state.update { it.copy(mood = it.mood.copy(aiModel = moodPrefs.aiModel)) }
-    }
-
-    fun clearMoodAiKey() {
-        val provider = _state.value.mood.aiProvider
-        moodPrefs.clearKey(provider)
-        _state.update {
-            it.copy(
-                mood = it.mood.copy(
-                    aiKeySet = false,
-                    aiKeySaved = false,
-                    aiReady = moodAi.configured,
-                    aiNote = null
+            if (libraryHits.isNotEmpty()) {
+                hub.play(libraryHits.map { it.toQueueEntry() }, 0)
+                val unit = if (libraryHits.size == 1) "song" else "songs"
+                answer(
+                    "Playing a ${profile.label.lowercase()} mix from your library (${libraryHits.size} $unit).",
+                    libraryHits,
+                    question
                 )
-            )
+                return@launch
+            }
+            try {
+                val queries = profile.searchTerms.ifEmpty { listOf("${profile.label} music") }
+                var chosen: YouTubeMusicCollection? = null
+                var chosenTracks: List<TrackResult> = emptyList()
+                for (query in queries) {
+                    val playlistsFound = TasteAskRanker.rankCommunityPlaylists(
+                        youTubeMusic.searchPlaylists(query, YouTubeMusicPlaylistScope.COMMUNITY),
+                        taste
+                    )
+                    for (candidate in playlistsFound.take(3)) {
+                        val loaded = runCatching { loadPlaylistTrackResults(candidate.browseId) }
+                            .getOrDefault(emptyList())
+                        if (loaded.isNotEmpty()) {
+                            chosen = candidate
+                            chosenTracks = loaded
+                            break
+                        }
+                    }
+                    if (chosen != null) break
+                }
+                if (chosen == null || chosenTracks.isEmpty()) {
+                    answer(
+                        "No ${profile.label.lowercase()} songs were found in your library or community playlists.",
+                        emptyList(),
+                        question
+                    )
+                    return@launch
+                }
+                val hits = chosenTracks.map { track ->
+                    AssistantHit(
+                        title = track.title,
+                        artist = track.artist,
+                        provider = MusicProvider.YOUTUBE_MUSIC,
+                        detail = "Community \u00b7 ${chosen.title}",
+                        url = track.url
+                    )
+                }
+                hub.play(hits.map { it.toQueueEntry() }, 0)
+                val unit = if (hits.size == 1) "song" else "songs"
+                answer(
+                    "Playing ${profile.label.lowercase()} community playlist \u201C${chosen.title}\u201D (${hits.size} $unit).",
+                    hits,
+                    question
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                answer(
+                    e.message ?: "Could not search community playlists for that mood.",
+                    emptyList(),
+                    question
+                )
+            }
         }
-        notify("Key removed from this device.")
     }
 
-    /** What to tell someone who switched a model on before finishing its setup. */
-    private fun missingProviderSetting(provider: MoodAiProvider): String = when (provider) {
-        MoodAiProvider.ON_DEVICE -> "The on-device engine needs nothing."
-        MoodAiProvider.OLLAMA ->
-            "Add your Ollama server's address (for example https://192.168.0.20:11434). " +
-                "Reading on-device until then."
-        MoodAiProvider.OPENAI_COMPATIBLE -> when {
-            MoodAiUrls.normalizeOpenAi(moodPrefs.openAiUrl) == null ->
-                "Add the endpoint's address (for example https://api.openai.com/v1). Reading " +
-                    "on-device until then."
-            moodPrefs.openAiModel.isBlank() ->
-                "Name the model to ask for at that endpoint. Reading on-device until then."
-            else ->
-                "That endpoint is set up; test it from the Mood tab. Reading on-device until then."
-        }
-        MoodAiProvider.GEMINI ->
-            "Paste a Google AI Studio API key to use ${provider.short}. Reading on-device until then."
-    }
-
-    /** Every song the mood engine can choose from: pins first, then each playlist. */
+    /** Every song in the local library that on-device mood Ask requests can choose from. */
     private fun moodCandidates(): List<MoodCandidate> {
         val seen = HashSet<String>()
         val candidates = mutableListOf<MoodCandidate>()
@@ -2247,7 +1507,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             if (title.isBlank()) return
             val cacheKey = url ?: "text:" + MoodEngine.normalize("$title $artist")
             if (!seen.add(cacheKey)) return
-            val learned = moodPrefs.tags(cacheKey)
             candidates += MoodCandidate(
                 id = id,
                 title = title,
@@ -2255,11 +1514,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 url = url,
                 provider = url?.let { MusicLinkParser.parse(it)?.provider },
                 origin = origin,
-                tags = learned?.tags.orEmpty(),
-                valence = learned?.valence,
-                energy = learned?.energy,
-                tempo = learned?.tempo,
-                tagSource = learned?.origin,
                 createdAt = createdAt
             )
         }
@@ -2280,19 +1534,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         return MoodContext(
             hourOfDay = runCatching { java.time.LocalTime.now().hour }.getOrNull(),
             motion = if (watch.running) watch.motion.label else null,
-            energyHint = _state.value.mood.energyHint?.let { it / 100.0 }
+            energyHint = null
         )
-    }
-
-    /**
-     * Hands the mix to the hub as a queue, starting at [index]. The hub skips anything that
-     * cannot play here and moves to the next song when one ends, so a mix keeps going in the
-     * car exactly as it does on the phone.
-     */
-    private fun playMixFrom(index: Int) {
-        val entries = _state.value.mood.mix.map { it.toQueueEntry() }
-        moodQueueKeys = entries.map { it.mediaId }
-        hub.play(entries, index)
     }
 
     /** A link to the item in Jellyfin's own web client, for sharing with people on that server. */

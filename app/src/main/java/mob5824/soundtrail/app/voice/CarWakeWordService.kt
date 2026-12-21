@@ -39,7 +39,9 @@ import mob5824.soundtrail.app.assistant.AssistantAnswer
 import mob5824.soundtrail.app.assistant.AssistantHit
 import mob5824.soundtrail.app.assistant.AssistantLibrary
 import mob5824.soundtrail.app.assistant.AssistantParser
+import mob5824.soundtrail.app.assistant.LocationMoodMapper
 import mob5824.soundtrail.app.assistant.PlacePlaylistMatcher
+import mob5824.soundtrail.app.assistant.TasteAskRanker
 import mob5824.soundtrail.app.assistant.toQueueEntry
 import mob5824.soundtrail.app.automation.AutomationStore
 import mob5824.soundtrail.app.data.AppAnalyticsStore
@@ -62,7 +64,6 @@ import mob5824.soundtrail.app.mood.MoodCandidate
 import mob5824.soundtrail.app.mood.MoodContext
 import mob5824.soundtrail.app.mood.MoodEngine
 import mob5824.soundtrail.app.mood.MoodMixer
-import mob5824.soundtrail.app.mood.MoodStore
 import mob5824.soundtrail.app.playback.LibraryMedia
 import mob5824.soundtrail.app.playback.PlaybackHub
 import mob5824.soundtrail.app.playback.QueueEntry
@@ -280,7 +281,6 @@ class CarWakeWordService : Service() {
     private lateinit var appSettings: AppSettingsStore
     private lateinit var jellyfin: JellyfinService
     private lateinit var youTubeMusic: YouTubeMusicService
-    private lateinit var moodPrefs: MoodStore
     private lateinit var tasteStore: TasteStore
     private lateinit var locationReader: DeviceLocation
     private lateinit var speaker: VoiceSpeaker
@@ -312,7 +312,6 @@ class CarWakeWordService : Service() {
         appSettings = AppSettingsStore(this)
         jellyfin = JellyfinService(this)
         youTubeMusic = YouTubeMusicService(this)
-        moodPrefs = MoodStore(this)
         tasteStore = TasteStore(this)
         locationReader = DeviceLocation(this)
         speaker = VoiceSpeaker(this)
@@ -739,16 +738,75 @@ class CarWakeWordService : Service() {
                 if (playable.isNotEmpty()) {
                     hub.play(playable.map { it.toQueueEntry() }, 0)
                 }
+                return CommandOutcome(
+                    reply = PlacePlaylistMatcher.replySentence(destination, match),
+                    hits = match.hits
+                )
+            }
+            val locationMood = LocationMoodMapper.forDestination(destination)
+            if (locationMood != null) {
+                val queries = listOf(locationMood.playlistQuery) + locationMood.fallbackQueries
+                val taste = tasteStore.profile()
+                var chosen: YouTubeMusicCollection? = null
+                var chosenTracks: List<TrackResult> = emptyList()
+                for (query in queries) {
+                    val playlistsFound = runCatching {
+                        TasteAskRanker.rankCommunityPlaylists(
+                            youTubeMusic.searchPlaylists(query, YouTubeMusicPlaylistScope.COMMUNITY),
+                            taste
+                        )
+                    }.getOrDefault(emptyList())
+                    for (candidate in playlistsFound.take(3)) {
+                        val loaded = runCatching {
+                            youTubeMusic.playlistTracks(candidate.browseId).mapNotNull { track ->
+                                val link = YouTubeMusicRef.link(track.videoId) ?: return@mapNotNull null
+                                TrackResult(
+                                    title = track.title,
+                                    artist = track.artist.ifBlank { "Unknown artist" },
+                                    url = link.url,
+                                    provider = MusicProvider.YOUTUBE_MUSIC,
+                                    durationMs = track.durationMs
+                                )
+                            }.distinctBy { it.url }
+                        }.getOrDefault(emptyList())
+                        if (loaded.isNotEmpty()) {
+                            chosen = candidate
+                            chosenTracks = loaded
+                            break
+                        }
+                    }
+                    if (chosen != null) break
+                }
+                if (chosen != null && chosenTracks.isNotEmpty()) {
+                    val hits = chosenTracks.map { track ->
+                        AssistantHit(
+                            title = track.title,
+                            artist = track.artist,
+                            provider = MusicProvider.YOUTUBE_MUSIC,
+                            detail = "Community \u00b7 ${chosen.title}",
+                            url = track.url
+                        )
+                    }
+                    hub.play(hits.map { it.toQueueEntry() }, 0)
+                    val unit = if (hits.size == 1) "song" else "songs"
+                    return CommandOutcome(
+                        reply = "Heading to ${locationMood.destination} — playing ${locationMood.moodLabel} from \u201C${chosen.title}\u201D (${hits.size} $unit).",
+                        hits = hits
+                    )
+                }
             }
             return CommandOutcome(
-                reply = PlacePlaylistMatcher.replySentence(destination, match),
-                hits = match?.hits.orEmpty()
+                reply = PlacePlaylistMatcher.replySentence(destination, null),
+                hits = emptyList()
             )
         }
 
         // 4. "play a … community playlist" YouTube Music community playlist requests.
         AssistantParser.communityPlaylist(said)?.let { topic ->
-            val playlistsFound = youTubeMusic.searchPlaylists(topic, YouTubeMusicPlaylistScope.COMMUNITY)
+            val playlistsFound = TasteAskRanker.rankCommunityPlaylists(
+                youTubeMusic.searchPlaylists(topic, YouTubeMusicPlaylistScope.COMMUNITY),
+                tasteStore.profile()
+            )
             var chosen: YouTubeMusicCollection? = null
             var chosenTracks: List<TrackResult> = emptyList()
             for (candidate in playlistsFound.take(3)) {
@@ -857,7 +915,7 @@ class CarWakeWordService : Service() {
             }
         }
         val searched = searchedJellyfin || searchedYouTube
-        val hits = AssistantAnswer.merge(mine, found)
+        val hits = TasteAskRanker.rankHits(AssistantAnswer.merge(mine, found), tasteStore.profile())
         val playable = AssistantAnswer.playable(hits)
         if (playable.isNotEmpty()) {
             hub.play(playable.map { it.toQueueEntry() }, 0)
@@ -980,7 +1038,6 @@ class CarWakeWordService : Service() {
             if (title.isBlank()) return
             val cacheKey = url ?: "text:" + MoodEngine.normalize("$title $artist")
             if (!seen.add(cacheKey)) return
-            val learned = moodPrefs.tags(cacheKey)
             candidates += MoodCandidate(
                 id = id,
                 title = title,
@@ -988,11 +1045,6 @@ class CarWakeWordService : Service() {
                 url = url,
                 provider = url?.let { MusicLinkParser.parse(it)?.provider },
                 origin = origin,
-                tags = learned?.tags.orEmpty(),
-                valence = learned?.valence,
-                energy = learned?.energy,
-                tempo = learned?.tempo,
-                tagSource = learned?.origin,
                 createdAt = createdAt
             )
         }

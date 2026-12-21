@@ -325,7 +325,22 @@ internal fun PinCard(
                 style = MaterialTheme.typography.labelMedium)
         }
         Spacer(Modifier.height(12.dp))
-        Text(pin.place, style = MaterialTheme.typography.bodyMedium, color = Palette.text)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(pin.place, style = MaterialTheme.typography.bodyMedium, color = Palette.text, modifier = Modifier.weight(1f))
+            if (pin.icon != mob5824.soundtrail.app.data.PinIcon.DEFAULT) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    pin.icon.label,
+                    color = Palette.lilac,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Palette.lilac.copy(alpha = 0.14f))
+                        .border(1.dp, Palette.lilac.copy(alpha = 0.5f), RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
         if (pin.note.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(pin.note, style = MaterialTheme.typography.bodyMedium, color = Palette.secondary,

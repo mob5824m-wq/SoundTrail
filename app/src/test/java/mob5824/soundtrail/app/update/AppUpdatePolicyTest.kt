@@ -199,9 +199,9 @@ class AppUpdatePolicyTest {
         assertEquals(CertificateCheck.MISMATCH_REFUSED, unverifiedSwitch)
     }
 
-    @Test fun `auto-update defaults stay off and F-Droid installer packages are recognized`() {
-        assertFalse(AppSettingsPolicy.DEFAULT_AUTO_CHECK_UPDATES)
-        assertFalse(AppSettingsPolicy.DEFAULT_AUTO_DOWNLOAD_UPDATES)
+    @Test fun `auto-update defaults are on for direct installs and F-Droid installer packages are recognized`() {
+        assertTrue(AppSettingsPolicy.DEFAULT_AUTO_CHECK_UPDATES)
+        assertTrue(AppSettingsPolicy.DEFAULT_AUTO_DOWNLOAD_UPDATES)
         assertEquals("F-Droid", AppUpdatePolicy.storeLabelForInstaller("org.fdroid.fdroid"))
         assertEquals("Droid-ify", AppUpdatePolicy.storeLabelForInstaller("com.looker.droidify"))
         assertNull(AppUpdatePolicy.storeLabelForInstaller(null))

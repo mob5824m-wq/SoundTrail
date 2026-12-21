@@ -40,6 +40,7 @@ import mob5824.soundtrail.app.data.ManagedBackup
 import mob5824.soundtrail.app.data.ManagedBackupStore
 import mob5824.soundtrail.app.data.ManagedBackupStatus
 import mob5824.soundtrail.app.data.MusicPin
+import mob5824.soundtrail.app.data.PinIcon
 import mob5824.soundtrail.app.data.PinStore
 import mob5824.soundtrail.app.data.PlayHistoryStore
 import mob5824.soundtrail.app.data.ImportTrack
@@ -93,6 +94,7 @@ import mob5824.soundtrail.app.taste.TasteAnswers
 import mob5824.soundtrail.app.taste.TasteProfile
 import mob5824.soundtrail.app.taste.TasteQuiz
 import mob5824.soundtrail.app.taste.TasteStore
+import mob5824.soundtrail.app.ui.AppTheme
 import mob5824.soundtrail.app.playback.JellyfinPlayer
 import mob5824.soundtrail.app.playback.NowPlaying
 import mob5824.soundtrail.app.playback.QueueState
@@ -241,13 +243,21 @@ internal data class AppState(
     val shareAnonymousAnalytics: Boolean = AppSettingsPolicy.DEFAULT_SHARE_ANONYMOUS_ANALYTICS,
     /** Self-update & X.509 / SHA-256 package verification state. */
     val appUpdate: AppUpdateUiState = AppUpdateUiState(),
-    /** True when the optional festive Christmas color palette is active. */
-    val christmasThemeEnabled: Boolean = AppSettingsPolicy.DEFAULT_CHRISTMAS_THEME_ENABLED,
-    /** True on first open until the listener chooses whether to turn on the Christmas theme. */
+    /** Active color palette chosen in Settings (defaults to Default Mint). */
+    val appTheme: AppTheme = AppTheme.DEFAULT,
+    /** True when optional subtle snowfall particles are enabled for the Christmas theme. */
+    val christmasSnowfallEnabled: Boolean = AppSettingsPolicy.DEFAULT_CHRISTMAS_SNOWFALL_ENABLED,
+    /** True on first open in December until the listener chooses whether to turn on the Christmas theme. */
     val showChristmasPrompt: Boolean = false,
+    /** True on fresh install until the listener finishes or dismisses the Quick Setup dialog. */
+    val showFirstInstallSetup: Boolean = false,
     /** Non-null when showing the post-update Release Notes popup (Added / Changed / Removed). */
-    val releaseNotes: ReleaseNotesEntry? = null
-)
+    val releaseNotes: ReleaseNotesEntry? = null,
+    /** Full scrollable release-notes history shown when viewing Release Notes. */
+    val releaseNotesHistory: List<ReleaseNotesEntry> = emptyList()
+) {
+    val christmasThemeEnabled: Boolean get() = appTheme == AppTheme.CHRISTMAS
+}
 
 /**
  * Everything the Ask tab renders: the request in progress and the answer to the last one.
@@ -318,7 +328,8 @@ internal data class PinInput(
     val url: String,
     val point: GeoPoint?,
     val autoPlayOnArrival: Boolean = false,
-    val editPinId: String? = null
+    val editPinId: String? = null,
+    val icon: PinIcon = PinIcon.DEFAULT
 )
 
 internal class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -421,8 +432,17 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             carWakeStatus = CarWakeWordService.status.value,
             carAutoStartWakeWord = appSettings.carAutoStartWakeWord,
             shareAnonymousAnalytics = appSettings.shareAnonymousAnalytics,
-            christmasThemeEnabled = appSettings.christmasThemeEnabled,
-            showChristmasPrompt = !appSettings.christmasPromptShown,
+            appTheme = AppTheme.fromKey(appSettings.appThemeKey),
+            christmasSnowfallEnabled = appSettings.christmasSnowfallEnabled,
+            showChristmasPrompt = AppSettingsPolicy.shouldPromptChristmasTheme(
+                promptShown = appSettings.christmasPromptShown,
+                savedThemeKey = if (appSettings.hasExplicitThemeChoice) appSettings.appThemeKey else null,
+                month1Based = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1
+            ),
+            showFirstInstallSetup = !appSettings.firstInstallSetupPrompted &&
+                !tasteStore.completed &&
+                pins.all().isEmpty() &&
+                playlists.all().isEmpty(),
             appUpdate = appUpdater.readInstalledIdentity().let { identity ->
                 AppUpdateUiState(
                     installedVersionName = identity.versionName,
@@ -452,6 +472,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                     }
                     null
                 }
+            },
+            releaseNotesHistory = appUpdater.readInstalledIdentity().let { identity ->
+                ReleaseNotesPolicy.history(identity.versionCode, identity.versionName)
             },
             taste = tasteStore.profile().let { saved ->
                 TasteUiState(
@@ -881,8 +904,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         _state.update { it.copy(activeTrailId = id) }
     }
 
-    fun playTrail(id: String) {
-        val trail = _state.value.trails.firstOrNull { it.id == id } ?: return
+    fun playTrail(id: String, reversed: Boolean = false) {
+        val rawTrail = _state.value.trails.firstOrNull { it.id == id } ?: return
+        val trail = if (reversed) SoundTrailLogic.reversed(rawTrail) else rawTrail
         val stops = SoundTrailLogic.orderedPins(trail, _state.value.pins)
         if (stops.isEmpty()) {
             notify("None of the soundspots in that trail are still saved.")
@@ -899,7 +923,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         } else {
             hub.playPins(stops, 0)
         }
-        notify("Playing \u201C${trail.name}\u201D (${stops.size} stops).")
+        val dirTag = if (reversed) " (reversed)" else ""
+        notify("Playing \u201C${trail.name}\u201D$dirTag (${stops.size} stops).")
     }
 
     fun toggleTrailWalkMode(id: String) {
@@ -942,7 +967,12 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         walkModeStopIndex = next
         appSettings.setWalkSession(trail.id, next)
         _state.update { it.copy(walkModeStopIndex = next) }
-        hub.playPins(stops, next)
+        val stopEntries = stops.map { it.toQueueEntry() }.filter { it.hasSource }
+        if (stopEntries.isNotEmpty()) {
+            hub.playWithFade(stopEntries, next.coerceIn(0, stopEntries.lastIndex))
+        } else {
+            hub.playPins(stops, next)
+        }
         val stop = stops[next]
         notify("Arrived at stop ${next + 1}/${stops.size}: ${stop.title}")
     }
@@ -1008,30 +1038,76 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    // ----- Christmas theme & post-update release notes -----
+    // ----- Themes & post-update release notes -----
 
-    fun setChristmasThemeEnabled(enabled: Boolean) {
-        appSettings.christmasThemeEnabled = enabled
+    fun setAppTheme(theme: AppTheme) {
+        appSettings.appThemeKey = theme.key
         appSettings.christmasPromptShown = true
         _state.update {
             it.copy(
-                christmasThemeEnabled = enabled,
+                appTheme = theme,
                 showChristmasPrompt = false
             )
         }
-        notify(if (enabled) "Christmas theme turned on." else "Default theme restored.")
+        notify("${theme.label} theme selected.")
+    }
+
+    fun setChristmasThemeEnabled(enabled: Boolean) {
+        setAppTheme(if (enabled) AppTheme.CHRISTMAS else AppTheme.DEFAULT)
+    }
+
+    fun setChristmasSnowfallEnabled(enabled: Boolean) {
+        appSettings.christmasSnowfallEnabled = enabled
+        _state.update { it.copy(christmasSnowfallEnabled = enabled) }
     }
 
     fun answerChristmasPrompt(enable: Boolean) {
-        appSettings.christmasThemeEnabled = enable
+        appSettings.appThemeKey = if (enable) AppTheme.CHRISTMAS.key else AppTheme.DEFAULT.key
         appSettings.christmasPromptShown = true
         _state.update {
             it.copy(
-                christmasThemeEnabled = enable,
+                appTheme = if (enable) AppTheme.CHRISTMAS else AppTheme.DEFAULT,
                 showChristmasPrompt = false
             )
         }
-        if (enable) notify("Christmas theme turned on — toggle anytime in Settings.")
+        if (enable) notify("Christmas theme turned on — change anytime in Settings.")
+    }
+
+    fun dismissFirstInstallSetup() {
+        appSettings.firstInstallSetupPrompted = true
+        _state.update { it.copy(showFirstInstallSetup = false) }
+    }
+
+    fun setHomeFromCurrentLocation() {
+        val loc = _state.value.location?.takeIf { it.isValid() }
+        if (loc != null) {
+            saveHomePlace(loc, HomePlace.DEFAULT_LABEL, HomePlace.DEFAULT_RADIUS_METERS)
+        } else {
+            locate()
+            notify("Finding your location — tap Set Home again once GPS locks.")
+        }
+    }
+
+    /**
+     * One-tap "Pin what's playing here": when a valid GPS fix and playable track link are ready,
+     * saves the pin immediately without opening the editor and returns true; otherwise returns
+     * false so the caller can open the prefilled Pin Editor.
+     */
+    fun quickPinCurrentSong(): Boolean {
+        val point = _state.value.location?.takeIf { it.isValid() } ?: return false
+        val current = hub.currentEntry() ?: return false
+        val link = current.url?.let(MusicLinkParser::fromText) ?: return false
+        val title = current.title.trim().takeIf { it.isNotEmpty() } ?: return false
+        return addPin(
+            PinInput(
+                title = title,
+                artist = current.artist,
+                place = "Here",
+                note = "",
+                url = link.url,
+                point = point
+            )
+        )
     }
 
     fun dismissReleaseNotes() {
@@ -3286,7 +3362,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             provider = link.provider,
             point = point,
             createdAt = existing?.createdAt ?: System.currentTimeMillis(),
-            autoPlayOnArrival = input.autoPlayOnArrival
+            autoPlayOnArrival = input.autoPlayOnArrival,
+            icon = input.icon
         )
         return try {
             val updated = (currentPins.filterNot { it.id == pin.id } + pin)

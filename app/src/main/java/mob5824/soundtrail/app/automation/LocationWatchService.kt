@@ -314,9 +314,13 @@ class LocationWatchService : Service() {
             .setContentTitle("Soundtrail is watching")
             .setContentText(subtitle)
             .setOngoing(true)
+            .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setContentIntent(openListsIntent())
             .build()
+            .apply {
+                flags = flags or android.app.Notification.FLAG_NO_CLEAR or android.app.Notification.FLAG_ONGOING_EVENT
+            }
 
     private fun startInForeground() {
         val notification = buildWatchNotification("Place arrival prompts and playlist triggers are active.")
@@ -435,7 +439,7 @@ class LocationWatchService : Service() {
         if (decision != null) {
             arrivalState.markFired(decision.clusterPinIds, now)
             if (decision.autoPlay) {
-                hub.play(decision.entries, 0)
+                hub.playWithFade(decision.entries, 0)
             }
             postArrivalNotification(this, decision)
             return
@@ -455,7 +459,7 @@ class LocationWatchService : Service() {
         val alreadyPlayingLeg = activeIds.isNotEmpty() &&
             legTrigger.entries.any { it.mediaId in activeIds }
         if (!alreadyPlayingLeg) {
-            hub.play(legTrigger.entries, 0)
+            hub.playWithFade(legTrigger.entries, 0)
             val fromLabel = legTrigger.fromPin.place.takeIf {
                 it.isNotBlank() && !it.equals("Somewhere special", ignoreCase = true)
             } ?: legTrigger.fromPin.title

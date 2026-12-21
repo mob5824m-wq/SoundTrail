@@ -18,6 +18,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -25,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
@@ -35,6 +38,7 @@ import mob5824.soundtrail.app.data.PlaylistItem
 import mob5824.soundtrail.app.integrations.DeviceApps
 import mob5824.soundtrail.app.integrations.MusicLinkParser
 import mob5824.soundtrail.app.location.DeviceLocation
+import mob5824.soundtrail.app.ui.AppTheme
 import mob5824.soundtrail.app.ui.AppUpdateActions
 import mob5824.soundtrail.app.ui.AssistantActions
 import mob5824.soundtrail.app.ui.InsightsActions
@@ -43,6 +47,7 @@ import mob5824.soundtrail.app.ui.ManagedBackupControls
 import mob5824.soundtrail.app.ui.Palette
 import mob5824.soundtrail.app.ui.PlayerSheetActions
 import mob5824.soundtrail.app.ui.SleepTimerActions
+import mob5824.soundtrail.app.ui.SnowfallOverlay
 import mob5824.soundtrail.app.ui.TasteQuizScreen
 import mob5824.soundtrail.app.ui.PinDraft
 import mob5824.soundtrail.app.ui.SoundtrailApp
@@ -153,6 +158,31 @@ class MainActivity : ComponentActivity() {
                     voiceIn.release()
                     CarWakeWordService.resumeAfterManualMic(this@MainActivity)
                     speaker.shutdown()
+                }
+            }
+            var permissionCheckNonce by remember { mutableStateOf(0) }
+            val firstInstallPermissions = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions()
+            ) { grants ->
+                permissionCheckNonce++
+                val hasLoc = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                    grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+                    DeviceLocation(this).hasPermission()
+                if (hasLoc) model.locate()
+            }
+            val missingRuntimePermissions = remember(permissionCheckNonce) {
+                mob5824.soundtrail.app.data.AppSettingsPolicy
+                    .firstInstallRuntimePermissions(Build.VERSION.SDK_INT)
+                    .filter { perm ->
+                        ContextCompat.checkSelfPermission(this@MainActivity, perm) !=
+                            PackageManager.PERMISSION_GRANTED
+                    }
+            }
+            val requestAllRuntimePermissions: () -> Unit = {
+                mob5824.soundtrail.app.data.AppSettingsStore(this@MainActivity)
+                    .firstInstallPermissionsPrompted = true
+                if (missingRuntimePermissions.isNotEmpty()) {
+                    firstInstallPermissions.launch(missingRuntimePermissions.toTypedArray())
                 }
             }
             // Every answer the app decided to say out loud, as it is decided.
@@ -304,35 +334,35 @@ class MainActivity : ComponentActivity() {
                 onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
             }
 
-            SoundtrailTheme(christmasTheme = state.christmasThemeEnabled) {
-                LaunchedEffect(state.christmasThemeEnabled) {
+            SoundtrailTheme(appTheme = state.appTheme) {
+                LaunchedEffect(state.appTheme) {
                     val barColor = Palette.background.toArgb()
                     enableEdgeToEdge(
                         statusBarStyle = SystemBarStyle.dark(barColor),
                         navigationBarStyle = SystemBarStyle.dark(barColor)
                     )
                 }
-                // The entry quiz stands in front of the app on a fresh install, and only then.
-                // It is dismissible, it writes nothing until Save, and skipping it leaves every
-                // mix exactly as it would have been — so it is a door, not a toll gate.
-                val taste = state.taste
-                if (taste.showing) {
-                    val libraryArtists = remember(state.pins, state.playlists) {
-                        (state.pins.map { it.artist } +
-                            state.playlists.flatMap { list -> list.items.map { it.artist } })
-                            .filter { it.isNotBlank() }
-                    }
-                    BackHandler { model.closeTasteQuiz() }
-                    TasteQuizScreen(
-                        initial = state.taste.answers,
-                        entry = true,
-                        onSave = model::saveTasteQuiz,
-                        onDismiss = model::closeTasteQuiz,
-                        libraryArtists = libraryArtists
-                    )
-                    return@SoundtrailTheme
-                }
-                SoundtrailApp(
+                Box(Modifier.fillMaxSize()) {
+                    // The entry quiz stands in front of the app on a fresh install, and only then.
+                    // It is dismissible, it writes nothing until Save, and skipping it leaves every
+                    // mix exactly as it would have been — so it is a door, not a toll gate.
+                    val taste = state.taste
+                    if (taste.showing) {
+                        val libraryArtists = remember(state.pins, state.playlists) {
+                            (state.pins.map { it.artist } +
+                                state.playlists.flatMap { list -> list.items.map { it.artist } })
+                                .filter { it.isNotBlank() }
+                        }
+                        BackHandler { model.closeTasteQuiz() }
+                        TasteQuizScreen(
+                            initial = state.taste.answers,
+                            entry = true,
+                            onSave = model::saveTasteQuiz,
+                            onDismiss = model::closeTasteQuiz,
+                            libraryArtists = libraryArtists
+                        )
+                    } else {
+                        SoundtrailApp(
                     state = state,
                     messages = model.messages,
                     incomingDraft = incomingDraft,
@@ -426,7 +456,13 @@ class MainActivity : ComponentActivity() {
                     onDisconnectListenBrainz = model::disconnectListenBrainz,
                     onSetShowAlbumCovers = model::setShowAlbumCovers,
                     onSetChristmasTheme = model::setChristmasThemeEnabled,
+                    onSetAppTheme = model::setAppTheme,
+                    onSetChristmasSnowfall = model::setChristmasSnowfallEnabled,
                     onAnswerChristmasPrompt = model::answerChristmasPrompt,
+                    onDismissFirstInstallSetup = model::dismissFirstInstallSetup,
+                    onSetHomeHere = model::setHomeFromCurrentLocation,
+                    missingPermissionsCount = missingRuntimePermissions.size,
+                    onRequestAllPermissions = requestAllRuntimePermissions,
                     onDismissReleaseNotes = model::dismissReleaseNotes,
                     onOpenReleaseNotes = model::openReleaseNotes,
                     onSetOnlineLyricsEnabled = model::setOnlineLyricsEnabled,
@@ -454,7 +490,7 @@ class MainActivity : ComponentActivity() {
                         onSetSpeakReplies = model::setAssistantSpeakReplies,
                         onPlayHit = model::playAssistantHit,
                         onToggleCarWakeWord = toggleCarWakeWord,
-                        onPauseResumeCarWakeWord = { paused -> CarWakeWordService.setPaused(this, paused) },
+                        onPauseResumeCarWakeWord = { paused -> CarWakeWordService.setPaused(this@MainActivity, paused) },
                         onSetCarAutoStartWakeWord = setCarAutoStart,
                         micAvailable = voiceIn.available,
                         speakerAvailable = speakerReady
@@ -463,7 +499,8 @@ class MainActivity : ComponentActivity() {
                         onCreateTrail = model::createTrail,
                         onDeleteTrail = model::deleteTrail,
                         onSelectTrail = model::selectTrail,
-                        onPlayTrail = model::playTrail,
+                        onPlayTrail = { id -> model.playTrail(id, reversed = false) },
+                        onPlayTrailReversed = { id -> model.playTrail(id, reversed = true) },
                         onPlayLegPlaylist = model::playPlaylist,
                         onToggleWalkMode = model::toggleTrailWalkMode
                     ),
@@ -486,16 +523,18 @@ class MainActivity : ComponentActivity() {
                         onMoveItem = model::moveQueueItem,
                         onRemoveItem = model::removeFromQueue,
                         onPinCurrentSong = {
-                            val currentTrack = model.currentTrackForQuickPin()
-                            val loc = model.state.value.location
-                            incomingDraft = PinDraft(
-                                title = currentTrack?.first.orEmpty(),
-                                artist = currentTrack?.second.orEmpty(),
-                                url = currentTrack?.third.orEmpty(),
-                                lat = loc?.latitude,
-                                lon = loc?.longitude
-                            )
-                            if (DeviceLocation(this).hasPermission()) model.locate()
+                            if (!model.quickPinCurrentSong()) {
+                                val currentTrack = model.currentTrackForQuickPin()
+                                val loc = model.state.value.location
+                                incomingDraft = PinDraft(
+                                    title = currentTrack?.first.orEmpty(),
+                                    artist = currentTrack?.second.orEmpty(),
+                                    url = currentTrack?.third.orEmpty(),
+                                    lat = loc?.latitude,
+                                    lon = loc?.longitude
+                                )
+                                if (DeviceLocation(this@MainActivity).hasPermission()) model.locate()
+                            }
                         },
                         onOpenSleepTimer = {},
                         onlineLyricsEnabled = state.onlineLyricsEnabled,
@@ -533,6 +572,13 @@ class MainActivity : ComponentActivity() {
                         onSetAutoDownload = model::setAutoDownloadUpdates
                     )
                 )
+                    }
+                    SnowfallOverlay(
+                        enabled = state.appTheme == AppTheme.CHRISTMAS && state.christmasSnowfallEnabled,
+                        modifier = Modifier.fillMaxSize(),
+                        flakeCount = 34
+                    )
+                }
             }
         }
     }

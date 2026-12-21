@@ -94,6 +94,21 @@ internal object SoundTrailLogic {
             it.fromPinId == fromPinId && it.toPinId == toPinId && it.playlistId.isNotBlank()
         }
 
+    /**
+     * Returns a reversed copy of [trail] for round-trip walks or drives back home, flipping both
+     * the stop order and each between-pins [TrailLeg]'s direction so leg playlists still match.
+     */
+    fun reversed(trail: SoundTrail): SoundTrail = trail.copy(
+        pinIds = trail.pinIds.asReversed(),
+        legs = trail.legs.map { leg ->
+            TrailLeg(
+                fromPinId = leg.toPinId,
+                toPinId = leg.fromPinId,
+                playlistId = leg.playlistId
+            )
+        }
+    )
+
     /** Returns the [TrailLeg] leaving [stops] at [fromStopIndex] toward the next stop, if any. */
     fun legAfterStop(trail: SoundTrail, stops: List<MusicPin>, fromStopIndex: Int): TrailLeg? {
         if (fromStopIndex < 0 || fromStopIndex + 1 >= stops.size) return null

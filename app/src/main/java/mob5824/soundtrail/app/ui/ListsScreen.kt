@@ -618,16 +618,19 @@ internal fun RuleForm(
     onSave: (AutomationRule) -> Unit,
     initialRule: AutomationRule? = null,
     lockToHome: Boolean = false,
+    lockToPin: mob5824.soundtrail.app.data.MusicPin? = null,
     onCancel: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val formKey = initialRule?.id ?: if (lockToHome) "new-home" else "new"
+    val lockedLocation = lockToHome || lockToPin != null
+    val formKey = initialRule?.id ?: lockToPin?.id?.let { "new-pin-$it" } ?: if (lockToHome) "new-home" else "new"
     var name by rememberSaveable(formKey) { mutableStateOf(initialRule?.name.orEmpty()) }
     var playlistId by rememberSaveable(formKey) { mutableStateOf(initialRule?.playlistId.orEmpty()) }
     var menuOpen by rememberSaveable(formKey) { mutableStateOf(false) }
     var whereMode by rememberSaveable(formKey) {
         mutableStateOf(
             when {
+                lockToPin != null -> "Current spot"
                 lockToHome -> "Only at Home"
                 initialRule?.onlyAtHome == true -> "Only at Home"
                 initialRule?.place != null -> "Current spot"
@@ -670,7 +673,15 @@ internal fun RuleForm(
         OutlinedTextField(
             value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(),
             singleLine = true, label = { Text("Schedule name *") },
-            placeholder = { Text(if (lockToHome) "e.g. Weekday Morning, Sunday Evening" else "e.g. Morning Routine") }
+            placeholder = {
+                Text(
+                    when {
+                        lockToPin != null -> "e.g. Weekday Morning at ${lockToPin.place}"
+                        lockToHome -> "e.g. Weekday Morning, Sunday Evening"
+                        else -> "e.g. Morning Routine"
+                    }
+                )
+            }
         )
         Spacer(Modifier.height(10.dp))
         Box {
@@ -694,7 +705,7 @@ internal fun RuleForm(
                 }
             }
         }
-        if (!lockToHome) {
+        if (!lockedLocation) {
             Spacer(Modifier.height(12.dp))
             Text("Where should it fire?", style = MaterialTheme.typography.labelMedium,
                 color = Palette.secondary)
@@ -969,7 +980,7 @@ internal fun RuleForm(
             Switch(checked = autoPlay, onCheckedChange = { autoPlay = it })
         }
 
-        if (!lockToHome &&
+        if (!lockedLocation &&
             whereMode == "Anywhere" &&
             (fromMinute != null || toMinute != null) &&
             state.timeRulesOnlyAtHome &&
@@ -992,9 +1003,14 @@ internal fun RuleForm(
             PrimaryButton(
                 if (initialRule != null) "Save changes" else "Save schedule",
                 {
-                    val useSpot = !lockToHome && whereMode == "Current spot"
-                    val useHome = lockToHome || whereMode == "Only at Home"
-                    val spotPoint = if (useSpot) (initialRule?.place ?: state.location) else null
+                    val usePin = lockToPin != null
+                    val useSpot = usePin || (!lockToHome && whereMode == "Current spot")
+                    val useHome = !usePin && (lockToHome || whereMode == "Only at Home")
+                    val spotPoint = when {
+                        lockToPin != null -> lockToPin.point
+                        useSpot -> (initialRule?.place ?: state.location)
+                        else -> null
+                    }
                     when {
                         name.isBlank() -> onNotice("Name this schedule first.")
                         playlistId.isBlank() -> onNotice("Pick a playlist to trigger.")
@@ -1006,7 +1022,7 @@ internal fun RuleForm(
                             onNotice("Find your location first (tap Locate above).")
                         (fromMinute == null) != (toMinute == null) ->
                             onNotice("Pick both start and end times, or tap Any time.")
-                        useSpot && (radius.toIntOrNull()?.let { it in 20..2000 } != true) ->
+                        useSpot && !usePin && (radius.toIntOrNull()?.let { it in 20..2000 } != true) ->
                             onNotice("Radius must be 20–2000 meters.")
                         else -> onSave(
                             AutomationRule(
@@ -1017,12 +1033,13 @@ internal fun RuleForm(
                                 place = spotPoint,
                                 radiusMeters = radius.toIntOrNull()?.coerceIn(20, 2000)?.toDouble() ?: 150.0,
                                 onlyAtHome = useHome,
-                                activity = if (lockToHome) null else MotionKind.entries.firstOrNull { it.label == activityName },
+                                activity = if (lockedLocation) null else MotionKind.entries.firstOrNull { it.label == activityName },
                                 fromMinute = fromMinute,
                                 toMinute = toMinute,
                                 daysOfWeek = daySet,
                                 autoPlay = autoPlay,
-                                oncePerWindow = fromMinute != null && toMinute != null
+                                oncePerWindow = fromMinute != null && toMinute != null,
+                                pinId = lockToPin?.id ?: initialRule?.pinId
                             )
                         )
                     }

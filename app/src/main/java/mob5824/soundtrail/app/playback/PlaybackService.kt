@@ -184,8 +184,9 @@ class PlaybackService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            // Only a live stream pins itself; paused or finished rows can be swiped away.
-            .setOngoing(playing || buffering)
+            .setAutoCancel(false)
+            // Keep the playback notification pinned until explicitly stopped.
+            .setOngoing(true)
         hub.currentArtwork.value?.takeIf { !it.isRecycled }?.let(builder::setLargeIcon)
 
         val compact = mutableListOf<Int>()
@@ -215,7 +216,9 @@ class PlaybackService : Service() {
         val style = MediaNotificationCompat.MediaStyle().setMediaSession(hub.session.token)
         if (compact.isNotEmpty()) style.setShowActionsInCompactView(*compact.toIntArray())
         builder.setStyle(style)
-        return builder.build()
+        return builder.build().apply {
+            flags = flags or Notification.FLAG_NO_CLEAR or Notification.FLAG_ONGOING_EVENT
+        }
     }
 
     private fun serviceIntent(action: String, requestCode: Int): PendingIntent =

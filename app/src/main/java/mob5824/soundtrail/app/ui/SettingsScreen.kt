@@ -154,6 +154,8 @@ internal fun SettingsScreen(
     onDisconnectListenBrainz: () -> Unit,
     onSetShowAlbumCovers: (Boolean) -> Unit,
     onSetChristmasTheme: (Boolean) -> Unit = {},
+    onSetAppTheme: (AppTheme) -> Unit = {},
+    onSetChristmasSnowfall: (Boolean) -> Unit = {},
     onOpenReleaseNotes: () -> Unit = {},
     onSetOnlineLyricsEnabled: (Boolean) -> Unit = {},
     onSetPinArrivalAlerts: (Boolean) -> Unit = {},
@@ -239,8 +241,15 @@ internal fun SettingsScreen(
             )
             Spacer(Modifier.height(10.dp))
             ChristmasThemeSettingsCard(
-                enabled = state.christmasThemeEnabled,
-                onToggle = onSetChristmasTheme
+                activeTheme = state.appTheme,
+                snowfallEnabled = state.christmasSnowfallEnabled,
+                onSelectTheme = { theme ->
+                    onSetAppTheme(theme)
+                    if (theme == AppTheme.CHRISTMAS || state.appTheme == AppTheme.CHRISTMAS) {
+                        onSetChristmasTheme(theme == AppTheme.CHRISTMAS)
+                    }
+                },
+                onToggleSnowfall = onSetChristmasSnowfall
             )
             Spacer(Modifier.height(10.dp))
             LyricsSettingsCard(
@@ -1762,8 +1771,10 @@ private fun TasteCard(
 
 @Composable
 private fun ChristmasThemeSettingsCard(
-    enabled: Boolean,
-    onToggle: (Boolean) -> Unit
+    activeTheme: AppTheme,
+    snowfallEnabled: Boolean,
+    onSelectTheme: (AppTheme) -> Unit,
+    onToggleSnowfall: (Boolean) -> Unit
 ) {
     SurfaceCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1773,22 +1784,70 @@ private fun ChristmasThemeSettingsCard(
                     .background(Palette.primary.copy(alpha = .16f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text("🎄", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    when (activeTheme) {
+                        AppTheme.CHRISTMAS -> "🎄"
+                        AppTheme.AUTUMN -> "🍂"
+                        AppTheme.OCEAN -> "🌊"
+                        AppTheme.DEFAULT -> "🎨"
+                    },
+                    style = MaterialTheme.typography.titleMedium
+                )
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Christmas theme", style = MaterialTheme.typography.titleMedium)
+                Text("App theme", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (enabled) "On · evergreen pine, holly & gold"
-                    else "Off · default Soundtrail dark theme",
-                    color = if (enabled) Palette.primary else Palette.secondary,
+                    "${activeTheme.label} · ${activeTheme.summary}",
+                    color = Palette.secondary,
                     style = MaterialTheme.typography.labelMedium
                 )
             }
-            Switch(
-                checked = enabled,
-                onCheckedChange = onToggle
-            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AppTheme.entries.forEach { theme ->
+                val selected = theme == activeTheme
+                val chipShape = RoundedCornerShape(50)
+                Text(
+                    theme.label,
+                    color = if (selected) Palette.background else Palette.text,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier
+                        .clip(chipShape)
+                        .background(if (selected) Palette.primary else Palette.elevated)
+                        .border(
+                            1.dp,
+                            if (selected) Palette.primary else Palette.border,
+                            chipShape
+                        )
+                        .clickable { onSelectTheme(theme) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
+        if (activeTheme == AppTheme.CHRISTMAS) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Gentle snowfall", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Subtle drifting snow particles falling lightly across the entire app",
+                        color = Palette.secondary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                Switch(
+                    checked = snowfallEnabled,
+                    onCheckedChange = onToggleSnowfall
+                )
+            }
         }
     }
 }

@@ -29,6 +29,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -76,6 +79,10 @@ import mob5824.soundtrail.app.automation.AutomationRule
 import mob5824.soundtrail.app.automation.HomePlace
 import mob5824.soundtrail.app.data.GeoPoint
 import mob5824.soundtrail.app.data.MusicPin
+import mob5824.soundtrail.app.data.PinIcon
+import mob5824.soundtrail.app.data.SoundTrail
+import mob5824.soundtrail.app.data.SoundTrailLogic
+import mob5824.soundtrail.app.data.TrailLeg
 import mob5824.soundtrail.app.integrations.MusicProvider
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -176,10 +183,13 @@ internal fun PinMapView(
     onSaveHomeRule: ((AutomationRule) -> Unit)? = null,
     onDeleteHomeRule: ((String) -> Unit)? = null,
     onPlayPlaylist: ((String) -> Unit)? = null,
+    onPlayTrail: ((String) -> Unit)? = null,
+    onPlayTrailReversed: ((String) -> Unit)? = null,
     onNotice: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val homePlace: HomePlace? = appState?.homePlace
+    val allTrails: List<SoundTrail> = appState?.trails.orEmpty()
     val density = LocalDensity.current
     val clusterRadiusPx = with(density) { 28.dp.toPx().toDouble() }
     var viewSize by remember { mutableStateOf(Size.Zero) }
@@ -188,6 +198,7 @@ internal fun PinMapView(
     var selectedId by remember { mutableStateOf<String?>(null) }
     var selectedClusterId by remember { mutableStateOf<String?>(null) }
     var selectedHome by remember { mutableStateOf(false) }
+    var selectedLeg by remember { mutableStateOf<Pair<SoundTrail, TrailLeg>?>(null) }
     var userMoved by remember { mutableStateOf(false) }
     var mapVersion by remember { mutableIntStateOf(0) }
     var loadState by remember { mutableStateOf(MapLoadState.IDLE) }
@@ -425,6 +436,7 @@ internal fun PinMapView(
                                 selectedHome = true
                                 selectedId = null
                                 selectedClusterId = null
+                                selectedLeg = null
                                 return@detectTapGestures
                             }
                             selectedHome = false
@@ -435,15 +447,44 @@ internal fun PinMapView(
                                 val headY = my - headOffset
                                 abs(mx - offset.x) <= hitRadius && abs(headY - offset.y) <= hitRadius
                             }
-                            if (hitCluster == null) {
-                                selectedId = null
-                                selectedClusterId = null
-                            } else if (hitCluster.isStack) {
-                                selectedId = null
-                                selectedClusterId = hitCluster.id
+                            if (hitCluster != null) {
+                                selectedLeg = null
+                                if (hitCluster.isStack) {
+                                    selectedId = null
+                                    selectedClusterId = hitCluster.id
+                                } else {
+                                    selectedClusterId = null
+                                    selectedId = hitCluster.primaryPin.id
+                                }
                             } else {
+                                // Check if the user tapped a between-pins trail leg midpoint pill.
+                                val byId = pins.associateBy { it.id }
+                                var matchedLeg: Pair<SoundTrail, TrailLeg>? = null
+                                for (trail in allTrails) {
+                                    val stops = SoundTrailLogic.orderedPins(trail, pins)
+                                    for (i in 0 until stops.size - 1) {
+                                        val leg = SoundTrailLogic.legBetween(trail, stops[i].id, stops[i + 1].id)
+                                            ?: continue
+                                        val fromPin = byId[leg.fromPinId] ?: continue
+                                        val toPin = byId[leg.toPinId] ?: continue
+                                        val (x1, y1) = MapMath.screenOffset(
+                                            fromPin.point, center, zoom, width.toDouble(), height.toDouble()
+                                        )
+                                        val (x2, y2) = MapMath.screenOffset(
+                                            toPin.point, center, zoom, width.toDouble(), height.toDouble()
+                                        )
+                                        val midX = (x1 + x2) / 2.0
+                                        val midY = (y1 + y2) / 2.0
+                                        if (abs(midX - offset.x) <= hitRadius && abs(midY - offset.y) <= hitRadius) {
+                                            matchedLeg = trail to leg
+                                            break
+                                        }
+                                    }
+                                    if (matchedLeg != null) break
+                                }
+                                selectedId = null
                                 selectedClusterId = null
-                                selectedId = hitCluster.primaryPin.id
+                                selectedLeg = matchedLeg
                             }
                         },
                         onDoubleTap = { offset ->
@@ -492,10 +533,62 @@ internal fun PinMapView(
                     }
                 }
 
+                // Saved Sound Trails: draw all trails subtly, highlight the active trail, and
+                // accent any between-pins legs that have their own dedicated playlist.
+                val pinsByIdForTrails = pins.associateBy { it.id }
+                val legDash = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                for (trail in allTrails) {
+                    val isActiveTrail = trailPinIds.isNotEmpty() && trail.pinIds == trailPinIds
+                    val stops = SoundTrailLogic.orderedPins(trail, pins)
+                    if (stops.size < 2) continue
+                    val screenStops = stops.map { stop ->
+                        val (sx, sy) = MapMath.screenOffset(stop.point, center, zoom, width, height)
+                        Offset(sx.toFloat(), sy.toFloat())
+                    }
+                    for (i in 0 until screenStops.size - 1) {
+                        val a = screenStops[i]
+                        val b = screenStops[i + 1]
+                        val leg = SoundTrailLogic.legBetween(trail, stops[i].id, stops[i + 1].id)
+                        val isSelectedLeg = selectedLeg?.second == leg && leg != null
+                        if (leg != null) {
+                            drawLine(
+                                color = Palette.lilac.copy(alpha = if (isSelectedLeg || isActiveTrail) 0.34f else 0.18f),
+                                start = a,
+                                end = b,
+                                strokeWidth = (if (isSelectedLeg || isActiveTrail) 8.dp else 5.dp).toPx(),
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = Palette.lilac.copy(alpha = if (isSelectedLeg || isActiveTrail) 1f else 0.72f),
+                                start = a,
+                                end = b,
+                                strokeWidth = (if (isSelectedLeg || isActiveTrail) 3.2.dp else 2.2.dp).toPx(),
+                                cap = StrokeCap.Round,
+                                pathEffect = legDash
+                            )
+                            // Tappable midpoint music badge indicating a separate between-pins playlist.
+                            val mid = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
+                            if (mid.x in -30f..(width.toFloat() + 30f) && mid.y in -30f..(height.toFloat() + 30f)) {
+                                val r = (if (isSelectedLeg) 11.dp else 8.5.dp).toPx()
+                                drawCircle(Palette.background, radius = r + 1.5.dp.toPx(), center = mid)
+                                drawCircle(Palette.lilac, radius = r, center = mid)
+                                drawCircle(Palette.background, radius = r * 0.34f, center = mid)
+                            }
+                        } else if (!isActiveTrail) {
+                            drawLine(
+                                color = Palette.primary.copy(alpha = 0.35f),
+                                start = a,
+                                end = b,
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+                }
+
                 // Active Sound Trail connecting route polyline + stop numbers.
                 if (trailPinIds.size >= 2) {
-                    val byId = pins.associateBy { it.id }
-                    val stops = trailPinIds.mapNotNull { byId[it] }
+                    val stops = trailPinIds.mapNotNull { pinsByIdForTrails[it] }
                     if (stops.size >= 2) {
                         val routePath = Path()
                         val screenStops = ArrayList<Offset>(stops.size)
@@ -552,7 +645,8 @@ internal fun PinMapView(
                         color = if (cluster.isStack) Palette.primary else pinColor(cluster.primaryPin.provider),
                         selected = isSelected,
                         stackCount = cluster.pins.size,
-                        countPaint = badgeTextPaint
+                        countPaint = badgeTextPaint,
+                        icon = cluster.primaryPin.icon
                     )
                 }
 
@@ -606,7 +700,70 @@ internal fun PinMapView(
             }
         }
 
-        if (selectedHome && homePlace != null && appState != null) {
+        if (selectedLeg != null && appState != null) {
+            val (trail, leg) = selectedLeg!!
+            val fromPin = pins.firstOrNull { it.id == leg.fromPinId }
+            val toPin = pins.firstOrNull { it.id == leg.toPinId }
+            val legPlaylist = appState.playlists.firstOrNull { it.id == leg.playlistId }
+            Column(
+                Modifier.align(Alignment.BottomCenter).padding(horizontal = 4.dp, vertical = 10.dp)
+                    .fillMaxWidth()
+            ) {
+                SurfaceCard(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(38.dp).background(Palette.lilac.copy(alpha = 0.16f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.QueueMusic, null, tint = Palette.lilac, modifier = Modifier.size(20.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                legPlaylist?.name ?: "Trail leg playlist",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${trail.name} · ${fromPin?.place ?: "Pin"} → ${toPin?.place ?: "Pin"}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Palette.secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(onClick = { selectedLeg = null }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.Close, "Close trail leg", tint = Palette.muted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (legPlaylist != null && onPlayPlaylist != null) {
+                            PrimaryButton(
+                                "Play leg (${legPlaylist.items.size})",
+                                { onPlayPlaylist(legPlaylist.id) },
+                                Modifier.weight(1f)
+                            )
+                        }
+                        if (onPlayTrail != null) {
+                            TextButton(onClick = { onPlayTrail(trail.id) }) {
+                                Text("Trail", color = Palette.primary)
+                            }
+                        }
+                        if (onPlayTrailReversed != null) {
+                            TextButton(onClick = { onPlayTrailReversed(trail.id) }) {
+                                Text("Reverse", color = Palette.lilac)
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (selectedHome && homePlace != null && appState != null) {
             Column(
                 Modifier.align(Alignment.BottomCenter).padding(horizontal = 4.dp, vertical = 10.dp)
                     .fillMaxWidth().heightIn(max = 420.dp)
@@ -676,6 +833,17 @@ internal fun PinMapView(
                     onEdit = onEditPin?.let { cb -> { cb(selected) } },
                     onShare = onSharePin?.let { cb -> { cb(selected) } }
                 )
+                if (appState != null && onSaveHomeRule != null && onDeleteHomeRule != null) {
+                    Spacer(Modifier.height(8.dp))
+                    PinScheduleMapCard(
+                        state = appState,
+                        pin = selected,
+                        onSaveRule = onSaveHomeRule,
+                        onDeleteRule = onDeleteHomeRule,
+                        onPlayPlaylist = { id -> onPlayPlaylist?.invoke(id) },
+                        onNotice = { msg -> onNotice?.invoke(msg) }
+                    )
+                }
             }
         } else {
             val promptShape = RoundedCornerShape(10.dp)
@@ -1049,7 +1217,8 @@ private fun DrawScope.drawPinMarker(
     color: Color,
     selected: Boolean,
     stackCount: Int = 1,
-    countPaint: Paint? = null
+    countPaint: Paint? = null,
+    icon: PinIcon = PinIcon.DEFAULT
 ) {
     val baseRadius = if (stackCount > 1) {
         if (selected) 16.5.dp else 13.5.dp
@@ -1086,7 +1255,82 @@ private fun DrawScope.drawPinMarker(
             countPaint
         )
     } else {
-        drawCircle(Palette.background, radius = radius * 0.42f, center = Offset(x, headY))
+        drawPinIconGlyph(x = x, cy = headY, r = radius * 0.52f, icon = icon, tint = Palette.background)
+    }
+}
+
+/** Draws a crisp minimal vector glyph inside a single pin head for custom [PinIcon]s. */
+private fun DrawScope.drawPinIconGlyph(
+    x: Float,
+    cy: Float,
+    r: Float,
+    icon: PinIcon,
+    tint: Color
+) {
+    val stroke = (r * 0.34f).coerceAtLeast(1.8f)
+    when (icon) {
+        PinIcon.DEFAULT -> drawCircle(tint, radius = r * 0.8f, center = Offset(x, cy))
+        PinIcon.CHURCH -> {
+            // Simple cross
+            drawLine(tint, Offset(x, cy - r), Offset(x, cy + r), strokeWidth = stroke, cap = StrokeCap.Round)
+            drawLine(tint, Offset(x - r * 0.7f, cy - r * 0.25f), Offset(x + r * 0.7f, cy - r * 0.25f), strokeWidth = stroke, cap = StrokeCap.Round)
+        }
+        PinIcon.GYM -> {
+            // Dumbbell bar + two weights
+            drawLine(tint, Offset(x - r * 0.85f, cy), Offset(x + r * 0.85f, cy), strokeWidth = stroke * 0.85f, cap = StrokeCap.Round)
+            drawLine(tint, Offset(x - r * 0.65f, cy - r * 0.6f), Offset(x - r * 0.65f, cy + r * 0.6f), strokeWidth = stroke, cap = StrokeCap.Round)
+            drawLine(tint, Offset(x + r * 0.65f, cy - r * 0.6f), Offset(x + r * 0.65f, cy + r * 0.6f), strokeWidth = stroke, cap = StrokeCap.Round)
+        }
+        PinIcon.COFFEE -> {
+            // Cup body + handle
+            drawRect(tint, topLeft = Offset(x - r * 0.65f, cy - r * 0.45f), size = Size(r * 1.05f, r * 1.05f))
+            drawCircle(tint, radius = r * 0.32f, center = Offset(x + r * 0.52f, cy + r * 0.05f), style = Stroke(width = stroke * 0.75f))
+        }
+        PinIcon.PARK -> {
+            // Pine tree triangle + trunk
+            val tree = Path().apply {
+                moveTo(x, cy - r)
+                lineTo(x + r * 0.82f, cy + r * 0.45f)
+                lineTo(x - r * 0.82f, cy + r * 0.45f)
+                close()
+            }
+            drawPath(tree, tint)
+            drawLine(tint, Offset(x, cy + r * 0.4f), Offset(x, cy + r), strokeWidth = stroke, cap = StrokeCap.Round)
+        }
+        PinIcon.WORK -> {
+            // Briefcase body + handle
+            drawRect(tint, topLeft = Offset(x - r * 0.85f, cy - r * 0.35f), size = Size(r * 1.7f, r * 1.15f))
+            drawLine(tint, Offset(x - r * 0.38f, cy - r * 0.65f), Offset(x + r * 0.38f, cy - r * 0.65f), strokeWidth = stroke * 0.8f, cap = StrokeCap.Round)
+        }
+        PinIcon.CAR -> {
+            // Compact car body + two wheels
+            drawRect(tint, topLeft = Offset(x - r * 0.85f, cy - r * 0.25f), size = Size(r * 1.7f, r * 0.75f))
+            drawRect(tint, topLeft = Offset(x - r * 0.5f, cy - r * 0.75f), size = Size(r, r * 0.55f))
+            drawCircle(tint, radius = r * 0.28f, center = Offset(x - r * 0.48f, cy + r * 0.62f))
+            drawCircle(tint, radius = r * 0.28f, center = Offset(x + r * 0.48f, cy + r * 0.62f))
+        }
+        PinIcon.HOME -> {
+            // Mini house roof + body
+            val roof = Path().apply {
+                moveTo(x, cy - r)
+                lineTo(x + r * 0.9f, cy - r * 0.1f)
+                lineTo(x - r * 0.9f, cy - r * 0.1f)
+                close()
+            }
+            drawPath(roof, tint)
+            drawRect(tint, topLeft = Offset(x - r * 0.6f, cy - r * 0.12f), size = Size(r * 1.2f, r * 0.95f))
+        }
+        PinIcon.BEACH -> {
+            // Sun + horizon wave
+            drawCircle(tint, radius = r * 0.45f, center = Offset(x, cy - r * 0.35f))
+            drawLine(tint, Offset(x - r * 0.85f, cy + r * 0.45f), Offset(x + r * 0.85f, cy + r * 0.45f), strokeWidth = stroke, cap = StrokeCap.Round)
+        }
+        PinIcon.MUSIC -> {
+            // Quarter note head + stem + flag
+            drawCircle(tint, radius = r * 0.38f, center = Offset(x - r * 0.25f, cy + r * 0.48f))
+            drawLine(tint, Offset(x + r * 0.08f, cy + r * 0.45f), Offset(x + r * 0.08f, cy - r * 0.85f), strokeWidth = stroke * 0.85f, cap = StrokeCap.Round)
+            drawLine(tint, Offset(x + r * 0.08f, cy - r * 0.85f), Offset(x + r * 0.68f, cy - r * 0.45f), strokeWidth = stroke * 0.85f, cap = StrokeCap.Round)
+        }
     }
 }
 
@@ -1274,6 +1518,110 @@ private fun HomeScheduleMapCard(
             Spacer(Modifier.height(4.dp))
             TextButton(onClick = onDropPinHere) {
                 Text("Drop a song pin at ${home.label}", color = Palette.lilac)
+            }
+        }
+    }
+}
+
+/**
+ * Collapsible per-pin schedule card shown under any selected pin on the map so listeners can
+ * assign multiple playlists to any soundspot by day of week and time of day (just like Home).
+ */
+@Composable
+private fun PinScheduleMapCard(
+    state: AppState,
+    pin: MusicPin,
+    onSaveRule: (AutomationRule) -> Unit,
+    onDeleteRule: (String) -> Unit,
+    onPlayPlaylist: (String) -> Unit,
+    onNotice: (String) -> Unit
+) {
+    val pinRules = state.automations.filter { it.matchesPin(pin.id, pin.point) }
+    var expanded by remember(pin.id) { mutableStateOf(pinRules.isNotEmpty()) }
+    var adding by remember(pin.id) { mutableStateOf(false) }
+    var editingRuleId by remember(pin.id) { mutableStateOf<String?>(null) }
+    val editingRule = editingRuleId?.let { id -> pinRules.firstOrNull { it.id == id } }
+
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Rounded.Schedule, null, tint = Palette.lilac, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Schedules for ${pin.place}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (pinRules.isEmpty()) "Optional · schedule playlists here by day & time"
+                    else "${pinRules.size} scheduled ${if (pinRules.size == 1) "playlist" else "playlists"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.secondary
+                )
+            }
+            TextButton(onClick = {
+                expanded = true
+                editingRuleId = null
+                adding = !adding
+            }) {
+                Icon(Icons.Rounded.Add, null, tint = Palette.primary, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(2.dp))
+                Text(if (adding) "Close" else "Add", color = Palette.primary)
+            }
+        }
+
+        if (expanded) {
+            if (pinRules.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                pinRules.forEach { rule ->
+                    val playlistName = state.playlists.firstOrNull { it.id == rule.playlistId }?.name
+                        ?: "Missing playlist"
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { onPlayPlaylist(rule.playlistId) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, "Play $playlistName", tint = Palette.primary, modifier = Modifier.size(18.dp))
+                        }
+                        Box(Modifier.weight(1f)) {
+                            AutomationRow(
+                                rule = rule,
+                                playlistName = playlistName,
+                                homePlace = state.homePlace,
+                                timeRulesOnlyAtHome = state.timeRulesOnlyAtHome,
+                                onToggle = { onSaveRule(rule.copy(enabled = !rule.enabled)) },
+                                onDelete = {
+                                    if (editingRuleId == rule.id) editingRuleId = null
+                                    onDeleteRule(rule.id)
+                                },
+                                onEdit = {
+                                    adding = false
+                                    editingRuleId = if (editingRuleId == rule.id) null else rule.id
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            if (adding || editingRule != null) {
+                Spacer(Modifier.height(8.dp))
+                RuleForm(
+                    state = state,
+                    onNotice = onNotice,
+                    initialRule = editingRule,
+                    lockToPin = pin,
+                    onCancel = {
+                        adding = false
+                        editingRuleId = null
+                    },
+                    onSave = { rule ->
+                        onSaveRule(rule)
+                        adding = false
+                        editingRuleId = null
+                    }
+                )
             }
         }
     }

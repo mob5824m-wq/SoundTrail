@@ -143,22 +143,27 @@ class ThemeContrastTest {
         )
     }
 
-    @Test fun `optional Christmas theme colors meet WCAG AA contrast on all surfaces`() {
+    @Test fun `all optional app theme palettes meet WCAG AA contrast on all surfaces`() {
         val palette = parsePalette(themeSource)
-        val surfaces = listOf("xmasBackground", "xmasSurface", "xmasElevated")
-        val foregrounds = listOf(
-            "xmasText", "xmasSecondary", "xmasMuted", "xmasPrimary", "xmasCoral",
-            "xmasLilac", "xmasEmber", "xmasJellyfin", "xmasYouTubeMusic"
+        val prefixes = listOf("xmas", "autumn", "ocean")
+        val surfaceSuffixes = listOf("Background", "Surface", "Elevated")
+        val fgSuffixes = listOf(
+            "Text", "Secondary", "Muted", "Primary", "Coral",
+            "Lilac", "Ember", "Jellyfin", "YouTubeMusic"
         )
-        for (bgName in surfaces) {
-            val bg = palette.getValue(bgName)
-            for (fgName in foregrounds) {
-                val fg = palette.getValue(fgName)
-                val ratio = contrastRatio(fg, bg)
-                assertTrue(
-                    "$fgName on $bgName is ${"%.2f".format(ratio)}:1 (must be >= 4.5:1 WCAG AA)",
-                    ratio >= 4.5
-                )
+        for (prefix in prefixes) {
+            for (bgSuffix in surfaceSuffixes) {
+                val bgName = "$prefix$bgSuffix"
+                val bg = palette.getValue(bgName)
+                for (fgSuffix in fgSuffixes) {
+                    val fgName = "$prefix$fgSuffix"
+                    val fg = palette.getValue(fgName)
+                    val ratio = contrastRatio(fg, bg)
+                    assertTrue(
+                        "$fgName on $bgName is ${"%.2f".format(ratio)}:1 (must be >= 4.5:1 WCAG AA)",
+                        ratio >= 4.5
+                    )
+                }
             }
         }
     }

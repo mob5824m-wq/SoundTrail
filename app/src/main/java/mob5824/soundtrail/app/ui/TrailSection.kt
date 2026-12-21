@@ -71,6 +71,7 @@ internal fun TrailsPanel(
     watchRunning: Boolean = false,
     onSelectTrail: (String?) -> Unit,
     onPlayTrail: (String) -> Unit,
+    onPlayTrailReversed: (String) -> Unit = {},
     onPlayLegPlaylist: (String) -> Unit = {},
     onToggleWalkMode: (String) -> Unit,
     onDeleteTrail: (String) -> Unit,
@@ -291,7 +292,8 @@ internal fun TrailsPanel(
                 Spacer(Modifier.height(10.dp))
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     PrimaryButton(
                         "Play trail",
@@ -300,8 +302,13 @@ internal fun TrailsPanel(
                         enabled = stops.isNotEmpty()
                     )
                     TextButton(
-                        onClick = { onToggleWalkMode(activeTrail.id) },
-                        modifier = Modifier.align(Alignment.CenterVertically)
+                        onClick = { onPlayTrailReversed(activeTrail.id) },
+                        enabled = stops.size >= 2
+                    ) {
+                        Text("Reverse", color = Palette.lilac)
+                    }
+                    TextButton(
+                        onClick = { onToggleWalkMode(activeTrail.id) }
                     ) {
                         Icon(
                             Icons.Rounded.DirectionsWalk,
@@ -311,7 +318,7 @@ internal fun TrailsPanel(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            if (walking) "Walk mode on" else "Walk mode",
+                            if (walking) "Walk on" else "Walk",
                             color = if (walking) Palette.primary else Palette.secondary
                         )
                     }

@@ -1184,12 +1184,16 @@ class CarWakeWordService : Service() {
             .setContentText(text)
             .setContentIntent(openApp)
             .setOngoing(true)
+            .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addAction(pauseOrResumeAction)
             .addAction(stopAction)
             .build()
+            .apply {
+                flags = flags or android.app.Notification.FLAG_NO_CLEAR or android.app.Notification.FLAG_ONGOING_EVENT
+            }
     }
 
     private fun serviceActionIntent(action: String, requestCode: Int): PendingIntent =

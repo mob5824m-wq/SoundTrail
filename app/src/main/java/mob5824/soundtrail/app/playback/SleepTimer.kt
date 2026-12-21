@@ -70,3 +70,28 @@ internal object SleepTimerMath {
         }
     }
 }
+
+/**
+ * Pure volume-ramp curves for smooth fade-out / fade-in handoffs when transitioning between a pin
+ * and a between-pins Sound Trail playlist (or advancing to the next Walk Mode stop).
+ */
+internal object PlaybackFadeMath {
+    const val HANDOFF_FADE_OUT_MS = 650L
+    const val HANDOFF_FADE_IN_MS = 650L
+    const val HANDOFF_STEPS = 10
+
+    /** Linear gain in `0f..1f` for step `0..steps` while fading out (`step = 0` -> 1f, `steps` -> 0f). */
+    fun fadeOutGain(step: Int, steps: Int = HANDOFF_STEPS): Float {
+        if (steps <= 0) return 0f
+        val progress = (step.toFloat() / steps.toFloat()).coerceIn(0f, 1f)
+        val remaining = 1f - progress
+        return (remaining * remaining).coerceIn(0f, 1f)
+    }
+
+    /** Linear gain in `0f..1f` for step `0..steps` while fading in (`step = 0` -> 0f, `steps` -> 1f). */
+    fun fadeInGain(step: Int, steps: Int = HANDOFF_STEPS): Float {
+        if (steps <= 0) return 1f
+        val progress = (step.toFloat() / steps.toFloat()).coerceIn(0f, 1f)
+        return (progress * progress).coerceIn(0f, 1f)
+    }
+}

@@ -3,6 +3,7 @@ package mob5824.soundtrail.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import mob5824.soundtrail.app.taste.TasteAnswers
 import mob5824.soundtrail.app.taste.TasteQuiz
 
@@ -67,6 +72,8 @@ internal fun TasteQuizScreen(
 ) {
     var answers by rememberSaveable(stateSaver = AnswersSaver) { mutableStateOf(initial) }
     var artistDraft by rememberSaveable { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
     fun toggle(questionId: String, optionId: String) {
         val question = TasteQuiz.questions.firstOrNull { it.id == questionId } ?: return
@@ -94,7 +101,8 @@ internal fun TasteQuizScreen(
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().background(Palette.background).padding(horizontal = 20.dp),
+        state = listState,
+        modifier = Modifier.fillMaxSize().background(Palette.background).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -103,11 +111,19 @@ internal fun TasteQuizScreen(
             Spacer(Modifier.height(18.dp))
             Eyebrow(if (entry) "BEFORE YOU START" else "YOUR TASTE")
             Spacer(Modifier.height(5.dp))
-            Text(
-                if (entry) "A quick word about you" else "Your taste",
-                style = MaterialTheme.typography.headlineLarge,
-                color = Palette.text
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (entry) "A quick word about you" else "Your taste",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = Palette.text,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!entry) {
+                    TextButton(onClick = { onSave(answers) }) {
+                        Text("Save", color = Palette.primary)
+                    }
+                }
+            }
             Spacer(Modifier.height(6.dp))
             Text(
                 "Four questions, all optional. Answers stay on this phone — they are not synced, " +
@@ -115,6 +131,38 @@ internal fun TasteQuizScreen(
                     "and location-based music toward what you actually like.",
                 style = MaterialTheme.typography.bodyMedium, color = Palette.secondary
             )
+            if (!entry) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val jumps = TasteQuiz.questions.mapIndexed { idx, q ->
+                        val short = when (q.id) {
+                            "genres" -> "Genres"
+                            "energy" -> "Energy"
+                            "tempo" -> "Tempo"
+                            "mood" -> "Mood"
+                            else -> q.id.replaceFirstChar { it.uppercase() }
+                        }
+                        short to (idx + 1)
+                    } + ("Artists" to (TasteQuiz.questions.size + 1))
+                    jumps.forEach { (label, targetIndex) ->
+                        val chipShape = RoundedCornerShape(50)
+                        Text(
+                            label,
+                            color = Palette.primary,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier
+                                .clip(chipShape)
+                                .background(Palette.primary.copy(alpha = 0.13f))
+                                .border(1.dp, Palette.primary.copy(alpha = 0.45f), chipShape)
+                                .clickable { scope.launch { listState.animateScrollToItem(targetIndex) } }
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(16.dp))
         }
 

@@ -50,5 +50,10 @@ class ReleaseNotesTest {
         assertTrue(entry.added.isNotEmpty())
         assertTrue(entry.changed.isNotEmpty())
         assertTrue(entry.removed.isNotEmpty())
+
+        val history = ReleaseNotesPolicy.history(currentVersionCode = 27L, currentVersionName = "1.3.1")
+        assertTrue("history should include current and prior versions", history.size >= 3)
+        assertEquals("1.3.1", history.first().versionName)
+        assertTrue(history.all { !it.isEmpty })
     }
 }

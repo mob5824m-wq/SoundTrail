@@ -31,16 +31,21 @@ internal object AppSettingsPolicy {
     const val PREF_WALK_MODE_STOP_INDEX = "walk_mode_stop_index"
     const val PREF_CHRISTMAS_THEME_ENABLED = "christmas_theme_enabled"
     const val PREF_CHRISTMAS_PROMPT_SHOWN = "christmas_theme_prompt_shown"
+    const val PREF_APP_THEME = "app_theme"
+    const val PREF_CHRISTMAS_SNOWFALL_ENABLED = "christmas_snowfall_enabled"
+    const val PREF_FIRST_INSTALL_PERMISSIONS_PROMPTED = "first_install_permissions_prompted"
+    const val PREF_FIRST_INSTALL_SETUP_PROMPTED = "first_install_setup_prompted"
     const val PREF_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
     const val DEFAULT_SPEAK_REPLIES = true
     const val DEFAULT_PIN_ARRIVAL_ALERTS = true
     const val DEFAULT_TIME_RULES_ONLY_AT_HOME = false
     const val DEFAULT_ONLINE_LYRICS_ENABLED = false
     const val DEFAULT_CAR_AUTO_START_WAKE_WORD = false
-    const val DEFAULT_AUTO_CHECK_UPDATES = false
-    const val DEFAULT_AUTO_DOWNLOAD_UPDATES = false
+    const val DEFAULT_AUTO_CHECK_UPDATES = true
+    const val DEFAULT_AUTO_DOWNLOAD_UPDATES = true
     const val DEFAULT_SHARE_ANONYMOUS_ANALYTICS = false
     const val DEFAULT_CHRISTMAS_THEME_ENABLED = false
+    const val DEFAULT_CHRISTMAS_SNOWFALL_ENABLED = true
     const val DEFAULT_YOUTUBE_CLIENT = "auto"
 
     data class YouTubeClientOption(
@@ -119,9 +124,27 @@ internal object AppSettingsPolicy {
             ?: HomePlace.DEFAULT_LABEL
         return HomePlace(point = point, label = label, radiusMeters = radius)
     }
-}
+    /** Pure seasonal check: auto-prompt the optional Christmas theme only during December. */
+    fun shouldPromptChristmasTheme(
+        promptShown: Boolean,
+        savedThemeKey: String?,
+        month1Based: Int
+    ): Boolean {
+        if (promptShown) return false
+        if (!savedThemeKey.isNullOrBlank()) return false
+        return month1Based == 12
+    }
 
-/** Persists app-wide UI and playback preferences in `soundtrail_settings`. */
+    /** Runtime permissions requested once on first install so location, voice, and alerts work immediately. */
+    fun firstInstallRuntimePermissions(sdkInt: Int): List<String> = buildList {
+        add("android.permission.ACCESS_FINE_LOCATION")
+        add("android.permission.ACCESS_COARSE_LOCATION")
+        add("android.permission.RECORD_AUDIO")
+        if (sdkInt >= 33) {
+            add("android.permission.POST_NOTIFICATIONS")
+        }
+    }
+}
 internal class AppSettingsStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences(AppSettingsPolicy.SETTINGS_PREFS, Context.MODE_PRIVATE)
@@ -211,6 +234,43 @@ internal class AppSettingsStore(context: Context) {
         )
         set(value) {
             prefs.edit().putBoolean(AppSettingsPolicy.PREF_CHRISTMAS_THEME_ENABLED, value).apply()
+        }
+
+    var appThemeKey: String
+        get() {
+            val saved = prefs.getString(AppSettingsPolicy.PREF_APP_THEME, null)?.trim()
+            if (!saved.isNullOrEmpty()) return saved
+            return if (christmasThemeEnabled) "christmas" else "default"
+        }
+        set(value) {
+            prefs.edit()
+                .putString(AppSettingsPolicy.PREF_APP_THEME, value)
+                .putBoolean(AppSettingsPolicy.PREF_CHRISTMAS_THEME_ENABLED, value == "christmas")
+                .apply()
+        }
+
+    val hasExplicitThemeChoice: Boolean
+        get() = !prefs.getString(AppSettingsPolicy.PREF_APP_THEME, null).isNullOrBlank()
+
+    var christmasSnowfallEnabled: Boolean
+        get() = prefs.getBoolean(
+            AppSettingsPolicy.PREF_CHRISTMAS_SNOWFALL_ENABLED,
+            AppSettingsPolicy.DEFAULT_CHRISTMAS_SNOWFALL_ENABLED
+        )
+        set(value) {
+            prefs.edit().putBoolean(AppSettingsPolicy.PREF_CHRISTMAS_SNOWFALL_ENABLED, value).apply()
+        }
+
+    var firstInstallPermissionsPrompted: Boolean
+        get() = prefs.getBoolean(AppSettingsPolicy.PREF_FIRST_INSTALL_PERMISSIONS_PROMPTED, false)
+        set(value) {
+            prefs.edit().putBoolean(AppSettingsPolicy.PREF_FIRST_INSTALL_PERMISSIONS_PROMPTED, value).apply()
+        }
+
+    var firstInstallSetupPrompted: Boolean
+        get() = prefs.getBoolean(AppSettingsPolicy.PREF_FIRST_INSTALL_SETUP_PROMPTED, false)
+        set(value) {
+            prefs.edit().putBoolean(AppSettingsPolicy.PREF_FIRST_INSTALL_SETUP_PROMPTED, value).apply()
         }
 
     var christmasPromptShown: Boolean

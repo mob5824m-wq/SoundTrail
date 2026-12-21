@@ -52,6 +52,25 @@ class AppSettingsTest {
         assertEquals(2000.0, clampedLarge!!.radiusMeters, 0.001)
     }
 
+    @Test fun `Christmas theme auto-prompt only fires in December when not yet answered or themed`() {
+        assertTrue(AppSettingsPolicy.shouldPromptChristmasTheme(false, null, 12))
+        assertFalse(AppSettingsPolicy.shouldPromptChristmasTheme(false, null, 11))
+        assertFalse(AppSettingsPolicy.shouldPromptChristmasTheme(false, null, 1))
+        assertFalse(AppSettingsPolicy.shouldPromptChristmasTheme(true, null, 12))
+        assertFalse(AppSettingsPolicy.shouldPromptChristmasTheme(false, "ocean", 12))
+    }
+
+    @Test fun `first-install runtime permissions include location, mic, and notifications on Android 13+`() {
+        val pre33 = AppSettingsPolicy.firstInstallRuntimePermissions(32)
+        assertTrue(pre33.contains("android.permission.ACCESS_FINE_LOCATION"))
+        assertTrue(pre33.contains("android.permission.ACCESS_COARSE_LOCATION"))
+        assertTrue(pre33.contains("android.permission.RECORD_AUDIO"))
+        assertFalse(pre33.contains("android.permission.POST_NOTIFICATIONS"))
+
+        val api33 = AppSettingsPolicy.firstInstallRuntimePermissions(33)
+        assertTrue(api33.contains("android.permission.POST_NOTIFICATIONS"))
+    }
+
     @Test fun `app settings reuse soundtrail_settings so no new file enters backup rules`() {
         assertEquals("soundtrail_settings", AppSettingsPolicy.SETTINGS_PREFS)
         assertFalse("online lyrics must default to off", AppSettingsPolicy.DEFAULT_ONLINE_LYRICS_ENABLED)

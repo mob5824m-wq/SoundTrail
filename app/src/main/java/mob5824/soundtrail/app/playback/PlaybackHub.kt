@@ -170,15 +170,55 @@ internal class PlaybackHub private constructor(context: Context) : SessionTransp
     }
 
     private var sleepVolumeGain = 1f
+    private var transitionVolumeGain = 1f
     private var voiceDucked = false
+    private var fadeHandoffJob: Job? = null
 
     private fun applyEffectiveVolume() {
+        val base = (sleepVolumeGain * transitionVolumeGain).coerceIn(0f, 1f)
         val target = if (voiceDucked) {
-            minOf(sleepVolumeGain, CarWakeWordPolicy.VOICE_DUCK_GAIN)
+            minOf(base, CarWakeWordPolicy.VOICE_DUCK_GAIN)
         } else {
-            sleepVolumeGain
+            base
         }
         player.setVolume(target)
+    }
+
+    /**
+     * Smoothly fades out active playback before switching to [entries] and gently fades back in.
+     * Used for automatic pin arrivals, between-pins trail legs, and Walk Mode stop transitions.
+     */
+    fun playWithFade(entries: List<QueueEntry>, startIndex: Int = 0) {
+        if (entries.isEmpty()) return
+        fadeHandoffJob?.cancel()
+        val wasPlaying = player.state.value?.playing == true
+        if (!wasPlaying) {
+            transitionVolumeGain = 1f
+            applyEffectiveVolume()
+            play(entries, startIndex)
+            return
+        }
+        fadeHandoffJob = scope.launch {
+            val steps = PlaybackFadeMath.HANDOFF_STEPS
+            val outStepMs = (PlaybackFadeMath.HANDOFF_FADE_OUT_MS / steps).coerceAtLeast(25L)
+            val inStepMs = (PlaybackFadeMath.HANDOFF_FADE_IN_MS / steps).coerceAtLeast(25L)
+            try {
+                for (step in 1..steps) {
+                    transitionVolumeGain = PlaybackFadeMath.fadeOutGain(step, steps)
+                    applyEffectiveVolume()
+                    delay(outStepMs)
+                }
+                play(entries, startIndex)
+                for (step in 1..steps) {
+                    transitionVolumeGain = PlaybackFadeMath.fadeInGain(step, steps)
+                    applyEffectiveVolume()
+                    delay(inStepMs)
+                }
+            } finally {
+                transitionVolumeGain = 1f
+                applyEffectiveVolume()
+            }
+        }
     }
 
     /** Gently lowers music playback volume while a Car Play wake-word command is spoken or answered. */

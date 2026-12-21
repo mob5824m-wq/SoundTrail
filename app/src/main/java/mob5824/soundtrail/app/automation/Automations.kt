@@ -82,7 +82,9 @@ data class AutomationRule(
     /** True to start playing immediately via PlaybackHub instead of only posting a notification. */
     val autoPlay: Boolean = false,
     /** True to fire at most once per active time window instead of repeating every cooldown. */
-    val oncePerWindow: Boolean = false
+    val oncePerWindow: Boolean = false,
+    /** Optional pin id when this schedule is attached to a specific soundspot on the map. */
+    val pinId: String? = null
 ) {
     val hasTimeWindow: Boolean
         get() = fromMinute != null && toMinute != null
@@ -92,6 +94,14 @@ data class AutomationRule(
 
     fun requiresHome(timeRulesOnlyAtHome: Boolean): Boolean =
         onlyAtHome || (hasTimeWindow && place == null && timeRulesOnlyAtHome)
+
+    /** True when this rule is scheduled for the given soundspot ([pinId] or same coordinates). */
+    fun matchesPin(pinId: String, pinPoint: GeoPoint): Boolean {
+        if (this.pinId != null) return this.pinId == pinId
+        if (onlyAtHome) return false
+        val p = place ?: return false
+        return p.isValid() && pinPoint.isValid() && p.distanceTo(pinPoint) <= 25.0
+    }
 
     fun effectiveCooldownMinutes(): Long {
         if (oncePerWindow && fromMinute != null && toMinute != null) {
@@ -230,7 +240,8 @@ class AutomationStore(
                     cooldownMinutes = entry.optLong("cooldown", AutomationRule.DEFAULT_COOLDOWN_MINUTES),
                     daysOfWeek = days,
                     autoPlay = entry.optBoolean("autoPlay", false),
-                    oncePerWindow = entry.optBoolean("oncePerWindow", false)
+                    oncePerWindow = entry.optBoolean("oncePerWindow", false),
+                    pinId = entry.optString("pinId", "").trim().takeIf { it.isNotEmpty() }
                 )
             }.getOrNull()
         }
@@ -287,6 +298,7 @@ class AutomationStore(
                 }
                 if (rule.autoPlay) put("autoPlay", true)
                 if (rule.oncePerWindow) put("oncePerWindow", true)
+                rule.pinId?.takeIf { it.isNotBlank() }?.let { put("pinId", it) }
             })
         }
         prefs.edit().putString("rules", array.toString()).apply()

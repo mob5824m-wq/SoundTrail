@@ -21,6 +21,27 @@ data class GeoPoint(val latitude: Double, val longitude: Double) {
     }
 }
 
+/** Optional icon chosen for a soundspot so places stand out at a glance on the map. */
+enum class PinIcon(val key: String, val label: String) {
+    DEFAULT("default", "Pin"),
+    CHURCH("church", "Church"),
+    GYM("gym", "Gym"),
+    COFFEE("coffee", "Coffee"),
+    PARK("park", "Park"),
+    WORK("work", "Work"),
+    CAR("car", "Car"),
+    HOME("home", "Home"),
+    BEACH("beach", "Beach"),
+    MUSIC("music", "Music");
+
+    companion object {
+        fun fromKey(raw: String?): PinIcon {
+            val clean = raw?.trim().orEmpty()
+            return entries.firstOrNull { it.key.equals(clean, ignoreCase = true) } ?: DEFAULT
+        }
+    }
+}
+
 data class MusicPin(
     val id: String,
     val title: String,
@@ -32,5 +53,7 @@ data class MusicPin(
     val point: GeoPoint,
     val createdAt: Long,
     /** True when pre-approved to play this place's playlist automatically on arrival without asking. */
-    val autoPlayOnArrival: Boolean = false
+    val autoPlayOnArrival: Boolean = false,
+    /** Visual marker icon on the map (defaults to the standard pin dot). */
+    val icon: PinIcon = PinIcon.DEFAULT
 )

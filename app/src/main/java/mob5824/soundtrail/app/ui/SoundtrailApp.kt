@@ -42,10 +42,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -109,7 +111,8 @@ internal data class PinDraft(
     /** Set when the pin was started from a long-press on the map; prefills the editor. */
     val lat: Double? = null,
     val lon: Double? = null,
-    val autoPlayOnArrival: Boolean = false
+    val autoPlayOnArrival: Boolean = false,
+    val iconKey: String = "default"
 ) : Serializable {
     companion object { private const val serialVersionUID = 1L }
 }
@@ -135,6 +138,7 @@ internal data class TrailActions(
     val onDeleteTrail: (String) -> Unit,
     val onSelectTrail: (String?) -> Unit,
     val onPlayTrail: (String) -> Unit,
+    val onPlayTrailReversed: (String) -> Unit = {},
     val onPlayLegPlaylist: (String) -> Unit = {},
     val onToggleWalkMode: (String) -> Unit
 )
@@ -200,7 +204,13 @@ internal fun SoundtrailApp(
     onDisconnectListenBrainz: () -> Unit,
     onSetShowAlbumCovers: (Boolean) -> Unit = {},
     onSetChristmasTheme: (Boolean) -> Unit = {},
+    onSetAppTheme: (AppTheme) -> Unit = {},
+    onSetChristmasSnowfall: (Boolean) -> Unit = {},
     onAnswerChristmasPrompt: (Boolean) -> Unit = {},
+    onDismissFirstInstallSetup: () -> Unit = {},
+    onSetHomeHere: () -> Unit = {},
+    missingPermissionsCount: Int = 0,
+    onRequestAllPermissions: () -> Unit = {},
     onDismissReleaseNotes: () -> Unit = {},
     onOpenReleaseNotes: () -> Unit = {},
     onSetOnlineLyricsEnabled: (Boolean) -> Unit = {},
@@ -261,7 +271,8 @@ internal fun SoundtrailApp(
             url = pin.url,
             lat = pin.point.latitude,
             lon = pin.point.longitude,
-            autoPlayOnArrival = pin.autoPlayOnArrival
+            autoPlayOnArrival = pin.autoPlayOnArrival,
+            iconKey = pin.icon.key
         )
     }
     fun openSettingsAt(target: SettingsSection = SettingsSection.ALL) {
@@ -356,11 +367,29 @@ internal fun SoundtrailApp(
     state.releaseNotes?.let { notes ->
         ReleaseNotesDialog(
             notes = notes,
+            history = state.releaseNotesHistory,
             onDismiss = onDismissReleaseNotes
         )
     }
 
-    if (state.releaseNotes == null && state.showChristmasPrompt) {
+    if (state.releaseNotes == null && state.showFirstInstallSetup) {
+        FirstInstallSetupDialog(
+            state = state,
+            micAvailable = assistant.micAvailable,
+            missingPermissionsCount = missingPermissionsCount,
+            onRequestAllPermissions = onRequestAllPermissions,
+            onSetHomeHere = onSetHomeHere,
+            onToggleWatch = lists.onToggleWatch,
+            onToggleCarWakeWord = assistant.onToggleCarWakeWord,
+            onOpenHomeSettings = {
+                onDismissFirstInstallSetup()
+                openSettingsAt(SettingsSection.VOICE_PLACES)
+            },
+            onDismiss = onDismissFirstInstallSetup
+        )
+    }
+
+    if (state.releaseNotes == null && !state.showFirstInstallSetup && state.showChristmasPrompt) {
         ChristmasThemePromptDialog(
             onTurnOn = { onAnswerChristmasPrompt(true) },
             onDismiss = { onAnswerChristmasPrompt(false) }
@@ -587,6 +616,8 @@ internal fun SoundtrailApp(
                     onDisconnectListenBrainz = onDisconnectListenBrainz,
                     onSetShowAlbumCovers = onSetShowAlbumCovers,
                     onSetChristmasTheme = onSetChristmasTheme,
+                    onSetAppTheme = onSetAppTheme,
+                    onSetChristmasSnowfall = onSetChristmasSnowfall,
                     onOpenReleaseNotes = onOpenReleaseNotes,
                     onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
                     onSetPinArrivalAlerts = onSetPinArrivalAlerts,
@@ -986,6 +1017,7 @@ private fun PinsScreen(
                 if (id != null) showingMap = true
             },
             onPlayTrail = trails.onPlayTrail,
+            onPlayTrailReversed = trails.onPlayTrailReversed,
             onPlayLegPlaylist = trails.onPlayLegPlaylist,
             onToggleWalkMode = trails.onToggleWalkMode,
             onDeleteTrail = trails.onDeleteTrail,
@@ -1053,6 +1085,8 @@ private fun PinsScreen(
                 onSaveHomeRule = onSaveRule,
                 onDeleteHomeRule = onDeleteRule,
                 onPlayPlaylist = onPlayPlaylist,
+                onPlayTrail = trails.onPlayTrail,
+                onPlayTrailReversed = trails.onPlayTrailReversed,
                 onNotice = onNotice,
                 modifier = Modifier.weight(1f).fillMaxWidth()
             )
@@ -1301,6 +1335,179 @@ private fun VerifiedUpdateReadyDock(
     }
 }
 
+/** One-time first-install quick setup dialog for Home, GPS Watch, and Car Play wake word. */
+@Composable
+private fun FirstInstallSetupDialog(
+    state: AppState,
+    micAvailable: Boolean,
+    missingPermissionsCount: Int,
+    onRequestAllPermissions: () -> Unit,
+    onSetHomeHere: () -> Unit,
+    onToggleWatch: (Boolean) -> Unit,
+    onToggleCarWakeWord: (Boolean) -> Unit,
+    onOpenHomeSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Eyebrow("QUICK SETUP")
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "Set up Soundtrail",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Palette.text
+                )
+            }
+        },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    "Grant permissions and turn on optional shortcuts now, or change them anytime in Settings.",
+                    color = Palette.secondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                // 1. Runtime permissions (Location, Microphone, Notifications)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Palette.surface)
+                        .border(
+                            1.dp,
+                            if (missingPermissionsCount == 0) Palette.primary.copy(alpha = 0.55f) else Palette.border,
+                            RoundedCornerShape(12.dp)
+                        )
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        if (missingPermissionsCount == 0) "All permissions granted"
+                        else "App permissions ($missingPermissionsCount needed)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (missingPermissionsCount == 0) Palette.primary else Palette.text
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Location (pins, Home & GPS Watch), Microphone (Ask & Car Play), and Notifications (media & arrival alerts).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Palette.secondary
+                    )
+                    if (missingPermissionsCount > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        PrimaryButton(
+                            "Grant permissions",
+                            onRequestAllPermissions,
+                            Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // 2. Home spot
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Palette.surface)
+                        .border(1.dp, Palette.border, RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        if (state.homePlace != null) "Home set (${state.homePlace.label})" else "Set your Home location",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (state.homePlace != null) Palette.primary else Palette.text
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Tap the green house on the map to schedule multiple Home playlists by day & time.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Palette.secondary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = onSetHomeHere) {
+                            Text(
+                                if (state.homePlace != null) "Update to here" else "Use current location",
+                                color = Palette.primary
+                            )
+                        }
+                        TextButton(onClick = onOpenHomeSettings) {
+                            Text("Search address", color = Palette.lilac)
+                        }
+                    }
+                }
+
+                // 2. GPS Watch / Location Automations
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Palette.surface)
+                        .border(1.dp, Palette.border, RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("GPS Watch & automations", style = MaterialTheme.typography.titleSmall, color = Palette.text)
+                        Text(
+                            "Auto-play pin arrivals, Home & pin schedules, and between-pins trails.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Palette.secondary
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = state.watchStatus.running,
+                        onCheckedChange = onToggleWatch
+                    )
+                }
+
+                // 3. Car Play wake word
+                if (micAvailable) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Palette.surface)
+                            .border(1.dp, Palette.border, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Car Play wake word", style = MaterialTheme.typography.titleSmall, color = Palette.text)
+                            Text(
+                                "Say “Sound Trail” hands-free to play songs or destination playlists.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Palette.secondary
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = state.carWakeStatus.active,
+                            onCheckedChange = onToggleCarWakeWord
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = Palette.primary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Skip for now", color = Palette.secondary)
+            }
+        },
+        containerColor = Palette.elevated
+    )
+}
+
 /** First-open opt-in prompt for the festive Christmas theme. */
 @Composable
 private fun ChristmasThemePromptDialog(
@@ -1334,12 +1541,17 @@ private fun ChristmasThemePromptDialog(
     )
 }
 
-/** Post-update "What's new" popup showing the version number and Added / Changed / Removed items. */
+/** Post-update "What's new" popup showing the version number, Added / Changed / Removed, and scrollable history. */
 @Composable
 private fun ReleaseNotesDialog(
     notes: ReleaseNotesEntry,
+    history: List<ReleaseNotesEntry> = emptyList(),
     onDismiss: () -> Unit
 ) {
+    var showOlder by rememberSaveable(notes.versionCode) { mutableStateOf(false) }
+    val olderEntries = remember(notes, history) {
+        history.filterNot { it.versionCode == notes.versionCode && it.versionName == notes.versionName }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1366,6 +1578,33 @@ private fun ReleaseNotesDialog(
                 }
                 if (notes.removed.isNotEmpty()) {
                     ReleaseNotesGroup("Removed", Palette.coral, notes.removed)
+                }
+                if (olderEntries.isNotEmpty()) {
+                    TextButton(onClick = { showOlder = !showOlder }) {
+                        Text(
+                            if (showOlder) "Hide previous versions" else "Show previous versions (${olderEntries.size})",
+                            color = Palette.secondary
+                        )
+                    }
+                    if (showOlder) {
+                        olderEntries.forEach { past ->
+                            HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
+                            Text(
+                                "v${past.versionName}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Palette.text
+                            )
+                            if (past.added.isNotEmpty()) {
+                                ReleaseNotesGroup("Added", Palette.primary, past.added)
+                            }
+                            if (past.changed.isNotEmpty()) {
+                                ReleaseNotesGroup("Changed", Palette.lilac, past.changed)
+                            }
+                            if (past.removed.isNotEmpty()) {
+                                ReleaseNotesGroup("Removed", Palette.coral, past.removed)
+                            }
+                        }
+                    }
                 }
             }
         },

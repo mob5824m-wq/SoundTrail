@@ -3,6 +3,7 @@ package mob5824.soundtrail.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,10 +54,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import mob5824.soundtrail.app.PinInput
 import mob5824.soundtrail.app.data.GeoPoint
+import mob5824.soundtrail.app.data.PinIcon
 import mob5824.soundtrail.app.integrations.AddressGeocoder
 import mob5824.soundtrail.app.integrations.AddressMatch
 import mob5824.soundtrail.app.integrations.MusicLinkParser
 import mob5824.soundtrail.app.integrations.TrackResult
+import mob5824.soundtrail.app.assistant.LocationMoodMapper
 import java.util.Locale
 
 @Composable
@@ -76,6 +79,8 @@ internal fun PinEditor(
     var place by rememberSaveable(draft.nonce) { mutableStateOf(draft.place) }
     var note by rememberSaveable(draft.nonce) { mutableStateOf(draft.note) }
     var autoPlayOnArrival by rememberSaveable(draft.nonce) { mutableStateOf(draft.autoPlayOnArrival) }
+    var iconKey by rememberSaveable(draft.nonce) { mutableStateOf(draft.iconKey) }
+    val selectedIcon = PinIcon.fromKey(iconKey)
     val isEditing = draft.editPinId != null
     // A long-press on the map hands the editor its exact coordinates.
     var manual by rememberSaveable(draft.nonce) { mutableStateOf(draft.lat != null && draft.lon != null) }
@@ -719,6 +724,62 @@ internal fun PinEditor(
                 place, { place = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Place name") }, placeholder = { Text("The little café on the corner") }
             )
+            val placeMood = remember(place) { LocationMoodMapper.forDestination(place) }
+            if (placeMood != null) {
+                Spacer(Modifier.height(8.dp))
+                val suggestionShape = RoundedCornerShape(12.dp)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(suggestionShape)
+                        .background(Palette.lilac.copy(alpha = 0.14f))
+                        .border(1.dp, Palette.lilac.copy(alpha = 0.55f), suggestionShape)
+                        .clickable {
+                            searchQuery = placeMood.playlistQuery
+                            dropdownOpen = true
+                            triggerImmediateSearch()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Search, null, tint = Palette.lilac, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Suggest ${placeMood.moodLabel} for “${place.trim()}”",
+                        color = Palette.lilac,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Map icon", style = MaterialTheme.typography.labelMedium, color = Palette.secondary)
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PinIcon.entries.forEach { option ->
+                    val active = option == selectedIcon
+                    val chipShape = RoundedCornerShape(50)
+                    Text(
+                        option.label,
+                        color = if (active) Palette.primary else Palette.secondary,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier
+                            .clip(chipShape)
+                            .background(if (active) Palette.primary.copy(alpha = 0.18f) else Palette.elevated)
+                            .border(
+                                1.dp,
+                                if (active) Palette.primary.copy(alpha = 0.7f) else Palette.border,
+                                chipShape
+                            )
+                            .clickable { iconKey = option.key }
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.LocationOn, null, tint = Palette.primary)
@@ -863,7 +924,8 @@ internal fun PinEditor(
                     url = url,
                     point = point,
                     autoPlayOnArrival = autoPlayOnArrival,
-                    editPinId = draft.editPinId
+                    editPinId = draft.editPinId,
+                    icon = selectedIcon
                 )
             )
         }, Modifier.fillMaxWidth())

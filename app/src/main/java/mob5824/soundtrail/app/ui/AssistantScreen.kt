@@ -86,6 +86,17 @@ private val examples = listOf(
     "Something calm for a long drive"
 )
 
+/** One-tap destination and mood presets so listeners don't have to type or speak every time. */
+private val quickAskPresets = listOf(
+    "Going to church" to "I'm going to church",
+    "Workout" to "I'm on my way to the gym",
+    "Driving" to "Something upbeat for a long drive",
+    "Late night chill" to "Something calm for late night",
+    "Focus / work" to "I'm heading to work",
+    "Coffee shop" to "I'm going to a coffee shop",
+    "Happy upbeat" to "Something happy and upbeat"
+)
+
 @Composable
 internal fun AssistantScreen(state: AppState, actions: AssistantActions, onNotice: (String) -> Unit) {
     val ask = state.assistant
@@ -118,6 +129,31 @@ internal fun AssistantScreen(state: AppState, actions: AssistantActions, onNotic
 
         Spacer(Modifier.height(14.dp))
         AskCard(ask, actions, onNotice)
+
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            quickAskPresets.forEach { (label, prompt) ->
+                val chipShape = RoundedCornerShape(50)
+                Text(
+                    label,
+                    color = Palette.primary,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(chipShape)
+                        .background(Palette.primary.copy(alpha = 0.13f))
+                        .border(1.dp, Palette.primary.copy(alpha = 0.45f), chipShape)
+                        .clickable(enabled = !ask.thinking) {
+                            actions.onAsk(prompt)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
 
         if (quickPlaces.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))

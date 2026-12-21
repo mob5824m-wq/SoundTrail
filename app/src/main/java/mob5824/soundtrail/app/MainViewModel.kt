@@ -1081,7 +1081,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun setHomeFromCurrentLocation() {
         val loc = _state.value.location?.takeIf { it.isValid() }
         if (loc != null) {
-            saveHomePlace(HomePlace(point = loc))
+            saveHomePlace(loc, HomePlace.DEFAULT_LABEL, HomePlace.DEFAULT_RADIUS_METERS)
         } else {
             locate()
             notify("Finding your location — tap Set Home again once GPS locks.")

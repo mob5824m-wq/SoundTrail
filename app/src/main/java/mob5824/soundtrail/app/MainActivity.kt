@@ -490,7 +490,7 @@ class MainActivity : ComponentActivity() {
                         onSetSpeakReplies = model::setAssistantSpeakReplies,
                         onPlayHit = model::playAssistantHit,
                         onToggleCarWakeWord = toggleCarWakeWord,
-                        onPauseResumeCarWakeWord = { paused -> CarWakeWordService.setPaused(this, paused) },
+                        onPauseResumeCarWakeWord = { paused -> CarWakeWordService.setPaused(this@MainActivity, paused) },
                         onSetCarAutoStartWakeWord = setCarAutoStart,
                         micAvailable = voiceIn.available,
                         speakerAvailable = speakerReady
@@ -533,7 +533,7 @@ class MainActivity : ComponentActivity() {
                                     lat = loc?.latitude,
                                     lon = loc?.longitude
                                 )
-                                if (DeviceLocation(this).hasPermission()) model.locate()
+                                if (DeviceLocation(this@MainActivity).hasPermission()) model.locate()
                             }
                         },
                         onOpenSleepTimer = {},

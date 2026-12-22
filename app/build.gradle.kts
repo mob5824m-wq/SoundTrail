@@ -26,8 +26,8 @@ android {
         applicationId = "mob5824.soundtrail.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30
-        versionName = "2.0.1"
+        versionCode = 31
+        versionName = "2.0.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

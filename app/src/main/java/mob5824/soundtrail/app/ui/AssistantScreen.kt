@@ -68,6 +68,8 @@ internal data class AssistantActions(
     /** Starts listening, or ends it when the microphone is already open. */
     val onMic: () -> Unit,
     val onSetSpeakReplies: (Boolean) -> Unit,
+    val onSelectVoicePreset: (String) -> Unit = {},
+    val onPreviewVoicePreset: (String) -> Unit = {},
     val onPlayHit: (AssistantHit) -> Unit,
     /** False when this phone has no speech recognition, which hides the button. */
     val micAvailable: Boolean,
@@ -78,23 +80,13 @@ internal data class AssistantActions(
     val onSetCarAutoStartWakeWord: (Boolean) -> Unit = {}
 )
 
-/** Examples that show what a spoken request sounds like, without being a manual. */
-private val examples = listOf(
-    "I’m going to church",
-    "I’m on my way to the gym",
-    "Play Sunsets by The xx",
-    "Something calm for a long drive"
-)
-
 /** One-tap destination and mood presets so listeners don't have to type or speak every time. */
 private val quickAskPresets = listOf(
+    "Play my taste" to "play music",
     "Going to church" to "I'm going to church",
     "Workout" to "I'm on my way to the gym",
     "Driving" to "Something upbeat for a long drive",
-    "Late night chill" to "Something calm for late night",
-    "Focus / work" to "I'm heading to work",
-    "Coffee shop" to "I'm going to a coffee shop",
-    "Happy upbeat" to "Something happy and upbeat"
+    "Late night chill" to "Something calm for late night"
 )
 
 @Composable
@@ -109,25 +101,10 @@ internal fun AssistantScreen(state: AppState, actions: AssistantActions, onNotic
     ) {
         Spacer(Modifier.height(8.dp))
         BrandHeader()
-        Spacer(Modifier.height(18.dp))
-        Eyebrow("Ask")
-        Spacer(Modifier.height(6.dp))
-        Text("Say it, and it finds it", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "Ask for a song, tell Soundtrail where you’re headed to start that place’s playlist or matching pin, " +
-                "or describe a feeling for a mood mix. Your own pins and playlists play first.",
-            color = Palette.secondary, style = MaterialTheme.typography.bodyMedium
-        )
-
-        Spacer(Modifier.height(16.dp))
-        CarPlayWakeWordCard(
-            carWake = state.carWakeStatus,
-            autoStartWithCar = state.carAutoStartWakeWord,
-            actions = actions
-        )
-
         Spacer(Modifier.height(14.dp))
+        Text("Ask", style = MaterialTheme.typography.headlineSmall)
+
+        Spacer(Modifier.height(12.dp))
         AskCard(ask, actions, onNotice)
 
         Spacer(Modifier.height(12.dp))
@@ -153,71 +130,36 @@ internal fun AssistantScreen(state: AppState, actions: AssistantActions, onNotic
                         .padding(horizontal = 12.dp, vertical = 7.dp)
                 )
             }
-        }
-
-        if (quickPlaces.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-            SurfaceCard(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.LocationOn, null, tint = Palette.primary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("On my way to…", style = MaterialTheme.typography.titleMedium)
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    quickPlaces.forEach { place ->
-                        val chipShape = RoundedCornerShape(50)
-                        Text(
-                            place,
-                            color = Palette.text,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .clip(chipShape)
-                                .background(Palette.elevated)
-                                .border(1.dp, Palette.border, chipShape)
-                                .clickable(enabled = !ask.thinking) {
-                                    actions.onAsk("I'm on my way to $place")
-                                }
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                        )
-                    }
-                }
+            quickPlaces.forEach { place ->
+                val chipShape = RoundedCornerShape(50)
+                Text(
+                    place,
+                    color = Palette.text,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(chipShape)
+                        .background(Palette.elevated)
+                        .border(1.dp, Palette.border, chipShape)
+                        .clickable(enabled = !ask.thinking) {
+                            actions.onAsk("I'm on my way to $place")
+                        }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                )
             }
         }
 
         if (ask.reply != null) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
             ReplyCard(ask, actions)
         }
 
-        if (ask.reply == null) {
-            Spacer(Modifier.height(16.dp))
-            SurfaceCard(Modifier.fillMaxWidth()) {
-                Text("Try saying", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                examples.forEach { example ->
-                    Text(
-                        "“$example”",
-                        color = Palette.secondary,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(Modifier.height(4.dp))
-                }
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "What the search is: your own Jellyfin server's music library, searched with the " +
-                "account you connected in Settings, so what comes back is limited to what " +
-                "that server lets you read. Nothing you say is sent anywhere but your own pins, " +
-                "playlists and that server.",
-            color = Palette.muted, style = MaterialTheme.typography.labelMedium
+        Spacer(Modifier.height(14.dp))
+        CarPlayWakeWordCard(
+            carWake = state.carWakeStatus,
+            autoStartWithCar = state.carAutoStartWakeWord,
+            actions = actions
         )
         Spacer(Modifier.height(24.dp))
     }
@@ -284,7 +226,7 @@ private fun CarPlayWakeWordCard(
         }
 
         if (active) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -307,22 +249,12 @@ private fun CarPlayWakeWordCard(
                     style = MaterialTheme.typography.labelMedium
                 )
             }
-        } else {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Try: “Sound Trail, play Midnight City”, “SoundTrail, I’m going to Central Park”, " +
-                    "“Sound Trail, next song”, or “SoundTrail, pin this song”.",
-                color = Palette.muted,
-                style = MaterialTheme.typography.labelMedium
-            )
-        }
-
-        if (actions.micAvailable) {
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+            if (actions.micAvailable) {
+                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                     Text(
                         "Auto-start with Android Auto",
                         style = MaterialTheme.typography.bodyMedium,
@@ -335,10 +267,11 @@ private fun CarPlayWakeWordCard(
                         color = Palette.secondary
                     )
                 }
-                Switch(
-                    checked = autoStartWithCar,
-                    onCheckedChange = actions.onSetCarAutoStartWakeWord
-                )
+                    Switch(
+                        checked = autoStartWithCar,
+                        onCheckedChange = actions.onSetCarAutoStartWakeWord
+                    )
+                }
             }
         }
     }

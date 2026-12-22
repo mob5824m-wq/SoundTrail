@@ -261,6 +261,25 @@ internal object AssistantParser {
         return cleaned.takeIf { it.isNotBlank() }
     }
 
+    private val genericPlayMusicPattern = Regex(
+        "^(?:please\\s+)?(?:(?:can|could|would)\\s+you\\s+)?(?:(?:play|put\\s+on|throw\\s+on|start(?:\\s+playing)?|queue(?:\\s+up)?|give\\s+me|find\\s+me|find)\\s+)?(?:me\\s+|us\\s+)?(?:some\\s+|any\\s+|a\\s+|my\\s+)?(?:music|songs?|tracks?|tunes?|something(?:\\s+good|\\s+to\\s+listen\\s+to|\\s+i\\s+like)?|stuff\\s+i\\s+like|my\\s+taste|taste\\s+quiz)(?:\\s+please|\\s+now|\\s+for\\s+me)?$",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * True when the listener asked generically to play music (e.g. "play music", "play some music",
+     * "play something", "put on a song", "play my taste") so Ask should pull directly from their
+     * saved Taste Quiz answers.
+     */
+    fun isGenericPlayMusic(spoken: String): Boolean {
+        val said = normalise(spoken)
+        if (said.isEmpty()) return false
+        val body = wakePrefix.replace(said, "").trim()
+        if (body.isEmpty()) return false
+        if (bySplit.containsMatchIn(body)) return false
+        return genericPlayMusicPattern.matches(body)
+    }
+
     /** Null when there is no song in what was said — silence, or a bare "play". */
     fun parse(spoken: String): AssistantRequest? {
         val said = normalise(spoken)

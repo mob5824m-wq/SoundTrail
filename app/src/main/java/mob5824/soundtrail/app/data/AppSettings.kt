@@ -14,6 +14,7 @@ import mob5824.soundtrail.app.integrations.MusicProvider
 internal object AppSettingsPolicy {
     const val SETTINGS_PREFS = CoverArtPolicy.SETTINGS_PREFS
     const val PREF_SPEAK_REPLIES = "speak_replies"
+    const val PREF_VOICE_PRESET = "voice_preset"
     const val PREF_SEARCH_PROVIDER = "default_search_provider"
     const val PREF_PIN_ARRIVAL_ALERTS = "pin_arrival_alerts"
     const val PREF_HOME_LAT = "home_lat"
@@ -36,6 +37,7 @@ internal object AppSettingsPolicy {
     const val PREF_FIRST_INSTALL_SETUP_PROMPTED = "first_install_setup_prompted"
     const val PREF_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
     const val DEFAULT_SPEAK_REPLIES = true
+    const val DEFAULT_VOICE_PRESET = "warm"
     const val DEFAULT_PIN_ARRIVAL_ALERTS = true
     const val DEFAULT_TIME_RULES_ONLY_AT_HOME = false
     const val DEFAULT_CAR_AUTO_START_WAKE_WORD = false
@@ -154,6 +156,15 @@ internal class AppSettingsStore(context: Context) {
         )
         set(value) {
             prefs.edit().putBoolean(AppSettingsPolicy.PREF_SPEAK_REPLIES, value).apply()
+        }
+
+    var voicePresetKey: String
+        get() = prefs.getString(
+            AppSettingsPolicy.PREF_VOICE_PRESET,
+            AppSettingsPolicy.DEFAULT_VOICE_PRESET
+        )?.trim()?.takeIf { it.isNotEmpty() } ?: AppSettingsPolicy.DEFAULT_VOICE_PRESET
+        set(value) {
+            prefs.edit().putString(AppSettingsPolicy.PREF_VOICE_PRESET, value).apply()
         }
 
     var searchProvider: MusicProvider

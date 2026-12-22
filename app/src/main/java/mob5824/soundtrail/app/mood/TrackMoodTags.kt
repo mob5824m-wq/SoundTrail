@@ -40,7 +40,7 @@ internal object TrackMoodTags {
         "piano" to listOf("piano", "nocturne", "keys", "pianist"),
         "classical" to listOf("classical", "symphony", "orchestra", "orchestral", "sonata", "concerto", "mozart", "beethoven", "chopin", "bach", "vivaldi", "debussy"),
         "jazz" to listOf("jazz", "swing", "bossa", "bebop", "saxophone", "blues"),
-        "soul" to listOf("soul", "motown", "funk", "groove", "gospel"),
+        "soul" to listOf("soul", "motown", "funk", "groove", "gospel", "christian", "worship", "praise", "ccm"),
         "rnb" to listOf("r&b", "rnb", "slow jam", "neo soul"),
         "rock" to listOf("rock", "guitar solo", "grunge", "alternative", "indie", "indie rock", "classic rock", "shoegaze"),
         "metal" to listOf("metal", "metalcore", "deathcore", "thrash", "screamo", "hardcore"),

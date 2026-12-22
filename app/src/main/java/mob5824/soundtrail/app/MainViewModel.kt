@@ -58,7 +58,6 @@ import mob5824.soundtrail.app.data.TrailLeg
 import mob5824.soundtrail.app.data.TrailStore
 import mob5824.soundtrail.app.integrations.AddressGeocoder
 import mob5824.soundtrail.app.integrations.AddressMatch
-import mob5824.soundtrail.app.integrations.AudioDbService
 import mob5824.soundtrail.app.integrations.DeviceApps
 import mob5824.soundtrail.app.integrations.JellyfinCollection
 import mob5824.soundtrail.app.integrations.JellyfinRef
@@ -73,7 +72,6 @@ import mob5824.soundtrail.app.integrations.CoverArtPolicy
 import mob5824.soundtrail.app.integrations.MusicLinkParser
 import mob5824.soundtrail.app.integrations.MusicProvider
 import mob5824.soundtrail.app.integrations.MusicSearchFilter
-import mob5824.soundtrail.app.integrations.SongInfo
 import mob5824.soundtrail.app.assistant.AssistantAnswer
 import mob5824.soundtrail.app.assistant.AssistantHit
 import mob5824.soundtrail.app.assistant.AssistantLibrary
@@ -158,9 +156,6 @@ internal data class AppState(
     val previewPlaylistTracks: List<TrackResult> = emptyList(),
     val previewPlaylistLoading: Boolean = false,
     val previewPlaylistError: String? = null,
-    val lookupSearching: Boolean = false,
-    val lookupResults: List<SongInfo> = emptyList(),
-    val lookupError: String? = null,
     val playlists: List<mob5824.soundtrail.app.data.Playlist> = emptyList(),
     val trails: List<SoundTrail> = emptyList(),
     val activeTrailId: String? = null,
@@ -276,7 +271,9 @@ internal data class AssistantUiState(
     /** What was asked, so an answer can explain itself. */
     val question: String = "",
     /** True when the reply should be read out loud. */
-    val speakReplies: Boolean = true
+    val speakReplies: Boolean = true,
+    /** Selected local on-device TTS voice preset key (`warm`, `bright`, or `calm`). */
+    val voicePresetKey: String = AppSettingsPolicy.DEFAULT_VOICE_PRESET
 )
 
 /**
@@ -349,7 +346,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private val jellyfin = JellyfinService(application)
     private val youTubeMusic = YouTubeMusicService(application)
     private val scrobbles = ScrobbleManager.get(application)
-    private val audioDb = AudioDbService()
     private val locationReader = DeviceLocation(application)
     private val apps = DeviceApps(application)
     private val cloudSync = CloudSyncService(application, pins, playlists, automations, files)
@@ -409,7 +405,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             syncSessionId = cloudSync.sessionId,
             syncSessionExpiresAt = cloudSync.sessionExpiresAt,
             syncRollbackWarning = cloudSync.hasRollbackWarning,
-            assistant = AssistantUiState(speakReplies = appSettings.speakReplies),
+            assistant = AssistantUiState(
+                speakReplies = appSettings.speakReplies,
+                voicePresetKey = appSettings.voicePresetKey
+            ),
             listenBrainzEnabled = scrobbles.settings().enabled,
             listenBrainzNowPlaying = scrobbles.settings().announceNowPlaying,
             listenBrainzTokenMasked = scrobbles.settings().maskedToken(),
@@ -1148,6 +1147,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         _state.update { it.copy(assistant = it.assistant.copy(speakReplies = enabled)) }
     }
 
+    /** Selects one of the three on-device local voice styles for spoken replies. */
+    fun setAssistantVoicePreset(presetKey: String) {
+        val normalized = mob5824.soundtrail.app.voice.VoicePreset.fromKey(presetKey).key
+        appSettings.voicePresetKey = normalized
+        _state.update { it.copy(assistant = it.assistant.copy(voicePresetKey = normalized)) }
+    }
+
     /** Opt-in automatic start of Car Play wake-word listening when Android Auto connects. */
     fun setCarAutoStartWakeWord(enabled: Boolean) {
         appSettings.carAutoStartWakeWord = enabled
@@ -1267,6 +1273,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                     )
                 }
             }
+            return
+        }
+        if (AssistantParser.isGenericPlayMusic(said)) {
+            playFromTasteQuiz(said)
             return
         }
         val request = AssistantParser.parse(said)
@@ -1473,6 +1483,114 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
      * community playlist, tilted locally by the listener's saved Taste Quiz profile, and starts
      * playback immediately.
      */
+    /**
+     * Plays music directly from the listener's saved Taste Quiz answers (favorite artists, picked
+     * genres, and energy preference) when they ask generically to "play music".
+     */
+    private fun playFromTasteQuiz(said: String) {
+        val answers = tasteStore.answers()
+        val profile = tasteStore.profile()
+        val queries = TasteQuiz.buildTastePlayQueries(answers, profile)
+        if (queries.isEmpty()) {
+            val savedHits = _state.value.pins.map { pin ->
+                AssistantHit(
+                    title = pin.title,
+                    artist = pin.artist,
+                    provider = pin.provider,
+                    detail = pin.place,
+                    url = pin.url
+                )
+            }
+            if (savedHits.isNotEmpty()) {
+                val shuffled = savedHits.shuffled()
+                hub.play(shuffled.map { it.toQueueEntry() }, 0)
+                answer(
+                    "Playing from your saved soundspots (${shuffled.size} songs). Fill out the Taste Quiz in Settings for personalized picks.",
+                    shuffled,
+                    said
+                )
+            } else {
+                answer(
+                    "Take the quick Taste Quiz in Settings (genres & favorite artists) so I know what music to play for you.",
+                    emptyList(),
+                    said
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                assistant = it.assistant.copy(
+                    thinking = true, input = "", question = said, reply = null, hits = emptyList()
+                )
+            )
+        }
+        viewModelScope.launch {
+            val pickedQueries = queries.shuffled().take(3)
+            val seen = HashSet<String>()
+            val combined = ArrayList<AssistantHit>()
+            var failure: String? = null
+            for (q in pickedQueries) {
+                if (jellyfin.connected) {
+                    runCatching { withContext(Dispatchers.IO) { jellyfin.searchTracks(q) } }
+                        .getOrDefault(emptyList())
+                        .take(5)
+                        .forEach { track ->
+                            val key = track.url.ifBlank { "${track.title}|${track.artist}".lowercase() }
+                            if (seen.add(key)) {
+                                combined.add(
+                                    AssistantHit(
+                                        title = track.title,
+                                        artist = track.artist,
+                                        provider = MusicProvider.JELLYFIN,
+                                        detail = "Taste Quiz · $q",
+                                        url = track.url
+                                    )
+                                )
+                            }
+                        }
+                }
+                try {
+                    val yt = withContext(Dispatchers.IO) { youTubeMusic.searchTracks(q) }
+                    yt.take(6).forEach { track ->
+                        val key = track.url.ifBlank { "${track.title}|${track.artist}".lowercase() }
+                        if (seen.add(key)) {
+                            combined.add(
+                                AssistantHit(
+                                    title = track.title,
+                                    artist = track.artist,
+                                    provider = MusicProvider.YOUTUBE_MUSIC,
+                                    detail = "Taste Quiz · $q",
+                                    url = track.url
+                                )
+                            )
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (failure == null) failure = e.message
+                }
+            }
+            if (combined.isEmpty()) {
+                answer(
+                    failure ?: "Couldn't find playable songs for your Taste Quiz right now.",
+                    emptyList(),
+                    said
+                )
+                return@launch
+            }
+            val ranked = TasteAskRanker.rankHits(combined.shuffled(), profile)
+            hub.play(ranked.map { it.toQueueEntry() }, 0)
+            val labels = pickedQueries.joinToString(", ") { it.removeSuffix(" music") }
+            answer(
+                "Playing from your Taste Quiz ($labels) — ${ranked.size} ${if (ranked.size == 1) "song" else "songs"}.",
+                ranked,
+                said
+            )
+        }
+    }
+
     private fun playLocationMoodCommunityPlaylist(
         suggestion: mob5824.soundtrail.app.assistant.LocationMoodSuggestion,
         question: String
@@ -2117,25 +2235,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 notify(e.message ?: "That YouTube Music playlist could not be imported.")
             } finally {
                 _state.update { it.copy(playlistImporting = null) }
-            }
-        }
-    }
-
-    fun lookupSong(artist: String, title: String) {
-        if (_state.value.lookupSearching) return
-        if (artist.isBlank() || title.isBlank()) {
-            _state.update { it.copy(lookupError = "Enter both artist and song title.") }
-            return
-        }
-        _state.update { it.copy(lookupSearching = true, lookupResults = emptyList(), lookupError = null) }
-        viewModelScope.launch {
-            try {
-                val songs = audioDb.searchTracks(artist, title)
-                _state.update { it.copy(lookupResults = songs) }
-            } catch (e: Exception) {
-                _state.update { it.copy(lookupError = e.message ?: "Song lookup is unavailable.") }
-            } finally {
-                _state.update { it.copy(lookupSearching = false) }
             }
         }
     }

@@ -173,7 +173,6 @@ internal fun SoundtrailApp(
     onLocate: () -> Unit,
     onSearch: (String) -> Unit,
     onSelectSearchProvider: (MusicProvider) -> Unit,
-    onLookup: (String, String) -> Unit,
     onConnectJellyfin: (String, String, String) -> Unit,
     onDisconnectJellyfin: () -> Unit,
     onOpenJellyfin: () -> Unit,
@@ -652,10 +651,6 @@ internal fun SoundtrailApp(
                     onRequestSavePlaylist = { collection ->
                         pendingSavePlaylist = collection to null
                     },
-                    onLookup = onLookup,
-                    // TheAudioDB answers with words only, so a match starts a pin with the title
-                    // and artist filled in; the song itself is then chosen from the server.
-                    onSelectLookup = { draft = PinDraft(title = it.title, artist = it.artist) },
                     onSelectProvider = onSelectSearchProvider,
                     onSelectFilter = onSelectFilter,
                     onOpenCollection = onOpenCollection

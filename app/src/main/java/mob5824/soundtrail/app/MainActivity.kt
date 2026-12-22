@@ -56,6 +56,7 @@ import mob5824.soundtrail.app.ui.TrailActions
 import mob5824.soundtrail.app.voice.CarWakeWordService
 import mob5824.soundtrail.app.voice.VoiceErrors
 import mob5824.soundtrail.app.voice.VoiceInput
+import mob5824.soundtrail.app.voice.VoicePreset
 import mob5824.soundtrail.app.voice.VoiceSpeaker
 import mob5824.soundtrail.app.widget.SoundtrailWidgetProvider
 import java.text.SimpleDateFormat
@@ -151,8 +152,11 @@ class MainActivity : ComponentActivity() {
             // recognizer's lifetime, and the main thread both insist on. The view model only
             // holds the words.
             val voiceIn = remember { VoiceInput(this) }
-            val speaker = remember { VoiceSpeaker(this) }
+            val speaker = remember { VoiceSpeaker(this, VoicePreset.fromKey(state.assistant.voicePresetKey)) }
             var speakerReady by remember { mutableStateOf(false) }
+            LaunchedEffect(state.assistant.voicePresetKey) {
+                speaker.setVoicePreset(VoicePreset.fromKey(state.assistant.voicePresetKey))
+            }
             DisposableEffect(Unit) {
                 speaker.onAvailabilityChanged { ready -> speakerReady = ready }
                 onDispose {
@@ -401,7 +405,6 @@ class MainActivity : ComponentActivity() {
                     onLocate = onLocate,
                     onSearch = model::search,
                     onSelectSearchProvider = model::setSearchProvider,
-                    onLookup = model::lookupSong,
                     onConnectJellyfin = model::connectJellyfin,
                     onDisconnectJellyfin = model::disconnectJellyfin,
                     onOpenJellyfin = { if (!apps.openWeb(model.jellyfinServerUrl())) model.notify("No browser found.") },
@@ -496,6 +499,8 @@ class MainActivity : ComponentActivity() {
                         onAsk = { text -> model.ask(text) },
                         onMic = toggleMic,
                         onSetSpeakReplies = model::setAssistantSpeakReplies,
+                        onSelectVoicePreset = model::setAssistantVoicePreset,
+                        onPreviewVoicePreset = { key -> speaker.preview(VoicePreset.fromKey(key)) },
                         onPlayHit = model::playAssistantHit,
                         onToggleCarWakeWord = toggleCarWakeWord,
                         onPauseResumeCarWakeWord = { paused -> CarWakeWordService.setPaused(this@MainActivity, paused) },

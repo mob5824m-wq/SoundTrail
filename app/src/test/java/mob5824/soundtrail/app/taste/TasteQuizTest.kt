@@ -257,4 +257,29 @@ class TasteQuizTest {
         val capped = TasteQuiz.suggestArtists("a", limit = 4)
         assertTrue(capped.size <= 4)
     }
+
+    @Test fun `classic rock and christian genres exist, artist words auto-capitalize, and quiz builds play queries`() {
+        val ids = TasteQuiz.genres.map { it.id }.toSet()
+        assertTrue("classic-rock" in ids)
+        assertTrue("christian" in ids)
+
+        assertEquals("Led Zeppelin", TasteQuiz.capitalizeWords("led zeppelin"))
+        assertEquals("Chris Tomlin ", TasteQuiz.capitalizeWords("chris tomlin "))
+        assertEquals("Queen", TasteQuiz.cleanArtist("  queen  "))
+
+        val ans = TasteAnswers(
+            picked = mapOf("genres" to setOf("classic-rock", "christian")),
+            artists = listOf("led zeppelin")
+        )
+        val queries = TasteQuiz.buildTastePlayQueries(ans, TasteQuiz.profile(ans))
+        assertTrue("Led Zeppelin" in queries)
+        assertTrue(queries.any { it.contains("Classic rock", ignoreCase = true) })
+        assertTrue(queries.any { it.contains("Christian", ignoreCase = true) })
+
+        assertTrue(mob5824.soundtrail.app.assistant.AssistantParser.isGenericPlayMusic("play music"))
+        assertTrue(mob5824.soundtrail.app.assistant.AssistantParser.isGenericPlayMusic("Sound Trail play some music"))
+        assertTrue(mob5824.soundtrail.app.assistant.AssistantParser.isGenericPlayMusic("put on something good"))
+        assertFalse(mob5824.soundtrail.app.assistant.AssistantParser.isGenericPlayMusic("play Sunsets by The xx"))
+        assertFalse(mob5824.soundtrail.app.assistant.AssistantParser.isGenericPlayMusic("I'm going to church"))
+    }
 }

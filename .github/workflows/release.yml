@@ -120,6 +120,16 @@ jobs:
       # one) would put a broken listing on f-droid.org and nothing there would report it.
       # --write-missing-changelog fills the gap when no changelog was committed by hand;
       # an existing file always wins because it is left alone.
+      - name: Generate update-specific changelog from commits since last tag
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+          VERSION_CODE: ${{ steps.bump.outputs.version_code }}
+        run: |
+          set -eu
+          python3 .github/scripts/generate_release_notes.py \
+            --version "$VERSION" \
+            --version-code "$VERSION_CODE"
+
       - name: Check the F-Droid requirements for this version
         env:
           VERSION: ${{ steps.bump.outputs.version }}

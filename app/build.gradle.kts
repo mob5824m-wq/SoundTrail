@@ -28,6 +28,15 @@ android {
         targetSdk = 35
         versionCode = 31
         versionName = "2.0.2"
+        val changelogFile = rootProject.file("fastlane/metadata/android/en-US/changelogs/$versionCode.txt")
+        val changelogB64 = if (changelogFile.isFile) {
+            java.util.Base64.getEncoder().encodeToString(
+                changelogFile.readText(Charsets.UTF_8).toByteArray(Charsets.UTF_8)
+            )
+        } else {
+            ""
+        }
+        resValue("string", "release_changelog_b64", changelogB64)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

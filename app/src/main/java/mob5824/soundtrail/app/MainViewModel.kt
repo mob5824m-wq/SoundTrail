@@ -449,6 +449,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             },
             releaseNotes = run {
                 val identity = appUpdater.readInstalledIdentity()
+                val bundledChangelog = readBundledReleaseChangelog()
                 val hasExistingData = tasteStore.completed ||
                     pins.all().isNotEmpty() ||
                     playlists.all().isNotEmpty()
@@ -458,7 +459,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                     hasExistingData = hasExistingData
                 )
                 if (show) {
-                    ReleaseNotesPolicy.current(identity.versionCode, identity.versionName)
+                    ReleaseNotesPolicy.current(
+                        versionCode = identity.versionCode,
+                        versionName = identity.versionName,
+                        bundledChangelog = bundledChangelog
+                    )
                 } else {
                     if (appSettings.lastSeenVersionCode <= 0 && identity.versionCode > 0) {
                         appSettings.lastSeenVersionCode = identity.versionCode
@@ -467,7 +472,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 }
             },
             releaseNotesHistory = appUpdater.readInstalledIdentity().let { identity ->
-                ReleaseNotesPolicy.history(identity.versionCode, identity.versionName)
+                ReleaseNotesPolicy.history(
+                    currentVersionCode = identity.versionCode,
+                    currentVersionName = identity.versionName,
+                    bundledChangelog = readBundledReleaseChangelog()
+                )
             },
             taste = tasteStore.profile().let { saved ->
                 TasteUiState(
@@ -1117,10 +1126,18 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             it.copy(
                 releaseNotes = ReleaseNotesPolicy.current(
                     versionCode = update.installedVersionCode,
-                    versionName = update.installedVersionName
+                    versionName = update.installedVersionName,
+                    bundledChangelog = readBundledReleaseChangelog()
                 )
             )
         }
+    }
+
+    private fun readBundledReleaseChangelog(): String {
+        val encoded = runCatching {
+            getApplication<Application>().getString(R.string.release_changelog_b64)
+        }.getOrDefault("")
+        return ReleaseNotesPolicy.decodeBundledChangelog(encoded)
     }
 
     // ----- Ask: talking to the app, and the answer coming back -----

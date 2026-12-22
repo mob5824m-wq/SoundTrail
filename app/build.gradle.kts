@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -30,7 +32,7 @@ android {
         versionName = "2.0.2"
         val changelogFile = rootProject.file("fastlane/metadata/android/en-US/changelogs/$versionCode.txt")
         val changelogB64 = if (changelogFile.isFile) {
-            java.util.Base64.getEncoder().encodeToString(
+            Base64.getEncoder().encodeToString(
                 changelogFile.readText(Charsets.UTF_8).toByteArray(Charsets.UTF_8)
             )
         } else {

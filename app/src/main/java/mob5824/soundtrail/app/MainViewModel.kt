@@ -1269,6 +1269,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             }
             return
         }
+        if (AssistantParser.isGenericPlayMusic(said)) {
+            playFromTasteQuiz(said)
+            return
+        }
         val request = AssistantParser.parse(said)
         if (request == null) {
             answer("Say or type the song you would like to hear.", emptyList(), said)
@@ -1473,6 +1477,114 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
      * community playlist, tilted locally by the listener's saved Taste Quiz profile, and starts
      * playback immediately.
      */
+    /**
+     * Plays music directly from the listener's saved Taste Quiz answers (favorite artists, picked
+     * genres, and energy preference) when they ask generically to "play music".
+     */
+    private fun playFromTasteQuiz(said: String) {
+        val answers = tasteStore.answers()
+        val profile = tasteStore.profile()
+        val queries = TasteQuiz.buildTastePlayQueries(answers, profile)
+        if (queries.isEmpty()) {
+            val savedHits = _state.value.pins.map { pin ->
+                AssistantHit(
+                    title = pin.title,
+                    artist = pin.artist,
+                    provider = pin.provider,
+                    detail = pin.place,
+                    url = pin.url
+                )
+            }
+            if (savedHits.isNotEmpty()) {
+                val shuffled = savedHits.shuffled()
+                hub.play(shuffled.map { it.toQueueEntry() }, 0)
+                answer(
+                    "Playing from your saved soundspots (${shuffled.size} songs). Fill out the Taste Quiz in Settings for personalized picks.",
+                    shuffled,
+                    said
+                )
+            } else {
+                answer(
+                    "Take the quick Taste Quiz in Settings (genres & favorite artists) so I know what music to play for you.",
+                    emptyList(),
+                    said
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                assistant = it.assistant.copy(
+                    thinking = true, input = "", question = said, reply = null, hits = emptyList()
+                )
+            )
+        }
+        viewModelScope.launch {
+            val pickedQueries = queries.shuffled().take(3)
+            val seen = HashSet<String>()
+            val combined = ArrayList<AssistantHit>()
+            var failure: String? = null
+            for (q in pickedQueries) {
+                if (jellyfin.connected) {
+                    runCatching { withContext(Dispatchers.IO) { jellyfin.searchTracks(q) } }
+                        .getOrDefault(emptyList())
+                        .take(5)
+                        .forEach { track ->
+                            val key = track.url.ifBlank { "${track.title}|${track.artist}".lowercase() }
+                            if (seen.add(key)) {
+                                combined.add(
+                                    AssistantHit(
+                                        title = track.title,
+                                        artist = track.artist,
+                                        provider = MusicProvider.JELLYFIN,
+                                        detail = "Taste Quiz · $q",
+                                        url = track.url
+                                    )
+                                )
+                            }
+                        }
+                }
+                try {
+                    val yt = withContext(Dispatchers.IO) { youTubeMusic.searchTracks(q) }
+                    yt.take(6).forEach { track ->
+                        val key = track.url.ifBlank { "${track.title}|${track.artist}".lowercase() }
+                        if (seen.add(key)) {
+                            combined.add(
+                                AssistantHit(
+                                    title = track.title,
+                                    artist = track.artist,
+                                    provider = MusicProvider.YOUTUBE_MUSIC,
+                                    detail = "Taste Quiz · $q",
+                                    url = track.url
+                                )
+                            )
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (failure == null) failure = e.message
+                }
+            }
+            if (combined.isEmpty()) {
+                answer(
+                    failure ?: "Couldn't find playable songs for your Taste Quiz right now.",
+                    emptyList(),
+                    said
+                )
+                return@launch
+            }
+            val ranked = TasteAskRanker.rankHits(combined.shuffled(), profile)
+            hub.play(ranked.map { it.toQueueEntry() }, 0)
+            val labels = pickedQueries.joinToString(", ") { it.removeSuffix(" music") }
+            answer(
+                "Playing from your Taste Quiz ($labels) — ${ranked.size} ${if (ranked.size == 1) "song" else "songs"}.",
+                ranked,
+                said
+            )
+        }
+    }
+
     private fun playLocationMoodCommunityPlaylist(
         suggestion: mob5824.soundtrail.app.assistant.LocationMoodSuggestion,
         question: String

@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -240,7 +241,9 @@ internal fun TasteQuizScreen(
                 }
                 OutlinedTextField(
                     value = artistDraft,
-                    onValueChange = { artistDraft = it.take(TasteQuiz.MAX_ARTIST_LENGTH) },
+                    onValueChange = {
+                        artistDraft = TasteQuiz.capitalizeWords(it.take(TasteQuiz.MAX_ARTIST_LENGTH))
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     enabled = canAddMore,
@@ -251,7 +254,10 @@ internal fun TasteQuizScreen(
                         )
                     },
                     leadingIcon = { Icon(Icons.Rounded.Add, null) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Done
+                    ),
                     keyboardActions = KeyboardActions(onDone = { addArtist(artistDraft) })
                 )
                 // Anchored inline dropdown so picking a suggestion never steals keyboard focus

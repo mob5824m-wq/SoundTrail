@@ -121,6 +121,7 @@ internal object TasteQuiz {
         GenreOption("rnb", "R&B / soul", listOf("rnb", "soul"), 0.50 to 0.74),
         GenreOption("neosoul", "Neo-soul", listOf("rnb", "soul"), 0.42 to 0.70),
         GenreOption("rock", "Rock", listOf("rock"), 0.72 to 0.60),
+        GenreOption("classic-rock", "Classic rock", listOf("rock"), 0.70 to 0.66),
         GenreOption("indie", "Indie / alternative", listOf("rock"), 0.56 to 0.58),
         GenreOption("grunge", "Grunge / emo", listOf("rock", "punk"), 0.76 to 0.34),
         GenreOption("metal", "Metal", listOf("metal"), 0.92 to 0.32),
@@ -146,6 +147,7 @@ internal object TasteQuiz {
         GenreOption("country", "Country", listOf("country"), 0.45 to 0.60),
         GenreOption("reggae", "Reggae", listOf("reggae"), 0.50 to 0.75),
         GenreOption("dancehall", "Dancehall / dub", listOf("reggae", "dance"), 0.74 to 0.80),
+        GenreOption("christian", "Christian / worship", listOf("soul", "acoustic"), 0.56 to 0.86),
         GenreOption("gospel", "Gospel / choir", listOf("soul"), 0.62 to 0.86),
         GenreOption("kpop", "K-pop", listOf("anime", "pop"), 0.80 to 0.84),
         GenreOption("anime", "Anime / J-pop", listOf("anime"), 0.60 to 0.70),
@@ -242,6 +244,14 @@ internal object TasteQuiz {
         "EVE", "Fujii Kaze", "IVE", "Kenshi Yonezu", "LE SSERAFIM",
         "LiSA", "NewJeans", "Official HIGE DANdism", "RADWIMPS", "SEVENTEEN",
         "Stray Kids", "TWICE", "Utada Hikaru", "YOASOBI", "Yorushika",
+        // Classic rock
+        "AC/DC", "Boston", "Creedence Clearwater Revival", "Eagles", "Fleetwood Mac",
+        "Journey", "Led Zeppelin", "Lynyrd Skynyrd", "Pink Floyd", "Queen",
+        "The Beatles", "The Rolling Stones", "Tom Petty",
+        // Christian / Worship
+        "Brandon Lake", "Casting Crowns", "Chris Tomlin", "Elevation Worship",
+        "for KING & COUNTRY", "Hillsong Worship", "Lauren Daigle", "Maverick City Music",
+        "MercyMe", "Phil Wickham",
         // Art pop / Experimental
         "Björk", "FKA twigs", "Kate Bush", "Portishead"
     ).distinctBy { it.lowercase() }
@@ -319,10 +329,58 @@ internal object TasteQuiz {
      * A blank name is dropped rather than stored, because an empty row in a profile is noise that
      * later looks like a preference the listener never expressed.
      */
-    fun cleanArtist(raw: String): String? = raw.trim()
-        .replace(Regex("\\s+"), " ")
-        .take(MAX_ARTIST_LENGTH)
-        .takeIf { it.isNotBlank() }
+    /**
+     * Auto-uppercases the first letter of each word while preserving spaces as the listener types
+     * an artist name (e.g. "led zeppelin" -> "Led Zeppelin", "chris " -> "Chris ").
+     */
+    fun capitalizeWords(raw: String): String {
+        if (raw.isEmpty()) return raw
+        val out = StringBuilder(raw.length)
+        var startOfWord = true
+        for (ch in raw) {
+            if (ch.isWhitespace() || ch == '-' || ch == '/') {
+                out.append(ch)
+                startOfWord = true
+            } else if (startOfWord) {
+                out.append(ch.uppercaseChar())
+                startOfWord = false
+            } else {
+                out.append(ch)
+            }
+        }
+        return out.toString()
+    }
+
+    /**
+     * Builds search queries directly from the listener's saved Taste Quiz answers (favorite
+     * artists, picked genres, and energy preference) for generic "play music" requests.
+     */
+    fun buildTastePlayQueries(answers: TasteAnswers, profile: TasteProfile?): List<String> {
+        val queries = LinkedHashSet<String>()
+        answers.artists.mapNotNull(::cleanArtist).forEach { queries.add(it) }
+        val genreById = genres.associateBy { it.id }
+        answers.ids("genres").forEach { id ->
+            val label = genreById[id]?.label ?: return@forEach
+            // Use the primary genre phrase cleanly (e.g. "Christian / worship" -> "Christian worship music").
+            val clean = label.replace("/", " ").replace(Regex("\\s+"), " ").trim()
+            queries.add("$clean music")
+        }
+        if (queries.isEmpty() && profile != null) {
+            profile.artists.mapNotNull(::cleanArtist).forEach { queries.add(it) }
+            profile.tags.take(3).forEach { tag -> queries.add("$tag music") }
+            if (queries.isEmpty()) {
+                when {
+                    (profile.energyBias ?: 0.0) <= -0.25 -> queries.add("chill relaxing music")
+                    (profile.energyBias ?: 0.0) >= 0.25 -> queries.add("upbeat energetic hits")
+                }
+            }
+        }
+        return queries.toList()
+    }
+
+    fun cleanArtist(raw: String): String? = capitalizeWords(
+        raw.trim().replace(Regex("\\s+"), " ").take(MAX_ARTIST_LENGTH)
+    ).takeIf { it.isNotBlank() }
 
     /**
      * Matching artist suggestions for the onboarding dropdown as the listener types.

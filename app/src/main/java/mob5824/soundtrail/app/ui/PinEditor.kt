@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -520,8 +521,12 @@ internal fun PinEditor(
                 )
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
-                    artist, { artist = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Artist (optional)") }
+                    artist,
+                    { artist = mob5824.soundtrail.app.taste.TasteQuiz.capitalizeWords(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Artist (optional)") },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
                 )
             }
 

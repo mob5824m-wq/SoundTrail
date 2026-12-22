@@ -61,8 +61,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.StateFlow
-import mob5824.soundtrail.app.integrations.LyricsDocument
-import mob5824.soundtrail.app.integrations.LyricsParser
 import mob5824.soundtrail.app.integrations.MusicProvider
 import mob5824.soundtrail.app.playback.NowPlaying
 import mob5824.soundtrail.app.playback.QueueState
@@ -71,14 +69,8 @@ import mob5824.soundtrail.app.playback.SleepTimerMath
 import mob5824.soundtrail.app.playback.SleepTimerState
 import java.util.Locale
 
-private enum class SheetTab(val label: String) {
-    QUEUE("Up Next"),
-    LYRICS("Lyrics")
-}
-
 /**
- * All transport, queue, pin, sleep-timer, and lyrics callbacks driven by the expandable
- * Now-Playing sheet.
+ * All transport, queue, pin, and sleep-timer callbacks driven by the expandable Now-Playing sheet.
  */
 internal data class PlayerSheetActions(
     val queueState: StateFlow<QueueState>,
@@ -93,16 +85,13 @@ internal data class PlayerSheetActions(
     val onMoveItem: (Int, Int) -> Unit,
     val onRemoveItem: (Int) -> Unit,
     val onPinCurrentSong: () -> Unit,
-    val onOpenSleepTimer: () -> Unit,
-    val onlineLyricsEnabled: Boolean,
-    val onEnableOnlineLyrics: (Boolean) -> Unit,
-    val loadLyrics: suspend (NowPlaying) -> LyricsDocument?
+    val onOpenSleepTimer: () -> Unit
 )
 
 /**
  * Full-screen expandable Now-Playing sheet opened by tapping [NowPlayingBar]: draggable seek
  * scrubber, Previous / Play / Next, Shuffle, Repeat (Off / All / One), 1-tap Pin Current Song,
- * Sleep Timer, reorderable Up Next queue, and live synced Lyrics.
+ * Sleep Timer, and reorderable Up Next queue.
  */
 @Composable
 internal fun NowPlayingSheet(
@@ -121,23 +110,8 @@ internal fun NowPlayingSheet(
     }
     if (active == null) return
 
-    var tab by rememberSaveable { mutableStateOf(SheetTab.QUEUE) }
     var scrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
-
-    var lyricsDoc by remember(active.itemId, actions.onlineLyricsEnabled) {
-        mutableStateOf<LyricsDocument?>(null)
-    }
-    var lyricsLoading by remember(active.itemId, actions.onlineLyricsEnabled) {
-        mutableStateOf(false)
-    }
-
-    LaunchedEffect(active.itemId, active.title, active.artist, actions.onlineLyricsEnabled, tab) {
-        if (tab != SheetTab.LYRICS) return@LaunchedEffect
-        lyricsLoading = true
-        lyricsDoc = runCatching { actions.loadLyrics(active) }.getOrNull()
-        lyricsLoading = false
-    }
 
     val accent = when (active.provider) {
         MusicProvider.JELLYFIN -> Palette.jellyfin
@@ -390,58 +364,19 @@ internal fun NowPlayingSheet(
         }
 
         Spacer(Modifier.height(12.dp))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(Palette.surface)
-                .border(1.dp, Palette.border, RoundedCornerShape(14.dp))
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            SheetTab.entries.forEach { entry ->
-                val selected = tab == entry
-                val countSuffix = if (entry == SheetTab.QUEUE && queue.entries.isNotEmpty()) {
-                    " (${queue.entries.size})"
-                } else ""
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (selected) Palette.primary else Color.Transparent)
-                        .clickable { tab = entry }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        entry.label + countSuffix,
-                        color = if (selected) Palette.background else Palette.secondary,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-        when (tab) {
-            SheetTab.QUEUE -> QueuePane(
-                queue = queue,
-                onJump = actions.onJumpToIndex,
-                onMove = actions.onMoveItem,
-                onRemove = actions.onRemoveItem,
-                modifier = Modifier.weight(1f).fillMaxWidth()
-            )
-            SheetTab.LYRICS -> LyricsPane(
-                nowPlaying = active,
-                document = lyricsDoc,
-                loading = lyricsLoading,
-                onlineEnabled = actions.onlineLyricsEnabled,
-                onEnableOnline = { actions.onEnableOnlineLyrics(true) },
-                onSeekTo = actions.onSeekTo,
-                modifier = Modifier.weight(1f).fillMaxWidth()
-            )
-        }
+        Text(
+            if (queue.entries.isNotEmpty()) "Up Next (${queue.entries.size})" else "Up Next",
+            style = MaterialTheme.typography.titleSmall,
+            color = Palette.secondary
+        )
+        Spacer(Modifier.height(8.dp))
+        QueuePane(
+            queue = queue,
+            onJump = actions.onJumpToIndex,
+            onMove = actions.onMoveItem,
+            onRemove = actions.onRemoveItem,
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        )
         Spacer(Modifier.height(10.dp))
     }
 }
@@ -583,164 +518,6 @@ private fun QueuePane(
                         contentDescription = "Remove ${entry.title} from queue",
                         tint = Palette.muted,
                         modifier = Modifier.size(17.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LyricsPane(
-    nowPlaying: NowPlaying,
-    document: LyricsDocument?,
-    loading: Boolean,
-    onlineEnabled: Boolean,
-    onEnableOnline: () -> Unit,
-    onSeekTo: (Long) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val shape = RoundedCornerShape(16.dp)
-    Box(
-        modifier
-            .clip(shape)
-            .background(Palette.surface)
-            .border(1.dp, Palette.border.copy(alpha = .45f), shape)
-            .padding(14.dp)
-    ) {
-        when {
-            loading -> {
-                Row(
-                    Modifier.align(Alignment.Center),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Looking up lyrics…", color = Palette.secondary)
-                }
-            }
-            document == null || !document.hasContent -> {
-                Column(
-                    Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = Palette.lilac,
-                        modifier = Modifier.size(28.dp)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    if (!onlineEnabled) {
-                        Text(
-                            "No offline embedded lyrics",
-                            style = MaterialTheme.typography.titleMedium,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Online synced lyrics (LRCLIB — free, open database, no account) are off " +
-                                "by default so track titles stay on your phone unless you switch them on.",
-                            color = Palette.secondary,
-                            style = MaterialTheme.typography.bodySmall,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        TextButton(onClick = onEnableOnline) {
-                            Text("Turn on LRCLIB synced lyrics", color = Palette.primary)
-                        }
-                    } else {
-                        Text(
-                            "No lyrics found for “${nowPlaying.title}”",
-                            style = MaterialTheme.typography.titleMedium,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Checked local audio tags and LRCLIB.",
-                            color = Palette.secondary,
-                            style = MaterialTheme.typography.bodySmall,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-            document.instrumental -> {
-                Column(
-                    Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text("Instrumental track", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Source: ${document.source.label}",
-                        color = Palette.muted,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
-            document.isSynced -> {
-                val activeIndex = LyricsParser.activeLineIndex(document.lines, nowPlaying.positionMs)
-                val listState = rememberLazyListState()
-                LaunchedEffect(activeIndex) {
-                    if (activeIndex >= 0) {
-                        val target = (activeIndex - 2).coerceAtLeast(0)
-                        runCatching { listState.animateScrollToItem(target) }
-                    }
-                }
-                Column(Modifier.fillMaxSize()) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        itemsIndexed(document.lines) { idx, line ->
-                            val isCurrent = idx == activeIndex
-                            val isPast = activeIndex >= 0 && idx < activeIndex
-                            val textColor = when {
-                                isCurrent -> Palette.primary
-                                isPast -> Palette.muted
-                                else -> Palette.secondary
-                            }
-                            Text(
-                                text = line.text.ifBlank { "♪" },
-                                color = textColor,
-                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                style = if (isCurrent) {
-                                    MaterialTheme.typography.titleMedium
-                                } else {
-                                    MaterialTheme.typography.bodyMedium
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onSeekTo(line.timeMs) }
-                                    .padding(vertical = 4.dp, horizontal = 6.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Synced lyrics · ${document.source.label} · Tap any line to jump",
-                        color = Palette.muted,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
-            else -> {
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                ) {
-                    Text(
-                        document.plainText,
-                        color = Palette.text,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Plain lyrics · ${document.source.label}",
-                        color = Palette.muted,
-                        style = MaterialTheme.typography.labelSmall
                     )
                 }
             }

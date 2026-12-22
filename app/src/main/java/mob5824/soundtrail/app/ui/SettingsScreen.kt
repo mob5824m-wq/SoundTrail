@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.VolumeOff
@@ -157,7 +158,8 @@ internal fun SettingsScreen(
     onSetAppTheme: (AppTheme) -> Unit = {},
     onSetChristmasSnowfall: (Boolean) -> Unit = {},
     onOpenReleaseNotes: () -> Unit = {},
-    onSetOnlineLyricsEnabled: (Boolean) -> Unit = {},
+    batteryUnrestricted: Boolean = false,
+    onOpenBatterySettings: () -> Unit = {},
     onSetPinArrivalAlerts: (Boolean) -> Unit = {},
     onTogglePinAutoPlay: (String) -> Unit = {},
     onSaveHomePlace: (GeoPoint, String, Double) -> Boolean = { _, _, _ -> false },
@@ -252,11 +254,6 @@ internal fun SettingsScreen(
                 onToggleSnowfall = onSetChristmasSnowfall
             )
             Spacer(Modifier.height(10.dp))
-            LyricsSettingsCard(
-                onlineLyricsEnabled = state.onlineLyricsEnabled,
-                onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled
-            )
-            Spacer(Modifier.height(10.dp))
             TasteCard(
                 state = state,
                 onOpenQuiz = onOpenTasteQuiz,
@@ -312,6 +309,11 @@ internal fun SettingsScreen(
             SectionHeading("Places, voice & automations")
             Spacer(Modifier.height(10.dp))
             VoiceSettingsCard(state = state, assistant = assistant)
+            Spacer(Modifier.height(10.dp))
+            BackgroundBatterySettingsCard(
+                unrestricted = batteryUnrestricted,
+                onOpenSettings = onOpenBatterySettings
+            )
             Spacer(Modifier.height(10.dp))
             HomeSettingsCard(
                 state = state,
@@ -1467,44 +1469,45 @@ private fun PlayHistorySettingsCard(
 }
 
 @Composable
-private fun LyricsSettingsCard(
-    onlineLyricsEnabled: Boolean,
-    onSetOnlineLyricsEnabled: (Boolean) -> Unit
+private fun BackgroundBatterySettingsCard(
+    unrestricted: Boolean,
+    onOpenSettings: () -> Unit
 ) {
     SurfaceCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
                     .size(43.dp)
-                    .background(Palette.lilac.copy(alpha = .16f), CircleShape),
+                    .background(Palette.primary.copy(alpha = .16f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.MusicNote, null, tint = Palette.lilac)
+                Icon(Icons.Rounded.Settings, null, tint = Palette.primary)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Synced lyrics", style = MaterialTheme.typography.titleLarge)
+                Text("Background battery usage", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    if (onlineLyricsEnabled) "Local tags + LRCLIB over HTTPS"
-                    else "Offline embedded audio tags only",
-                    color = if (onlineLyricsEnabled) Palette.primary else Palette.secondary,
+                    if (unrestricted) "Unrestricted · background playback & GPS Watch allowed"
+                    else "Optimized · tap to set Unrestricted for background use",
+                    color = if (unrestricted) Palette.primary else Palette.secondary,
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
-            Switch(
-                checked = onlineLyricsEnabled,
-                onCheckedChange = onSetOnlineLyricsEnabled
-            )
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "Embedded lyrics inside attached or downloaded audio files always work offline with " +
-                "no network traffic. Turning this on fetches time-synced .lrc lines over HTTPS " +
-                "from LRCLIB (free, MIT-licensed open database, no account or API key) when you " +
-                "open the Lyrics tab in the expanded player.",
+            "Soundtrail runs without a persistent notification (notifications only ask if you want to play). " +
+                "Go to Settings → Apps → Soundtrail → App battery usage (or Battery) → Allow background use / Unrestricted.",
             color = Palette.muted,
             style = MaterialTheme.typography.labelMedium
         )
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = onOpenSettings) {
+            Text(
+                if (unrestricted) "Review Android battery settings" else "Open App battery settings",
+                color = Palette.primary
+            )
+        }
     }
 }
 

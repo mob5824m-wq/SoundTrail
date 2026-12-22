@@ -81,9 +81,11 @@ class LocationWatchService : Service() {
         val walkAdvances = _walkAdvances.asSharedFlow()
 
         fun start(context: Context) {
-            context.startForegroundService(
-                Intent(context, LocationWatchService::class.java).setAction(ACTION_START)
-            )
+            runCatching {
+                context.startService(
+                    Intent(context, LocationWatchService::class.java).setAction(ACTION_START)
+                )
+            }
         }
 
         fun stop(context: Context) {
@@ -323,10 +325,11 @@ class LocationWatchService : Service() {
             }
 
     private fun startInForeground() {
-        val notification = buildWatchNotification("Place arrival prompts and playlist triggers are active.")
-        ServiceCompat.startForeground(
-            this, WATCH_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-        )
+        // Run silently in the background (with Unrestricted battery usage) without a persistent
+        // watching notification; notifications are posted only when asking whether to play.
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.cancel(WATCH_NOTIFICATION_ID)
+        }
     }
 
     private fun registerUpdates() {
@@ -401,9 +404,10 @@ class LocationWatchService : Service() {
         rules.markFired(rule.id, now)
         if (alreadyPlayingPlaylist) return
         if (rule.autoPlay && playableEntries.isNotEmpty()) {
-            hub.play(playableEntries, 0)
+            hub.playWithFade(playableEntries, 0)
+        } else {
+            notifyTrigger(rule, playlist.name, home, timeOnlyAtHome)
         }
-        notifyTrigger(rule, playlist.name, home, timeOnlyAtHome)
     }
 
     private fun evaluatePinArrivals(
@@ -440,8 +444,9 @@ class LocationWatchService : Service() {
             arrivalState.markFired(decision.clusterPinIds, now)
             if (decision.autoPlay) {
                 hub.playWithFade(decision.entries, 0)
+            } else {
+                postArrivalNotification(this, decision)
             }
-            postArrivalNotification(this, decision)
             return
         }
 
@@ -460,23 +465,6 @@ class LocationWatchService : Service() {
             legTrigger.entries.any { it.mediaId in activeIds }
         if (!alreadyPlayingLeg) {
             hub.playWithFade(legTrigger.entries, 0)
-            val fromLabel = legTrigger.fromPin.place.takeIf {
-                it.isNotBlank() && !it.equals("Somewhere special", ignoreCase = true)
-            } ?: legTrigger.fromPin.title
-            val toLabel = legTrigger.toPin.place.takeIf {
-                it.isNotBlank() && !it.equals("Somewhere special", ignoreCase = true)
-            } ?: legTrigger.toPin.title
-            val notification = NotificationCompat.Builder(this, ARRIVAL_AUTO_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_soundtrail_notification)
-                .setContentTitle("On trail \u201C${legTrigger.trail.name}\u201D")
-                .setContentText("Playing \u201C${legTrigger.playlist.name}\u201D between $fromLabel and $toLabel.")
-                .setContentIntent(openListsIntent())
-                .setAutoCancel(true)
-                .build()
-            runCatching {
-                getSystemService(NotificationManager::class.java)
-                    ?.notify(arrivalNotificationId("leg:${legTrigger.trail.id}:${legTrigger.fromPin.id}"), notification)
-            }
         }
     }
 
@@ -508,12 +496,6 @@ class LocationWatchService : Service() {
             nextIdx
         } else {
             currentIdx
-        }
-        val progress = SoundTrailLogic.progress(trail, stops, effectiveIdx, point)
-        val watchLine = "Walk Mode · ${trail.name}: ${progress.summaryLine(handsFreeGps = true)}"
-        runCatching {
-            getSystemService(NotificationManager::class.java)
-                ?.notify(WATCH_NOTIFICATION_ID, buildWatchNotification(watchLine))
         }
     }
 

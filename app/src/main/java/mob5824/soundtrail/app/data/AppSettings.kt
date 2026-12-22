@@ -21,7 +21,6 @@ internal object AppSettingsPolicy {
     const val PREF_HOME_LABEL = "home_label"
     const val PREF_HOME_RADIUS_M = "home_radius_m"
     const val PREF_TIME_RULES_ONLY_AT_HOME = "time_rules_only_at_home"
-    const val PREF_ONLINE_LYRICS_ENABLED = "online_lyrics_enabled"
     const val PREF_CAR_AUTO_START_WAKE_WORD = "car_auto_start_wake_word"
     const val PREF_AUTO_CHECK_UPDATES = "auto_check_updates"
     const val PREF_AUTO_DOWNLOAD_UPDATES = "auto_download_updates"
@@ -39,7 +38,6 @@ internal object AppSettingsPolicy {
     const val DEFAULT_SPEAK_REPLIES = true
     const val DEFAULT_PIN_ARRIVAL_ALERTS = true
     const val DEFAULT_TIME_RULES_ONLY_AT_HOME = false
-    const val DEFAULT_ONLINE_LYRICS_ENABLED = false
     const val DEFAULT_CAR_AUTO_START_WAKE_WORD = false
     const val DEFAULT_AUTO_CHECK_UPDATES = true
     const val DEFAULT_AUTO_DOWNLOAD_UPDATES = true
@@ -216,15 +214,6 @@ internal class AppSettingsStore(context: Context) {
         )
         set(value) {
             prefs.edit().putBoolean(AppSettingsPolicy.PREF_TIME_RULES_ONLY_AT_HOME, value).apply()
-        }
-
-    var onlineLyricsEnabled: Boolean
-        get() = prefs.getBoolean(
-            AppSettingsPolicy.PREF_ONLINE_LYRICS_ENABLED,
-            AppSettingsPolicy.DEFAULT_ONLINE_LYRICS_ENABLED
-        )
-        set(value) {
-            prefs.edit().putBoolean(AppSettingsPolicy.PREF_ONLINE_LYRICS_ENABLED, value).apply()
         }
 
     var christmasThemeEnabled: Boolean

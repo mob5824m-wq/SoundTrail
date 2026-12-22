@@ -70,8 +70,6 @@ import mob5824.soundtrail.app.integrations.YouTubeMusicService
 import mob5824.soundtrail.app.integrations.MusicLink
 import mob5824.soundtrail.app.integrations.CoverArtLoader
 import mob5824.soundtrail.app.integrations.CoverArtPolicy
-import mob5824.soundtrail.app.integrations.LyricsDocument
-import mob5824.soundtrail.app.integrations.LyricsRepository
 import mob5824.soundtrail.app.integrations.MusicLinkParser
 import mob5824.soundtrail.app.integrations.MusicProvider
 import mob5824.soundtrail.app.integrations.MusicSearchFilter
@@ -223,8 +221,6 @@ internal data class AppState(
     val listenBrainzStatus: String = "",
     /** True when album cover images should be loaded and shown across lists and playback. */
     val showAlbumCovers: Boolean = CoverArtPolicy.DEFAULT_SHOW_ALBUM_COVERS,
-    /** True when time-synced lyrics may be looked up over HTTPS from LRCLIB (off by default). */
-    val onlineLyricsEnabled: Boolean = AppSettingsPolicy.DEFAULT_ONLINE_LYRICS_ENABLED,
     /** Which InnerTube stream client to try first for YouTube Music ("auto" or a client key). */
     val youTubePreferredClient: String = AppSettingsPolicy.DEFAULT_YOUTUBE_CLIENT,
     /** True when arriving at a pin should send a playlist prompt (or auto-play if pre-approved). */
@@ -375,7 +371,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private val coverArt = CoverArtLoader.shared(application)
     private val appSettings = AppSettingsStore(application)
     private val appUpdater = AppUpdateManager(application)
-    private val lyrics = LyricsRepository(files)
 
     /**
      * The app's one player, shared with [mob5824.soundtrail.app.playback.PlaybackService] so
@@ -424,7 +419,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             listenBrainzError = scrobbles.lastError.ifBlank { scrobbles.nowPlayingError },
             listenBrainzStatus = scrobbles.currentTrackStatusMessage(),
             showAlbumCovers = coverArt.enabled.value,
-            onlineLyricsEnabled = appSettings.onlineLyricsEnabled,
             youTubePreferredClient = AppSettingsPolicy.normalizeYouTubeClient(youTubeMusic.preferredClient()),
             pinArrivalAlerts = appSettings.pinArrivalAlerts,
             homePlace = appSettings.homePlace,
@@ -3659,31 +3653,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val normalized = AppSettingsPolicy.normalizeYouTubeClient(clientKey)
         youTubeMusic.setPreferredClient(normalized)
         _state.update { it.copy(youTubePreferredClient = normalized) }
-    }
-
-    fun setOnlineLyricsEnabled(enabled: Boolean) {
-        appSettings.onlineLyricsEnabled = enabled
-        if (!enabled) {
-            lyrics.evictOnlineCache()
-        }
-        _state.update { it.copy(onlineLyricsEnabled = enabled) }
-        notify(
-            if (enabled) "Synced lyrics (LRCLIB) turned on."
-            else "Online lyrics turned off. Embedded local audio lyrics still work offline."
-        )
-    }
-
-    suspend fun resolveLyrics(nowPlaying: NowPlaying): LyricsDocument? {
-        recordAppMetric(AppMetricKey.LYRICS_OPENED)
-        val localFile = nowPlaying.coverLocalFile ?: hub.currentEntry()?.localFile
-        return lyrics.resolve(
-            itemId = nowPlaying.itemId,
-            title = nowPlaying.title,
-            artist = nowPlaying.artist,
-            durationMs = nowPlaying.durationMs,
-            localFileName = localFile,
-            onlineEnabled = _state.value.onlineLyricsEnabled
-        )
     }
 
     // ----- Self-update & Play-Store-style cryptographic APK verification -----

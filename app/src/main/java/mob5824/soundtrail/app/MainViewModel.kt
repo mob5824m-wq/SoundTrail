@@ -58,7 +58,6 @@ import mob5824.soundtrail.app.data.TrailLeg
 import mob5824.soundtrail.app.data.TrailStore
 import mob5824.soundtrail.app.integrations.AddressGeocoder
 import mob5824.soundtrail.app.integrations.AddressMatch
-import mob5824.soundtrail.app.integrations.AudioDbService
 import mob5824.soundtrail.app.integrations.DeviceApps
 import mob5824.soundtrail.app.integrations.JellyfinCollection
 import mob5824.soundtrail.app.integrations.JellyfinRef
@@ -73,7 +72,6 @@ import mob5824.soundtrail.app.integrations.CoverArtPolicy
 import mob5824.soundtrail.app.integrations.MusicLinkParser
 import mob5824.soundtrail.app.integrations.MusicProvider
 import mob5824.soundtrail.app.integrations.MusicSearchFilter
-import mob5824.soundtrail.app.integrations.SongInfo
 import mob5824.soundtrail.app.assistant.AssistantAnswer
 import mob5824.soundtrail.app.assistant.AssistantHit
 import mob5824.soundtrail.app.assistant.AssistantLibrary
@@ -158,9 +156,6 @@ internal data class AppState(
     val previewPlaylistTracks: List<TrackResult> = emptyList(),
     val previewPlaylistLoading: Boolean = false,
     val previewPlaylistError: String? = null,
-    val lookupSearching: Boolean = false,
-    val lookupResults: List<SongInfo> = emptyList(),
-    val lookupError: String? = null,
     val playlists: List<mob5824.soundtrail.app.data.Playlist> = emptyList(),
     val trails: List<SoundTrail> = emptyList(),
     val activeTrailId: String? = null,
@@ -349,7 +344,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private val jellyfin = JellyfinService(application)
     private val youTubeMusic = YouTubeMusicService(application)
     private val scrobbles = ScrobbleManager.get(application)
-    private val audioDb = AudioDbService()
     private val locationReader = DeviceLocation(application)
     private val apps = DeviceApps(application)
     private val cloudSync = CloudSyncService(application, pins, playlists, automations, files)
@@ -2229,25 +2223,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 notify(e.message ?: "That YouTube Music playlist could not be imported.")
             } finally {
                 _state.update { it.copy(playlistImporting = null) }
-            }
-        }
-    }
-
-    fun lookupSong(artist: String, title: String) {
-        if (_state.value.lookupSearching) return
-        if (artist.isBlank() || title.isBlank()) {
-            _state.update { it.copy(lookupError = "Enter both artist and song title.") }
-            return
-        }
-        _state.update { it.copy(lookupSearching = true, lookupResults = emptyList(), lookupError = null) }
-        viewModelScope.launch {
-            try {
-                val songs = audioDb.searchTracks(artist, title)
-                _state.update { it.copy(lookupResults = songs) }
-            } catch (e: Exception) {
-                _state.update { it.copy(lookupError = e.message ?: "Song lookup is unavailable.") }
-            } finally {
-                _state.update { it.copy(lookupSearching = false) }
             }
         }
     }

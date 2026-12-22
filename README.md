@@ -31,7 +31,6 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 | **Local audio** | Attach audio files you own (`♪`) into private app storage for fully offline playback. Never cloud-synced or backed up. |
 | **Map tiles (OpenFreeMap / VersaTiles)** | Draws OpenStreetMap vector tiles fetched over HTTPS from [OpenFreeMap](https://openfreemap.org/) (`https://tiles.openfreemap.org/planet`, MIT, no API key) with automatic failover to [VersaTiles](https://versatiles.org/) (`https://tiles.versatiles.org/tiles/osm/tiles.json`, CC0/MIT), cached in memory. Requests carry only public `{z}/{x}/{y}` tile coordinates — pin coordinates stay strictly on-device. |
 | **Address search (Photon / Nominatim)** | Optional, free, no API key. When you type an address or place name in the pin editor, resolves coordinates over HTTPS via OpenStreetMap's [Photon](https://photon.komoot.io/) (Apache-2.0) with fallback to [Nominatim](https://nominatim.openstreetmap.org/) (GPLv2). Sends only the typed query text — never device GPS or saved pins. |
-| **Song lookup (TheAudioDB)** | Optional, free, no account. Looks up artist + title metadata (album, genre/mood tags) for prefilling pins or tagging untagged songs in mood mixes. |
 | **Cloud sync (optional)** | End-to-end encrypted (AES-256-GCM) two-way sync for pins, playlists, and automations using a user-held 256-bit recovery key, with per-device session management, automatic near-expiry session renewal, and password rotation. Points to `https://soundtrail.duckdns.org` by default or any self-hosted instance (`server/`). An optional **Share anonymous app usage counts** switch (**off by default** in **Settings → Sync & Data**) sends only allowlisted feature counters without account tokens, song titles, coordinates, or quiz answers to `POST /v1/analytics` on the configured sync server. HTTPS only. |
 | **ListenBrainz (optional)** | Off by default. Paste your user token in **Settings → ListenBrainz** to submit finished listens (50% or 4 min) and optional `playing_now` updates, with an offline retry queue and rate-limit backoff. |
 | **App updates (GitHub Releases)** | **On by default for direct/GitHub installs** (automatically disabled when installed from F-Droid or another store, and toggleable anytime in **Settings → App updates & verification**). Queries `api.github.com` / GitHub's HTTPS release CDN over `Http.kt` (allowlisted hosts only), verifies `soundtrail-release-manifest.json`, monotonic `versionCode`, byte length, SHA-256 digest, and the APK's X.509 v2/v3 signing certificate before handing the package to Android's `PackageInstaller`. |
@@ -53,7 +52,7 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 
 | Permission | Why it's needed |
 | --- | --- |
-| `INTERNET` | YouTube Music, your Jellyfin server, OpenFreeMap/VersaTiles vector map tiles, optional cloud sync, ListenBrainz, or TheAudioDB |
+| `INTERNET` | YouTube Music, your Jellyfin server, OpenFreeMap/VersaTiles vector map tiles, optional cloud sync, or ListenBrainz |
 | `ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION` | Dropping pins at your location, distance sorting, Walk Mode, and opt-in automations |
 | `FOREGROUND_SERVICE_LOCATION` | Visible persistent notification while the opt-in automation watch is enabled |
 | `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Background audio playback with notification, lockscreen, Bluetooth, and car controls |
@@ -172,4 +171,4 @@ JVM tests cover music-link parsing, YouTube Music InnerTube playback & playlist 
 
 **Brand Kit:** [`brand/`](brand/README.md) (SVG marks, wordmarks, feature banner, WCAG color tokens, and offline style sheet)
 
-**References:** [Jellyfin API](https://api.jellyfin.org/) · [TheAudioDB](https://www.theaudiodb.com/free_music_api) · [LRCLIB](https://lrclib.net/) · [OpenStreetMap](https://www.openstreetmap.org/copyright) · [OpenFreeMap](https://openfreemap.org/) · [VersaTiles](https://versatiles.org/) · [ListenBrainz](https://listenbrainz.org/)
+**References:** [Jellyfin API](https://api.jellyfin.org/) · [OpenStreetMap](https://www.openstreetmap.org/copyright) · [OpenFreeMap](https://openfreemap.org/) · [VersaTiles](https://versatiles.org/) · [ListenBrainz](https://listenbrainz.org/)

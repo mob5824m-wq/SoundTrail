@@ -78,7 +78,6 @@ import mob5824.soundtrail.app.integrations.JellyfinCollection
 import mob5824.soundtrail.app.integrations.JellyfinRef
 import mob5824.soundtrail.app.integrations.MusicProvider
 import mob5824.soundtrail.app.integrations.MusicSearchFilter
-import mob5824.soundtrail.app.integrations.SongInfo
 import mob5824.soundtrail.app.integrations.TrackResult
 import mob5824.soundtrail.app.integrations.YouTubeMusicCollection
 import mob5824.soundtrail.app.data.AppSettingsPolicy
@@ -95,24 +94,14 @@ internal fun MusicSearchScreen(
     onQueueTrack: (TrackResult) -> Unit = {},
     communityPlaylists: CommunityPlaylistActions,
     onRequestSavePlaylist: (YouTubeMusicCollection) -> Unit,
-    onLookup: (String, String) -> Unit, onSelectLookup: (SongInfo) -> Unit,
     onSelectProvider: (MusicProvider) -> Unit,
     onSelectFilter: (MusicSearchFilter) -> Unit,
     onOpenCollection: (JellyfinCollection) -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var lookupArtist by rememberSaveable { mutableStateOf("") }
-    var lookupTitle by rememberSaveable { mutableStateOf("") }
     var hasSearched by rememberSaveable { mutableStateOf(false) }
-    var hasLookedUp by rememberSaveable { mutableStateOf(false) }
-    var lookupExpanded by rememberSaveable { mutableStateOf(false) }
     var communityFilterActive by rememberSaveable { mutableStateOf(false) }
     fun search() { hasSearched = query.isNotBlank(); onSearch(query) }
-    fun lookUp() {
-        hasLookedUp = lookupArtist.isNotBlank() && lookupTitle.isNotBlank()
-        lookupExpanded = true
-        onLookup(lookupArtist, lookupTitle)
-    }
 
     val provider = state.searchProvider
     val showingCommunityInMainCard = provider == MusicProvider.YOUTUBE_MUSIC && communityFilterActive
@@ -281,77 +270,6 @@ internal fun MusicSearchScreen(
                 )
             }
         }
-        item {
-            SurfaceCard(Modifier.fillMaxWidth()) {
-                val lookupSummary = when {
-                    state.lookupSearching -> "Searching…"
-                    state.lookupResults.isNotEmpty() -> "${state.lookupResults.size} matches"
-                    state.lookupError != null -> "Couldn’t complete lookup"
-                    else -> "Find a track by artist and title"
-                }
-                DisclosureHeader(
-                    title = "Song lookup",
-                    subtitle = lookupSummary,
-                    icon = Icons.Rounded.Cloud,
-                    accent = Palette.lilac,
-                    expanded = lookupExpanded,
-                    onToggle = { lookupExpanded = !lookupExpanded }
-                )
-                if (lookupExpanded) {
-                    Spacer(Modifier.height(10.dp))
-                    Text("TheAudioDB's free metadata API: no account, no key, nothing stored. It " +
-                        "answers with a song's exact title, artist, album, genre and mood tags — " +
-                        "never with audio, and never with a link this app could play.",
-                        color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = lookupArtist, onValueChange = { lookupArtist = it },
-                            modifier = Modifier.weight(1f), singleLine = true,
-                            label = { Text("Artist") },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
-                        )
-                        OutlinedTextField(
-                            value = lookupTitle, onValueChange = { lookupTitle = it },
-                            modifier = Modifier.weight(1f), singleLine = true,
-                            label = { Text("Song title") },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onSearch = { lookUp() })
-                        )
-                    }
-                    Spacer(Modifier.height(9.dp))
-                    PrimaryButton("Look up song", { lookUp() }, Modifier.fillMaxWidth(),
-                        enabled = !state.lookupSearching &&
-                            lookupArtist.isNotBlank() && lookupTitle.isNotBlank())
-                    if (state.lookupSearching) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Text("Searching…", color = Palette.secondary)
-                        }
-                    }
-                    if (state.lookupError != null) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(state.lookupError, color = Palette.coral,
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
-                    if (hasLookedUp && !state.lookupSearching && state.lookupResults.isEmpty() &&
-                        state.lookupError == null) {
-                        Spacer(Modifier.height(10.dp))
-                        Text("No song found. Check the spelling or try another search.",
-                            color = Palette.secondary)
-                    }
-                }
-                if (state.lookupResults.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    SectionHeading("Matches")
-                }
-            }
-        }
-        items(state.lookupResults, key = { "${it.title}|${it.artist}|${it.album}" }) { song ->
-            LookupRow(song) { onSelectLookup(song) }
-        }
         if (!showingCommunityInMainCard) {
             item {
                 CommunityPlaylistsCard(
@@ -396,41 +314,6 @@ private fun DisclosureHeader(
             contentDescription = if (expanded) "Collapse $title" else "Expand $title",
             tint = Palette.muted
         )
-    }
-}
-
-@Composable
-private fun LookupRow(song: SongInfo, onUse: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.surface)
-            .clickable(onClick = onUse).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(46.dp).clip(RoundedCornerShape(15.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF3A2F4A), Color(0xFF7A6B9B)))),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Rounded.Cloud, null, tint = Palette.text, modifier = Modifier.size(22.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium)
-            Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium, color = Palette.secondary)
-            val detail = listOf(song.album, song.genre, song.mood)
-                .filter(String::isNotBlank).joinToString(" · ")
-            if (detail.isNotBlank()) {
-                Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelMedium, color = Palette.muted)
-            }
-            Text("Metadata only — tap to start a pin with these details, then choose the song " +
-                "from your Jellyfin server.",
-                style = MaterialTheme.typography.labelMedium, color = Palette.muted)
-        }
-        Icon(Icons.Rounded.Add, contentDescription = "Use details for ${song.title}", tint = Palette.primary)
-        Spacer(Modifier.width(5.dp))
     }
 }
 

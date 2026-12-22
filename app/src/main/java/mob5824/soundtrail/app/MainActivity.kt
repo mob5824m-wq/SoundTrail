@@ -401,7 +401,6 @@ class MainActivity : ComponentActivity() {
                     onLocate = onLocate,
                     onSearch = model::search,
                     onSelectSearchProvider = model::setSearchProvider,
-                    onLookup = model::lookupSong,
                     onConnectJellyfin = model::connectJellyfin,
                     onDisconnectJellyfin = model::disconnectJellyfin,
                     onOpenJellyfin = { if (!apps.openWeb(model.jellyfinServerUrl())) model.notify("No browser found.") },

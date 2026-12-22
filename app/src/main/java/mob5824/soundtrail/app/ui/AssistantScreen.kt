@@ -68,6 +68,8 @@ internal data class AssistantActions(
     /** Starts listening, or ends it when the microphone is already open. */
     val onMic: () -> Unit,
     val onSetSpeakReplies: (Boolean) -> Unit,
+    val onSelectVoicePreset: (String) -> Unit = {},
+    val onPreviewVoicePreset: (String) -> Unit = {},
     val onPlayHit: (AssistantHit) -> Unit,
     /** False when this phone has no speech recognition, which hides the button. */
     val micAvailable: Boolean,

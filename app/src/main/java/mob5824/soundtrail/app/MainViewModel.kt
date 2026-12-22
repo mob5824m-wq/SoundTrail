@@ -271,7 +271,9 @@ internal data class AssistantUiState(
     /** What was asked, so an answer can explain itself. */
     val question: String = "",
     /** True when the reply should be read out loud. */
-    val speakReplies: Boolean = true
+    val speakReplies: Boolean = true,
+    /** Selected local on-device TTS voice preset key (`warm`, `bright`, or `calm`). */
+    val voicePresetKey: String = AppSettingsPolicy.DEFAULT_VOICE_PRESET
 )
 
 /**
@@ -403,7 +405,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             syncSessionId = cloudSync.sessionId,
             syncSessionExpiresAt = cloudSync.sessionExpiresAt,
             syncRollbackWarning = cloudSync.hasRollbackWarning,
-            assistant = AssistantUiState(speakReplies = appSettings.speakReplies),
+            assistant = AssistantUiState(
+                speakReplies = appSettings.speakReplies,
+                voicePresetKey = appSettings.voicePresetKey
+            ),
             listenBrainzEnabled = scrobbles.settings().enabled,
             listenBrainzNowPlaying = scrobbles.settings().announceNowPlaying,
             listenBrainzTokenMasked = scrobbles.settings().maskedToken(),
@@ -1140,6 +1145,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun setAssistantSpeakReplies(enabled: Boolean) {
         appSettings.speakReplies = enabled
         _state.update { it.copy(assistant = it.assistant.copy(speakReplies = enabled)) }
+    }
+
+    /** Selects one of the three on-device local voice styles for spoken replies. */
+    fun setAssistantVoicePreset(presetKey: String) {
+        val normalized = mob5824.soundtrail.app.voice.VoicePreset.fromKey(presetKey).key
+        appSettings.voicePresetKey = normalized
+        _state.update { it.copy(assistant = it.assistant.copy(voicePresetKey = normalized)) }
     }
 
     /** Opt-in automatic start of Car Play wake-word listening when Android Auto connects. */

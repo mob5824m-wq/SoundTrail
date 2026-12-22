@@ -314,7 +314,7 @@ class CarWakeWordService : Service() {
         youTubeMusic = YouTubeMusicService(this)
         tasteStore = TasteStore(this)
         locationReader = DeviceLocation(this)
-        speaker = VoiceSpeaker(this)
+        speaker = VoiceSpeaker(this, VoicePreset.fromKey(appSettings.voicePresetKey))
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -679,6 +679,7 @@ class CarWakeWordService : Service() {
                 speakingReply = true
                 hub.setVoiceDucked(true)
                 publishState(CarWakePhase.PROCESSING, partial = "")
+                speaker.setVoicePreset(VoicePreset.fromKey(appSettings.voicePresetKey))
                 speaker.say(AssistantAnswer.spoken(outcome.reply), interrupt = true) {
                     speakingReply = false
                     hub.setVoiceDucked(false)

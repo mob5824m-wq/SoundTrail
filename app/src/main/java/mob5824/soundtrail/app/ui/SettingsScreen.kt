@@ -86,6 +86,7 @@ import mob5824.soundtrail.app.update.AppUpdatePolicy
 import mob5824.soundtrail.app.update.AppUpdateUiState
 import mob5824.soundtrail.app.update.CertificateCheck
 import mob5824.soundtrail.app.update.SignerTrustKind
+import mob5824.soundtrail.app.voice.VoicePreset
 import java.util.Locale
 
 internal data class AppUpdateActions(
@@ -695,8 +696,12 @@ private fun VoiceSettingsCard(
     assistant: AssistantActions
 ) {
     val speakReplies = state.assistant.speakReplies
+    val activeVoice = VoicePreset.fromKey(state.assistant.voicePresetKey)
     val summary = buildList {
-        add(if (speakReplies && assistant.speakerAvailable) "Spoken replies on" else "Spoken replies off")
+        add(
+            if (speakReplies && assistant.speakerAvailable) "${activeVoice.label} local voice"
+            else "Spoken replies off"
+        )
         add(if (state.carWakeStatus.active) "Car Play active" else "Car Play off")
     }.joinToString(" · ")
     CollapsibleSettingsCard(
@@ -711,7 +716,7 @@ private fun VoiceSettingsCard(
                 Text("Spoken Ask replies", style = MaterialTheme.typography.titleSmall)
                 Text(
                     if (!assistant.speakerAvailable) "Speech synthesis unavailable on this device"
-                    else if (speakReplies) "Reads Ask answers out loud"
+                    else if (speakReplies) "Reads Ask answers out loud using an on-device voice"
                     else "Replies stay on screen only",
                     color = Palette.secondary,
                     style = MaterialTheme.typography.labelMedium
@@ -721,6 +726,69 @@ private fun VoiceSettingsCard(
                 checked = speakReplies,
                 onCheckedChange = assistant.onSetSpeakReplies
             )
+        }
+        if (assistant.speakerAvailable) {
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Local voice", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "${activeVoice.description} · runs offline on this phone",
+                        color = Palette.secondary,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                TextButton(
+                    onClick = { assistant.onPreviewVoicePreset(activeVoice.key) }
+                ) {
+                    Text("Preview", color = Palette.primary)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VoicePreset.entries.forEach { preset ->
+                    val selected = preset == activeVoice
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (selected) Palette.primary.copy(alpha = 0.16f)
+                                else Palette.surfaceAlt
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) Palette.primary else Palette.border,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable {
+                                assistant.onSelectVoicePreset(preset.key)
+                                assistant.onPreviewVoicePreset(preset.key)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                preset.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) Palette.primary else Palette.text
+                            )
+                            Text(
+                                "Local",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Palette.secondary
+                            )
+                        }
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(10.dp))
         HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))

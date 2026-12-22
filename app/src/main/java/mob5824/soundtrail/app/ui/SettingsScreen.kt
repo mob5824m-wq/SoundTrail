@@ -759,7 +759,7 @@ private fun VoiceSettingsCard(
                             .clip(RoundedCornerShape(10.dp))
                             .background(
                                 if (selected) Palette.primary.copy(alpha = 0.16f)
-                                else Palette.surfaceAlt
+                                else Palette.elevated
                             )
                             .border(
                                 width = 1.dp,

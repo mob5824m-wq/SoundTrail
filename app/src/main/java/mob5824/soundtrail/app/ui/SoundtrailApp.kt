@@ -211,9 +211,10 @@ internal fun SoundtrailApp(
     onSetHomeHere: () -> Unit = {},
     missingPermissionsCount: Int = 0,
     onRequestAllPermissions: () -> Unit = {},
+    batteryUnrestricted: Boolean = false,
+    onOpenBatterySettings: () -> Unit = {},
     onDismissReleaseNotes: () -> Unit = {},
     onOpenReleaseNotes: () -> Unit = {},
-    onSetOnlineLyricsEnabled: (Boolean) -> Unit = {},
     onSetYouTubePreferredClient: (String) -> Unit = {},
     onSetPinArrivalAlerts: (Boolean) -> Unit = {},
     onTogglePinAutoPlay: (String) -> Unit = {},
@@ -378,6 +379,8 @@ internal fun SoundtrailApp(
             micAvailable = assistant.micAvailable,
             missingPermissionsCount = missingPermissionsCount,
             onRequestAllPermissions = onRequestAllPermissions,
+            batteryUnrestricted = batteryUnrestricted,
+            onOpenBatterySettings = onOpenBatterySettings,
             onSetHomeHere = onSetHomeHere,
             onToggleWatch = lists.onToggleWatch,
             onToggleCarWakeWord = assistant.onToggleCarWakeWord,
@@ -619,7 +622,8 @@ internal fun SoundtrailApp(
                     onSetAppTheme = onSetAppTheme,
                     onSetChristmasSnowfall = onSetChristmasSnowfall,
                     onOpenReleaseNotes = onOpenReleaseNotes,
-                    onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
+                    batteryUnrestricted = batteryUnrestricted,
+                    onOpenBatterySettings = onOpenBatterySettings,
                     onSetPinArrivalAlerts = onSetPinArrivalAlerts,
                     onTogglePinAutoPlay = onTogglePinAutoPlay,
                     onSaveHomePlace = onSaveHomePlace,
@@ -1342,6 +1346,8 @@ private fun FirstInstallSetupDialog(
     micAvailable: Boolean,
     missingPermissionsCount: Int,
     onRequestAllPermissions: () -> Unit,
+    batteryUnrestricted: Boolean,
+    onOpenBatterySettings: () -> Unit,
     onSetHomeHere: () -> Unit,
     onToggleWatch: (Boolean) -> Unit,
     onToggleCarWakeWord: (Boolean) -> Unit,
@@ -1393,7 +1399,7 @@ private fun FirstInstallSetupDialog(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        "Location (pins, Home & GPS Watch), Microphone (Ask & Car Play), and Notifications (media & arrival alerts).",
+                        "Location (pins, Home & GPS Watch), Microphone (Ask & Car Play), and Notifications (only asks if you want to play).",
                         style = MaterialTheme.typography.labelSmall,
                         color = Palette.secondary
                     )
@@ -1407,7 +1413,42 @@ private fun FirstInstallSetupDialog(
                     }
                 }
 
-                // 2. Home spot
+                // 2. Background battery usage (Unrestricted)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Palette.surface)
+                        .border(
+                            1.dp,
+                            if (batteryUnrestricted) Palette.primary.copy(alpha = 0.55f) else Palette.border,
+                            RoundedCornerShape(12.dp)
+                        )
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        if (batteryUnrestricted) "Background battery: Unrestricted ✓"
+                        else "Background battery usage (Unrestricted)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (batteryUnrestricted) Palette.primary else Palette.text
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Soundtrail runs without a persistent notification. Tap below → App battery usage (or Battery) → Allow background use or choose Unrestricted so playback and GPS Watch keep running.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Palette.secondary
+                    )
+                    if (!batteryUnrestricted) {
+                        Spacer(Modifier.height(8.dp))
+                        PrimaryButton(
+                            "Open App battery settings",
+                            onOpenBatterySettings,
+                            Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // 3. Home spot
                 Column(
                     Modifier
                         .fillMaxWidth()

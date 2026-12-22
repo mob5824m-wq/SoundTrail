@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var model: MainViewModel
     private lateinit var apps: DeviceApps
     private var incomingDraft by mutableStateOf<PinDraft?>(null)
+    private var resumeNonce by mutableStateOf(0)
     private var listsOpenSignal by mutableStateOf(0)
 
     /**
@@ -463,9 +464,16 @@ class MainActivity : ComponentActivity() {
                     onSetHomeHere = model::setHomeFromCurrentLocation,
                     missingPermissionsCount = missingRuntimePermissions.size,
                     onRequestAllPermissions = requestAllRuntimePermissions,
+                    batteryUnrestricted = remember(resumeNonce) {
+                        DeviceApps(this@MainActivity).isBatteryUnrestricted()
+                    },
+                    onOpenBatterySettings = {
+                        if (!DeviceApps(this@MainActivity).openAppBatterySettings()) {
+                            model.notify("Open Android Settings → Apps → Soundtrail → App battery usage → Unrestricted.")
+                        }
+                    },
                     onDismissReleaseNotes = model::dismissReleaseNotes,
                     onOpenReleaseNotes = model::openReleaseNotes,
-                    onSetOnlineLyricsEnabled = model::setOnlineLyricsEnabled,
                     onSetYouTubePreferredClient = model::setYouTubePreferredClient,
                     onSetPinArrivalAlerts = model::setPinArrivalAlerts,
                     onTogglePinAutoPlay = model::togglePinAutoPlay,
@@ -536,10 +544,7 @@ class MainActivity : ComponentActivity() {
                                 if (DeviceLocation(this@MainActivity).hasPermission()) model.locate()
                             }
                         },
-                        onOpenSleepTimer = {},
-                        onlineLyricsEnabled = state.onlineLyricsEnabled,
-                        onEnableOnlineLyrics = model::setOnlineLyricsEnabled,
-                        loadLyrics = { np -> model.resolveLyrics(np) }
+                        onOpenSleepTimer = {}
                     ),
                     insights = InsightsActions(
                         buildRecap = model::buildListeningRecap,
@@ -585,6 +590,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumeNonce++
         if (::model.isInitialized) model.refreshDeviceStatus()
     }
 

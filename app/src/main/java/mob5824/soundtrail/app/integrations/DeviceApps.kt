@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import mob5824.soundtrail.app.data.FileStore
 import mob5824.soundtrail.app.data.GeoPoint
 import java.util.Locale
@@ -39,6 +41,27 @@ class DeviceApps(private val context: Context) {
     }
 
     fun openWeb(url: String): Boolean = view(url)
+
+    /** True when Android is set to Unrestricted / ignoring battery optimizations for Soundtrail. */
+    fun isBatteryUnrestricted(): Boolean = runCatching {
+        val pm = context.getSystemService(PowerManager::class.java)
+        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }.getOrDefault(false)
+
+    /**
+     * Opens Android's App Info screen for Soundtrail so the user can choose
+     * App battery usage (or Battery) -> Allow background usage / Unrestricted.
+     */
+    fun openAppBatterySettings(): Boolean {
+        val appDetails = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null)
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (start(appDetails)) return true
+        val batteryList = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return start(batteryList)
+    }
 
     fun showOnMap(point: GeoPoint): Boolean {
         val lat = String.format(Locale.US, "%.6f", point.latitude)

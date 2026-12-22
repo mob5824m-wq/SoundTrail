@@ -25,7 +25,6 @@ internal enum class AppMetricKey(val wireKey: String) {
     ASSISTANT_QUERIES("assistant_queries"),
     CAR_WAKE_COMMANDS("car_wake_commands"),
     COMMUNITY_PLAYLISTS_USED("community_playlists_used"),
-    LYRICS_OPENED("lyrics_opened"),
     SYNC_RUNS("sync_runs"),
     BACKUPS_CREATED("backups_created"),
     SEARCHES_RUN("searches_run");

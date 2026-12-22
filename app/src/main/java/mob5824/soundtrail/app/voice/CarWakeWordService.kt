@@ -127,7 +127,7 @@ class CarWakeWordService : Service() {
             val intent = Intent(context.applicationContext, CarWakeWordService::class.java)
                 .setAction(action)
             return try {
-                ContextCompat.startForegroundService(context.applicationContext, intent)
+                context.applicationContext.startService(intent)
                 cancelReadyPrompt(context)
                 true
             } catch (_: Exception) {
@@ -405,14 +405,10 @@ class CarWakeWordService : Service() {
             if (it.active) it else it.copy(active = true, phase = CarWakePhase.STANDBY)
         }
         _status.value = initial
-        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-        } else {
-            0
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
         }
-        return runCatching {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(initial), fgsType)
-        }.isSuccess
+        return true
     }
 
     private fun isArmed(): Boolean =
@@ -1123,14 +1119,7 @@ class CarWakeWordService : Service() {
     }
 
     private fun refreshForegroundNotification() {
-        val current = _status.value
-        val sig = "${current.phase}|${current.partialTranscript}|${current.lastCommand}|${current.lastReply}|${current.onDeviceRecognizer}"
-        if (sig == lastNotifiedSignature) return
-        lastNotifiedSignature = sig
-        runCatching {
-            getSystemService(NotificationManager::class.java)
-                ?.notify(NOTIFICATION_ID, buildNotification(current))
-        }
+        // Car Play wake word runs silently without an ongoing notification.
     }
 
     private fun buildNotification(current: CarWakeStatus): Notification {

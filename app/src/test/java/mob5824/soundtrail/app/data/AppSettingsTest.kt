@@ -73,7 +73,6 @@ class AppSettingsTest {
 
     @Test fun `app settings reuse soundtrail_settings so no new file enters backup rules`() {
         assertEquals("soundtrail_settings", AppSettingsPolicy.SETTINGS_PREFS)
-        assertFalse("online lyrics must default to off", AppSettingsPolicy.DEFAULT_ONLINE_LYRICS_ENABLED)
         val source = MainSources.read("data/AppSettings.kt")
         assertTrue(source.contains("AppSettingsPolicy.SETTINGS_PREFS"))
         assertFalse(source.contains("soundtrail_pins"))
@@ -106,7 +105,7 @@ class AppSettingsTest {
 
         listOf(
             "AlbumCoversSettingsCard(",
-            "LyricsSettingsCard(",
+            "BackgroundBatterySettingsCard(",
             "DefaultSearchSourceCard(",
             "SleepTimerSettingsCard(",
             "OfflineAudioSettingsCard(",

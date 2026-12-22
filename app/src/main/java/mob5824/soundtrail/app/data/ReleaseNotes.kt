@@ -55,7 +55,8 @@ internal object ReleaseNotesPolicy {
             "Settings reorganized into 5 cleaner categories with collapsible accordion rows."
         ),
         removed = listOf(
-            "Dedicated Mood tab, Home mood banner, and external Mood AI model settings."
+            "Dedicated Mood tab, Home mood banner, and external Mood AI model settings.",
+            "Synced lyrics (LRCLIB) and persistent background status notifications (notifications now only ask when you want to play)."
         )
     )
 

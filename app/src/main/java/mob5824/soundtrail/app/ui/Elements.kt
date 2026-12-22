@@ -519,7 +519,7 @@ internal fun NowPlayingBar(
             if (onExpand != null) {
                 Icon(
                     Icons.Rounded.KeyboardArrowUp,
-                    contentDescription = "Expand player, queue, and lyrics",
+                    contentDescription = "Expand player and queue",
                     tint = Palette.muted,
                     modifier = Modifier.size(19.dp)
                 )

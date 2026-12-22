@@ -60,11 +60,7 @@ class PlaybackService : Service() {
             if (running) return
             running = true
             val intent = Intent(context, PlaybackService::class.java)
-            try {
-                ContextCompat.startForegroundService(context, intent)
-            } catch (_: IllegalStateException) {
-                runCatching { context.startService(intent) }.onFailure { running = false }
-            }
+            runCatching { context.startService(intent) }.onFailure { running = false }
         }
     }
 
@@ -102,8 +98,11 @@ class PlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // The foreground notification must appear before anything else can stop us.
-        startInForeground(hub.player.state.value)
+        // Run without a persistent playback notification; background playback relies on
+        // Unrestricted battery usage + the active MediaSession.
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.cancel(PLAYBACK_NOTIFICATION_ID)
+        }
         when (intent?.action) {
             ACTION_TOGGLE -> hub.toggle()
             ACTION_NEXT -> hub.skipToNext()
@@ -146,20 +145,9 @@ class PlaybackService : Service() {
         }
     }
 
-    /** Mirrors the player's own state onto the notification. */
+    /** Playback runs without a persistent notification; only ask-to-play prompts notify. */
     private fun publish(state: NowPlaying) {
-        val artwork = hub.currentArtwork.value
-        val signature = listOf(
-            state.playing, state.buffering, state.error, state.title, state.artist,
-            hub.canSkipNext(), hub.canSkipPrevious(),
-            artwork?.generationId ?: 0
-        ).joinToString("|")
-        if (signature == notifiedSignature) return
-        notifiedSignature = signature
-        runCatching {
-            getSystemService(NotificationManager::class.java)
-                .notify(PLAYBACK_NOTIFICATION_ID, buildNotification(state))
-        }
+        notifiedSignature = state.itemId
     }
 
     private fun buildNotification(state: NowPlaying?): Notification {

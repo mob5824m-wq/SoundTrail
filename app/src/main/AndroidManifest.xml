@@ -82,12 +82,21 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- Opens a shared SoundTrail Passport scanned via QR code or tapped as a link. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="soundtrail"
+                    android:host="passport" />
+            </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Home-screen widget: now-playing controls and 1-tap Pin Here shortcut. -->
+        <!-- Home-screen widget: now-playing controls, Play My Taste, and 1-tap Pin Here shortcut. -->
         <receiver
             android:name=".widget.SoundtrailWidgetProvider"
             android:exported="true">
@@ -98,6 +107,30 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/soundtrail_widget_info" />
         </receiver>
+
+        <!-- Quick Settings tile: 1-tap Pin Song Here from the notification shade. -->
+        <service
+            android:name=".widget.PinHereTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_widget_pin"
+            android:label="Pin Song Here"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Quick Settings tile: 1-tap Play My Taste from the notification shade. -->
+        <service
+            android:name=".widget.PlayMyTasteTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_media_play"
+            android:label="Play My Taste"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- Receives PackageInstaller session callbacks for verified self-updates. -->
         <receiver

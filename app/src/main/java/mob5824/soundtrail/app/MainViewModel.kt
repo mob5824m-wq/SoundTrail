@@ -40,6 +40,7 @@ import mob5824.soundtrail.app.data.ManagedBackup
 import mob5824.soundtrail.app.data.ManagedBackupStore
 import mob5824.soundtrail.app.data.ManagedBackupStatus
 import mob5824.soundtrail.app.data.MusicPin
+import mob5824.soundtrail.app.data.PassportFormat
 import mob5824.soundtrail.app.data.PinIcon
 import mob5824.soundtrail.app.data.PinStore
 import mob5824.soundtrail.app.data.PlayHistoryStore
@@ -1179,6 +1180,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             if (enabled) "Car Play wake word will start automatically when Android Auto connects."
             else "Car Play wake word will only start when you turn it on manually."
         )
+    }
+
+    /** One-tap Taste Quiz playback triggered from the Home widget, Quick Settings tile, or app shortcut. */
+    fun playTasteFromShortcut() {
+        ask("play music")
     }
 
     /**
@@ -3386,6 +3392,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private fun counted(n: Int, word: String) = "$n $word" + if (n == 1) "" else "s"
 
     fun importShareText(rawText: String): Boolean {
+        if (PassportFormat.looksLikePassport(rawText)) {
+            return importPassportText(rawText)
+        }
         if (!ShareCardFormat.isShareDocument(rawText)) return false
         if (rejectMutationWhileSyncing()) return true
         return runCatching {
@@ -3395,6 +3404,61 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }.getOrElse { err ->
             notify(err.message ?: "Couldn't import that Soundtrail share card.")
             true
+        }
+    }
+
+    /**
+     * Imports a SoundTrail Passport from a `soundtrail://passport/...` link, `STPASS1:...` code,
+     * or JSON text. Strictly additive and idempotent: never overwrites existing pins or trails.
+     */
+    fun importPassportText(rawText: String): Boolean {
+        if (rejectMutationWhileSyncing()) return true
+        val passport = PassportFormat.parse(rawText)
+        if (passport == null) {
+            notify("That doesn't look like a valid Soundtrail Passport.")
+            return false
+        }
+        if (passport.isEmpty) {
+            notify("That Soundtrail Passport has no pins or trails to import.")
+            return true
+        }
+        val addedPins = pins.merge(passport.pins)
+        val (addedPlaylists, _) = playlists.merge(passport.playlists)
+        val addedTrails = trailStore.merge(passport.trails)
+        val firstTrailId = passport.trails.firstOrNull()?.id
+        _state.update {
+            it.copy(
+                pins = pins.all(),
+                playlists = playlists.all(),
+                trails = trailStore.all(),
+                activeTrailId = firstTrailId ?: it.activeTrailId
+            )
+        }
+        hub.notifyLibraryChanged()
+        recordCloudSyncChanges()
+        if (addedPins == 0 && addedTrails == 0 && addedPlaylists == 0) {
+            notify("Everything in that Passport is already saved on this device.")
+        } else {
+            val parts = buildList {
+                if (addedPins > 0) add(counted(addedPins, "pin"))
+                if (addedTrails > 0) add(counted(addedTrails, "trail"))
+                if (addedPlaylists > 0) add(counted(addedPlaylists, "playlist"))
+            }.joinToString(", ")
+            notify("Imported $parts from Passport.")
+        }
+        return true
+    }
+
+    /** Imports a SoundTrail Passport `.json` file selected through the system document picker. */
+    fun importPassportFile(uri: Uri) {
+        if (rejectMutationWhileSyncing()) return
+        viewModelScope.launch {
+            val text = withContext(Dispatchers.IO) { runCatching { readText(uri) }.getOrNull() }
+            if (text.isNullOrBlank()) {
+                notify("Couldn't read that Passport file.")
+            } else {
+                importPassportText(text)
+            }
         }
     }
 

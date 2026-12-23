@@ -11,4 +11,15 @@
             android:targetPackage="mob5824.soundtrail.app"
             android:targetClass="mob5824.soundtrail.app.MainActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="play_my_taste"
+        android:enabled="true"
+        android:icon="@mipmap/ic_soundtrail"
+        android:shortcutShortLabel="@string/shortcut_play_taste_short"
+        android:shortcutLongLabel="@string/shortcut_play_taste_long">
+        <intent
+            android:action="mob5824.soundtrail.app.action.PLAY_TASTE"
+            android:targetPackage="mob5824.soundtrail.app"
+            android:targetClass="mob5824.soundtrail.app.MainActivity" />
+    </shortcut>
 </shortcuts>

@@ -213,6 +213,19 @@ internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier
 }
 
 @Composable
+internal fun SubtleButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Button(
+        onClick = onClick, enabled = enabled, modifier = modifier.height(50.dp),
+        shape = RoundedCornerShape(15.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Palette.surface, contentColor = Palette.text,
+            disabledContainerColor = Palette.elevated, disabledContentColor = Palette.muted
+        ),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Palette.border)
+    ) { Text(text, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium) }
+}
+
+@Composable
 internal fun ProviderArtwork(
     provider: MusicProvider?,
     modifier: Modifier = Modifier,

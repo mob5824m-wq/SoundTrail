@@ -342,13 +342,14 @@ internal fun WatchCard(state: AppState, actions: ListsActions) {
             Switch(checked = state.watchStatus.running, onCheckedChange = actions.onToggleWatch)
         }
         Spacer(Modifier.height(8.dp))
-        Text("Watches in the background (with a visible notification) to send a notification asking " +
-            "if you want to play a place's playlist when you arrive at a pin — or to auto-play " +
-            "pre-approved pins and custom rules. Coordinates never leave this device.",
+        Text("Runs quietly in the background without a persistent notification (set App battery " +
+            "usage to Unrestricted for reliability). Sends a notification asking if you want to " +
+            "play when you arrive at a pin — or automatically plays pre-approved pins, Home & pin " +
+            "schedules, between-pins Sound Trails, and custom rules. Coordinates never leave this device.",
             color = Palette.muted, style = MaterialTheme.typography.labelMedium)
         Spacer(Modifier.height(10.dp))
-        Text("Every song plays inside Soundtrail: streamed from your own Jellyfin server, or from " +
-            "an audio file you attached yourself. Nothing is handed to another app.",
+        Text("Every song plays directly inside Soundtrail — streamed from YouTube Music, your own " +
+            "Jellyfin server, or local audio files you attached. Nothing is handed to another app.",
             color = Palette.muted, style = MaterialTheme.typography.labelMedium)
     }
 }

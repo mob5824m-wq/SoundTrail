@@ -236,6 +236,10 @@ internal fun SoundtrailApp(
     onQueueTrack: (TrackResult) -> Unit = {},
     onSavePin: (PinInput) -> Boolean,
     onSearchYouTubeMusic: suspend (String) -> List<TrackResult>,
+    onSearchYouTubeAlbums: suspend (String) -> List<mob5824.soundtrail.app.integrations.YouTubeMusicCollection> = { emptyList() },
+    onSearchYouTubePinPlaylists: suspend (String) -> List<mob5824.soundtrail.app.integrations.YouTubeMusicCollection> = { emptyList() },
+    onLoadYouTubeAlbumTracks: suspend (mob5824.soundtrail.app.integrations.YouTubeMusicCollection) -> List<TrackResult> = { emptyList() },
+    onLoadYouTubePlaylistTracks: suspend (mob5824.soundtrail.app.integrations.YouTubeMusicCollection) -> List<TrackResult> = { emptyList() },
     onSearchAddresses: suspend (String, Boolean) -> List<AddressMatch>,
     onNotice: (String) -> Unit,
     onPlaylistQueryChange: (String) -> Unit = {},
@@ -559,6 +563,10 @@ internal fun SoundtrailApp(
                     onBack = { draft = null },
                     onLocate = onLocate,
                     onSearchYouTubeMusic = onSearchYouTubeMusic,
+                    onSearchYouTubeAlbums = onSearchYouTubeAlbums,
+                    onSearchYouTubePlaylists = onSearchYouTubePinPlaylists,
+                    onLoadYouTubeAlbumTracks = onLoadYouTubeAlbumTracks,
+                    onLoadYouTubePlaylistTracks = onLoadYouTubePlaylistTracks,
                     onSearchAddresses = onSearchAddresses,
                     onSave = { input ->
                         if (onSavePin(input)) { draft = null; tab = Tab.PINS; true } else false
@@ -1502,7 +1510,7 @@ private fun FirstInstallSetupDialog(
                     }
                 }
 
-                // 2. GPS Watch / Location Automations
+                // 4. Arrival & location watch
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -1513,9 +1521,9 @@ private fun FirstInstallSetupDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("GPS Watch & automations", style = MaterialTheme.typography.titleSmall, color = Palette.text)
+                        Text("Arrival & location watch", style = MaterialTheme.typography.titleSmall, color = Palette.text)
                         Text(
-                            "Auto-play pin arrivals, Home & pin schedules, and between-pins trails.",
+                            "Runs quietly in the background (no persistent notification) to ask when you arrive at a pin, or auto-play pre-approved pins, Home/pin schedules, and between-pins trails.",
                             style = MaterialTheme.typography.labelSmall,
                             color = Palette.secondary
                         )

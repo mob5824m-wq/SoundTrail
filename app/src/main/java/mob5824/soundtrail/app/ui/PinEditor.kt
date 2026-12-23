@@ -21,10 +21,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import mob5824.soundtrail.app.PinInput
 import mob5824.soundtrail.app.data.GeoPoint
 import mob5824.soundtrail.app.data.PinIcon
@@ -60,8 +64,15 @@ import mob5824.soundtrail.app.integrations.AddressGeocoder
 import mob5824.soundtrail.app.integrations.AddressMatch
 import mob5824.soundtrail.app.integrations.MusicLinkParser
 import mob5824.soundtrail.app.integrations.TrackResult
+import mob5824.soundtrail.app.integrations.YouTubeMusicCollection
 import mob5824.soundtrail.app.assistant.LocationMoodMapper
 import java.util.Locale
+
+private enum class PinSearchKind(val label: String) {
+    SONGS("Songs"),
+    ALBUMS("Albums"),
+    PLAYLISTS("Playlists")
+}
 
 @Composable
 internal fun PinEditor(
@@ -71,6 +82,10 @@ internal fun PinEditor(
     onBack: () -> Unit,
     onLocate: () -> Unit,
     onSearchYouTubeMusic: suspend (String) -> List<TrackResult>,
+    onSearchYouTubeAlbums: suspend (String) -> List<YouTubeMusicCollection> = { emptyList() },
+    onSearchYouTubePlaylists: suspend (String) -> List<YouTubeMusicCollection> = { emptyList() },
+    onLoadYouTubeAlbumTracks: suspend (YouTubeMusicCollection) -> List<TrackResult> = { emptyList() },
+    onLoadYouTubePlaylistTracks: suspend (YouTubeMusicCollection) -> List<TrackResult> = { emptyList() },
     onSearchAddresses: suspend (String, Boolean) -> List<AddressMatch>,
     onSave: (PinInput) -> Boolean
 ) {
@@ -122,13 +137,21 @@ internal fun PinEditor(
     var dropdownOpen by remember(draft.nonce) {
         mutableStateOf(searchQuery.isNotBlank() && MusicLinkParser.fromText(url) == null)
     }
+    var searchKind by rememberSaveable(draft.nonce) { mutableStateOf(PinSearchKind.SONGS) }
     var rawResults by remember(draft.nonce) { mutableStateOf<List<TrackResult>>(emptyList()) }
+    var collectionResults by remember(draft.nonce) { mutableStateOf<List<YouTubeMusicCollection>>(emptyList()) }
+    var loadingCollection by remember(draft.nonce) { mutableStateOf(false) }
+    var attachedCollectionName by rememberSaveable(draft.nonce) { mutableStateOf<String?>(null) }
+    var attachedCollectionKind by rememberSaveable(draft.nonce) { mutableStateOf<String?>(null) }
+    var attachedCollectionTracks by remember(draft.nonce) { mutableStateOf<List<TrackResult>>(emptyList()) }
     var fetchedQuery by remember(draft.nonce) { mutableStateOf("") }
     var searching by remember(draft.nonce) { mutableStateOf(false) }
     var searchError by remember(draft.nonce) { mutableStateOf<String?>(null) }
     var searchNonce by remember(draft.nonce) { mutableStateOf(0) }
     var immediateNonce by remember(draft.nonce) { mutableStateOf(-1) }
     val queryCache = remember(draft.nonce) { LinkedHashMap<String, List<TrackResult>>() }
+    val collectionCache = remember(draft.nonce) { LinkedHashMap<String, List<YouTubeMusicCollection>>() }
+    val coroutineScope = rememberCoroutineScope()
 
     fun triggerImmediateSearch() {
         val next = searchNonce + 1
@@ -136,9 +159,9 @@ internal fun PinEditor(
         searchNonce = next
     }
 
-    LaunchedEffect(searchQuery, dropdownOpen, searchNonce) {
+    LaunchedEffect(searchQuery, searchKind, dropdownOpen, searchNonce) {
         val normalized = PinSongPicker.normalizeQuery(searchQuery)
-        val key = PinSongPicker.cacheKey(normalized)
+        val key = "${searchKind.name}:${PinSongPicker.cacheKey(normalized)}"
         val immediate = searchNonce == immediateNonce && searchNonce > 0
 
         if (!dropdownOpen || normalized.isEmpty()) {
@@ -146,18 +169,30 @@ internal fun PinEditor(
             searchError = null
             if (normalized.isEmpty()) {
                 rawResults = emptyList()
+                collectionResults = emptyList()
                 fetchedQuery = ""
             }
             return@LaunchedEffect
         }
 
-        val cached = queryCache[key]
-        if (cached != null && !immediate) {
-            rawResults = cached
-            fetchedQuery = normalized
-            searching = false
-            searchError = null
-            return@LaunchedEffect
+        if (searchKind == PinSearchKind.SONGS) {
+            val cached = queryCache[PinSongPicker.cacheKey(normalized)]
+            if (cached != null && !immediate) {
+                rawResults = cached
+                fetchedQuery = normalized
+                searching = false
+                searchError = null
+                return@LaunchedEffect
+            }
+        } else {
+            val cached = collectionCache[key]
+            if (cached != null && !immediate) {
+                collectionResults = cached
+                fetchedQuery = normalized
+                searching = false
+                searchError = null
+                return@LaunchedEffect
+            }
         }
 
         if (!immediate && !PinSongPicker.shouldAutoSearch(normalized)) {
@@ -173,13 +208,35 @@ internal fun PinEditor(
         searching = true
         searchError = null
         try {
-            val found = onSearchYouTubeMusic(normalized)
-            if (queryCache.size >= PinSongPicker.MAX_CACHED_QUERIES) {
-                val oldestKey = queryCache.keys.firstOrNull()
-                if (oldestKey != null) queryCache.remove(oldestKey)
+            when (searchKind) {
+                PinSearchKind.SONGS -> {
+                    val found = onSearchYouTubeMusic(normalized)
+                    if (queryCache.size >= PinSongPicker.MAX_CACHED_QUERIES) {
+                        val oldestKey = queryCache.keys.firstOrNull()
+                        if (oldestKey != null) queryCache.remove(oldestKey)
+                    }
+                    queryCache[PinSongPicker.cacheKey(normalized)] = found
+                    rawResults = found
+                }
+                PinSearchKind.ALBUMS -> {
+                    val found = onSearchYouTubeAlbums(normalized)
+                    if (collectionCache.size >= PinSongPicker.MAX_CACHED_QUERIES) {
+                        val oldestKey = collectionCache.keys.firstOrNull()
+                        if (oldestKey != null) collectionCache.remove(oldestKey)
+                    }
+                    collectionCache[key] = found
+                    collectionResults = found
+                }
+                PinSearchKind.PLAYLISTS -> {
+                    val found = onSearchYouTubePlaylists(normalized)
+                    if (collectionCache.size >= PinSongPicker.MAX_CACHED_QUERIES) {
+                        val oldestKey = collectionCache.keys.firstOrNull()
+                        if (oldestKey != null) collectionCache.remove(oldestKey)
+                    }
+                    collectionCache[key] = found
+                    collectionResults = found
+                }
             }
-            queryCache[key] = found
-            rawResults = found
             fetchedQuery = normalized
             searching = false
         } catch (e: CancellationException) {
@@ -295,14 +352,57 @@ internal fun PinEditor(
         Spacer(Modifier.height(16.dp))
 
         SurfaceCard(Modifier.fillMaxWidth()) {
-            Text("Song", style = MaterialTheme.typography.titleMedium, color = Palette.primary)
+            Text("Music", style = MaterialTheme.typography.titleMedium, color = Palette.primary)
             Spacer(Modifier.height(3.dp))
             Text(
-                "Search YouTube Music and pick a track — no link needed.",
+                "Search YouTube Music for a song, album, or playlist.",
                 color = Palette.secondary,
                 style = MaterialTheme.typography.labelMedium
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PinSearchKind.entries.forEach { kind ->
+                    val selected = kind == searchKind
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (selected) Palette.primary.copy(alpha = 0.16f)
+                                else Palette.elevated
+                            )
+                            .border(
+                                1.dp,
+                                if (selected) Palette.primary else Palette.border,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable {
+                                if (searchKind != kind) {
+                                    searchKind = kind
+                                    searchError = null
+                                    rawResults = emptyList()
+                                    collectionResults = emptyList()
+                                    fetchedQuery = ""
+                                    if (searchQuery.isNotBlank()) dropdownOpen = true
+                                }
+                            }
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            kind.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) Palette.primary else Palette.text
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { text ->
@@ -319,12 +419,20 @@ internal fun PinEditor(
                 },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                label = { Text("Search YouTube Music") },
-                placeholder = { Text("Type a song title or artist…") },
+                label = { Text("Search YouTube Music ${searchKind.label.lowercase(Locale.US)}") },
+                placeholder = {
+                    Text(
+                        when (searchKind) {
+                            PinSearchKind.SONGS -> "Type a song title or artist…"
+                            PinSearchKind.ALBUMS -> "Type an album name or artist…"
+                            PinSearchKind.PLAYLISTS -> "Type a playlist name or paste a link…"
+                        }
+                    )
+                },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     when {
-                        searching -> CircularProgressIndicator(
+                        searching || loadingCollection -> CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
                             color = Palette.primary
@@ -334,6 +442,7 @@ internal fun PinEditor(
                             dropdownOpen = false
                             searchError = null
                             rawResults = emptyList()
+                            collectionResults = emptyList()
                             fetchedQuery = ""
                         }) {
                             Icon(
@@ -353,7 +462,7 @@ internal fun PinEditor(
                 })
             )
 
-            // Anchored inline dropdown so picking a song never steals keyboard focus or gets
+            // Anchored inline dropdown so picking music never steals keyboard focus or gets
             // clipped behind the soft keyboard inside the scrollable editor.
             if (dropdownOpen && normalizedQuery.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
@@ -365,7 +474,26 @@ internal fun PinEditor(
                         .border(1.dp, Palette.border, dropdownShape)
                 ) {
                     when {
-                        narrowedResults.isNotEmpty() -> {
+                        loadingCollection -> {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Palette.primary
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "Loading tracks…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Palette.secondary
+                                )
+                            }
+                        }
+                        searchKind == PinSearchKind.SONGS && narrowedResults.isNotEmpty() -> {
                             narrowedResults.forEachIndexed { index, track ->
                                 if (index > 0) {
                                     HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
@@ -376,6 +504,9 @@ internal fun PinEditor(
                                         title = track.title
                                         artist = track.artist
                                         url = track.url
+                                        attachedCollectionName = null
+                                        attachedCollectionKind = null
+                                        attachedCollectionTracks = emptyList()
                                         searchQuery = ""
                                         dropdownOpen = false
                                         searchError = null
@@ -402,6 +533,52 @@ internal fun PinEditor(
                                         color = Palette.muted
                                     )
                                 }
+                            }
+                        }
+                        searchKind != PinSearchKind.SONGS && collectionResults.isNotEmpty() -> {
+                            collectionResults.take(8).forEachIndexed { index, collection ->
+                                if (index > 0) {
+                                    HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
+                                }
+                                CollectionDropdownRow(
+                                    collection = collection,
+                                    isAlbum = searchKind == PinSearchKind.ALBUMS,
+                                    onSelect = {
+                                        val pickedKind = searchKind
+                                        loadingCollection = true
+                                        searchError = null
+                                        coroutineScope.launch {
+                                            try {
+                                                val tracks = if (pickedKind == PinSearchKind.ALBUMS) {
+                                                    onLoadYouTubeAlbumTracks(collection)
+                                                } else {
+                                                    onLoadYouTubePlaylistTracks(collection)
+                                                }
+                                                val first = tracks.firstOrNull()
+                                                if (first == null) {
+                                                    searchError = "No playable tracks found in “${collection.title}”."
+                                                } else {
+                                                    title = first.title
+                                                    artist = first.artist.ifBlank { collection.author }
+                                                    url = first.url
+                                                    attachedCollectionName = collection.title
+                                                    attachedCollectionKind = if (pickedKind == PinSearchKind.ALBUMS) "Album" else "Playlist"
+                                                    attachedCollectionTracks = tracks
+                                                    searchQuery = ""
+                                                    dropdownOpen = false
+                                                    showManualLink = false
+                                                }
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                searchError = e.message?.takeIf { it.isNotBlank() }
+                                                    ?: "Couldn't load tracks for “${collection.title}”."
+                                            } finally {
+                                                loadingCollection = false
+                                            }
+                                        }
+                                    }
+                                )
                             }
                         }
                         searchError != null -> {
@@ -431,7 +608,7 @@ internal fun PinEditor(
                         }
                         isExactFetch && !searching -> {
                             Text(
-                                "No YouTube Music songs matched \"$normalizedQuery\".",
+                                "No YouTube Music ${searchKind.label.lowercase(Locale.US)} matched \"$normalizedQuery\".",
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Palette.muted
@@ -456,6 +633,56 @@ internal fun PinEditor(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            if (attachedCollectionName != null && attachedCollectionTracks.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                val pillShape = RoundedCornerShape(12.dp)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(pillShape)
+                        .background(Palette.primary.copy(alpha = 0.12f))
+                        .border(1.dp, Palette.primary.copy(alpha = 0.45f), pillShape)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        if (attachedCollectionKind == "Album") Icons.Rounded.Album else Icons.Rounded.QueueMusic,
+                        contentDescription = null,
+                        tint = Palette.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "${attachedCollectionKind ?: "Collection"}: $attachedCollectionName",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Palette.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "${attachedCollectionTracks.size} songs · saves as a playlist for this place",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Palette.secondary
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            attachedCollectionName = null
+                            attachedCollectionKind = null
+                            attachedCollectionTracks = emptyList()
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Remove attached collection",
+                            tint = Palette.muted,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
@@ -930,7 +1157,9 @@ internal fun PinEditor(
                     point = point,
                     autoPlayOnArrival = autoPlayOnArrival,
                     editPinId = draft.editPinId,
-                    icon = selectedIcon
+                    icon = selectedIcon,
+                    collectionName = attachedCollectionName,
+                    collectionTracks = attachedCollectionTracks
                 )
             )
         }, Modifier.fillMaxWidth())
@@ -979,6 +1208,62 @@ private fun AddressDropdownRow(match: AddressMatch, onSelect: () -> Unit) {
         Icon(
             Icons.Rounded.Add,
             contentDescription = "Use ${match.label}",
+            tint = Palette.primary,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun CollectionDropdownRow(
+    collection: YouTubeMusicCollection,
+    isAlbum: Boolean,
+    onSelect: () -> Unit
+) {
+    val detail = buildList {
+        if (collection.author.isNotBlank()) add(collection.author)
+        if (collection.trackCount > 0) {
+            add("${collection.trackCount} " + if (collection.trackCount == 1) "song" else "songs")
+        } else if (collection.subtitle.isNotBlank()) {
+            add(collection.subtitle)
+        }
+    }.joinToString(" · ")
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            if (isAlbum) Icons.Rounded.Album else Icons.Rounded.QueueMusic,
+            contentDescription = null,
+            tint = Palette.primary,
+            modifier = Modifier.size(24.dp)
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                collection.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Palette.text
+            )
+            if (detail.isNotBlank()) {
+                Text(
+                    detail,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Palette.secondary
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            Icons.Rounded.Add,
+            contentDescription = "Select ${collection.title}",
             tint = Palette.primary,
             modifier = Modifier.size(18.dp)
         )

@@ -323,7 +323,11 @@ internal data class PinInput(
     val point: GeoPoint?,
     val autoPlayOnArrival: Boolean = false,
     val editPinId: String? = null,
-    val icon: PinIcon = PinIcon.DEFAULT
+    val icon: PinIcon = PinIcon.DEFAULT,
+    /** Optional album or playlist name attached when pinning an album/playlist to a place. */
+    val collectionName: String? = null,
+    /** Optional tracks from an attached album/playlist to save as a place-linked playlist. */
+    val collectionTracks: List<TrackResult> = emptyList()
 )
 
 internal class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -1851,6 +1855,40 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     /** Searches YouTube Music songs for the pin editor's live dropdown, independent of the Search tab. */
     suspend fun searchYouTubeSongs(query: String): List<TrackResult> =
         youTubeMusic.searchTracks(query)
+
+    /** Searches YouTube Music albums for the pin editor's live dropdown. */
+    suspend fun searchYouTubeAlbums(query: String): List<YouTubeMusicCollection> =
+        youTubeMusic.searchAlbums(query)
+
+    /** Searches YouTube Music playlists (community + featured) for the pin editor's live dropdown. */
+    suspend fun searchYouTubePinPlaylists(query: String): List<YouTubeMusicCollection> =
+        youTubeMusic.searchPlaylists(query, YouTubeMusicPlaylistScope.ALL)
+
+    /** Loads playable tracks for a YouTube Music album picked inside the pin editor. */
+    suspend fun loadYouTubeAlbumTracks(collection: YouTubeMusicCollection): List<TrackResult> =
+        youTubeMusic.albumTracks(collection.browseId, fallbackArtist = collection.author).mapNotNull { row ->
+            val link = YouTubeMusicRef.link(row.videoId) ?: return@mapNotNull null
+            TrackResult(
+                title = row.title,
+                artist = row.artist.ifBlank { collection.author },
+                url = link.url,
+                provider = MusicProvider.YOUTUBE_MUSIC,
+                durationMs = row.durationMs
+            )
+        }
+
+    /** Loads playable tracks for a YouTube Music playlist picked inside the pin editor. */
+    suspend fun loadYouTubePlaylistTracks(collection: YouTubeMusicCollection): List<TrackResult> =
+        youTubeMusic.playlistTracks(collection.browseId).mapNotNull { row ->
+            val link = YouTubeMusicRef.link(row.videoId) ?: return@mapNotNull null
+            TrackResult(
+                title = row.title,
+                artist = row.artist,
+                url = link.url,
+                provider = MusicProvider.YOUTUBE_MUSIC,
+                durationMs = row.durationMs
+            )
+        }
 
     /** Resolves a street address or place name for the pin editor via OpenStreetMap geocoding. */
     suspend fun searchAddresses(query: String, allowFallback: Boolean): List<AddressMatch> =
@@ -3549,13 +3587,59 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 arrivalState.markPresent(pin.id)
             }
             _state.update { it.copy(pins = updated) }
+            val attachedTracks = input.collectionTracks
+            val attachedName = input.collectionName?.trim().orEmpty()
+            var attachedSavedCount = 0
+            if (attachedTracks.isNotEmpty() && attachedName.isNotEmpty()) {
+                val sources = attachedTracks.map { t ->
+                    ImportTrackSource(
+                        title = t.title,
+                        artist = t.artist,
+                        url = t.url,
+                        provider = t.provider
+                    )
+                }
+                val currentLists = _state.value.playlists
+                val existingList = currentLists.firstOrNull {
+                    it.name.equals(attachedName, ignoreCase = true)
+                }
+                val resolvedName = existingList?.name ?: PlaylistImporter.importedName(
+                    attachedName, MusicProvider.YOUTUBE_MUSIC, currentLists
+                )
+                val targetList = existingList ?: Playlist(
+                    id = UUID.randomUUID().toString(),
+                    name = resolvedName,
+                    items = emptyList(),
+                    createdAt = System.currentTimeMillis(),
+                    place = pin.place
+                )
+                val merged = PlaylistImporter.rows(sources, existing = targetList.items)
+                val filled = targetList.copy(
+                    items = targetList.items + merged.items,
+                    place = pin.place
+                )
+                if (filled.items.isNotEmpty()) {
+                    val updatedLists = if (existingList == null) currentLists + filled
+                    else currentLists.map { if (it.id == filled.id) filled else it }
+                    playlists.replaceAll(updatedLists)
+                    _state.update { it.copy(playlists = updatedLists) }
+                    attachedSavedCount = filled.items.size
+                }
+            }
             hub.notifyLibraryChanged()
             recordCloudSyncChanges()
             recordAppMetric(if (existing != null) AppMetricKey.PINS_EDITED else AppMetricKey.PINS_CREATED)
             if (existing != null) {
                 notify("Updated ${pin.title} at ${pin.place}.")
             } else {
-                val suffix = if (pin.autoPlayOnArrival) " (pre-approved to always play on arrival)" else ""
+                val suffix = buildString {
+                    if (attachedSavedCount > 0) {
+                        append(" with “$attachedName” ($attachedSavedCount songs)")
+                    }
+                    if (pin.autoPlayOnArrival) {
+                        append(" (pre-approved to always play on arrival)")
+                    }
+                }
                 notify("Pinned ${pin.title} to ${pin.place}$suffix.")
             }
             true

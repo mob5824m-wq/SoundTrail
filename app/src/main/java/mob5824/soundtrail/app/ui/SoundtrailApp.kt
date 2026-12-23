@@ -236,6 +236,10 @@ internal fun SoundtrailApp(
     onQueueTrack: (TrackResult) -> Unit = {},
     onSavePin: (PinInput) -> Boolean,
     onSearchYouTubeMusic: suspend (String) -> List<TrackResult>,
+    onSearchYouTubeAlbums: suspend (String) -> List<mob5824.soundtrail.app.integrations.YouTubeMusicCollection> = { emptyList() },
+    onSearchYouTubePinPlaylists: suspend (String) -> List<mob5824.soundtrail.app.integrations.YouTubeMusicCollection> = { emptyList() },
+    onLoadYouTubeAlbumTracks: suspend (mob5824.soundtrail.app.integrations.YouTubeMusicCollection) -> List<TrackResult> = { emptyList() },
+    onLoadYouTubePlaylistTracks: suspend (mob5824.soundtrail.app.integrations.YouTubeMusicCollection) -> List<TrackResult> = { emptyList() },
     onSearchAddresses: suspend (String, Boolean) -> List<AddressMatch>,
     onNotice: (String) -> Unit,
     onPlaylistQueryChange: (String) -> Unit = {},
@@ -559,6 +563,10 @@ internal fun SoundtrailApp(
                     onBack = { draft = null },
                     onLocate = onLocate,
                     onSearchYouTubeMusic = onSearchYouTubeMusic,
+                    onSearchYouTubeAlbums = onSearchYouTubeAlbums,
+                    onSearchYouTubePlaylists = onSearchYouTubePinPlaylists,
+                    onLoadYouTubeAlbumTracks = onLoadYouTubeAlbumTracks,
+                    onLoadYouTubePlaylistTracks = onLoadYouTubePlaylistTracks,
                     onSearchAddresses = onSearchAddresses,
                     onSave = { input ->
                         if (onSavePin(input)) { draft = null; tab = Tab.PINS; true } else false

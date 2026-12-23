@@ -253,6 +253,54 @@ class YouTubeMusicService(context: Context) {
         return out.values.toList()
     }
 
+    /** Public YouTube Music albums that match a search (used by the pin editor). */
+    suspend fun searchAlbums(query: String): List<YouTubeMusicCollection> =
+        withContext(Dispatchers.IO) {
+            val clean = query.trim().take(120)
+            if (clean.isBlank()) return@withContext emptyList()
+            api.search(clean, YouTubeMusicApi.MODE_ALBUMS)
+                .mapNotNull { item ->
+                    val browseId = item.id?.trim().orEmpty()
+                    if (!item.isAlbum || browseId.length < 5) return@mapNotNull null
+                    val rawThumb = item.thumbnailUrl?.trim().orEmpty()
+                    val validThumb = rawThumb.takeIf(CoverArtPolicy::isAllowedYouTubeThumbnail).orEmpty()
+                    YouTubeMusicCollection(
+                        browseId = browseId,
+                        title = item.title?.trim().orEmpty().ifBlank { "Untitled album" }.take(120),
+                        author = item.author?.trim().orEmpty().take(120),
+                        trackCount = item.trackCount.coerceAtLeast(0),
+                        subtitle = item.subtitle?.trim().orEmpty().take(120),
+                        isCommunity = false,
+                        thumbnailUrl = validThumb
+                    )
+                }
+                .distinctBy { it.browseId }
+        }
+
+    /** The playable songs inside a YouTube Music album, in track order. */
+    suspend fun albumTracks(
+        browseId: String,
+        fallbackArtist: String = ""
+    ): List<YouTubeMusicPlaylistTrack> =
+        withContext(Dispatchers.IO) {
+            val collection = YtTrack().apply {
+                id = browseId.trim()
+                kind = YtTrack.KIND_ALBUM
+            }
+            val coverArt = CoverArtLoader.shared(appContext)
+            api.browseCollection(collection).mapNotNull { track ->
+                val videoId = track.id?.trim().orEmpty()
+                if (!YouTubeMusicRef.isVideoId(videoId)) return@mapNotNull null
+                coverArt.hintYouTubeThumbnail(videoId, track.thumbnailUrl)
+                YouTubeMusicPlaylistTrack(
+                    videoId = videoId,
+                    title = track.title?.trim().orEmpty().ifBlank { "Unknown track" }.take(120),
+                    artist = track.author?.trim().orEmpty().ifBlank { fallbackArtist.trim() }.take(120),
+                    durationMs = track.durationSec.takeIf { it > 0 }?.times(1000L)
+                )
+            }
+        }
+
     /**
      * Public YouTube Music playlists that match a search — defaulting to listener-curated
      * community playlists ([YouTubeMusicPlaylistScope.COMMUNITY]).

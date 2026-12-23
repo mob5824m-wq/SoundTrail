@@ -757,6 +757,15 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
      * lockscreen and the car can step along the trail without going back to the map.
      */
     fun playPin(pin: mob5824.soundtrail.app.data.MusicPin) {
+        val linkedCollection = _state.value.playlists.firstOrNull { list ->
+            list.items.isNotEmpty() &&
+                list.name.equals(pin.title.trim(), ignoreCase = true) &&
+                (list.place.isBlank() || list.place.equals(pin.place.trim(), ignoreCase = true))
+        }
+        if (linkedCollection != null) {
+            playPlaylist(linkedCollection.id)
+            return
+        }
         val pins = _state.value.pins
         hub.play(pins.map { it.toQueueEntry() }, pins.indexOfFirst { it.id == pin.id })
     }
@@ -3547,14 +3556,20 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun addPin(input: PinInput): Boolean {
         if (rejectMutationWhileSyncing()) return false
-        val link = MusicLinkParser.fromText(input.url)
+        val effectiveUrl = input.url.trim().ifBlank {
+            input.collectionTracks.firstOrNull { it.url.isNotBlank() }?.url.orEmpty()
+        }
+        val effectiveTitle = input.title.trim().ifBlank {
+            input.collectionName?.trim().orEmpty()
+        }
+        val link = MusicLinkParser.fromText(effectiveUrl)
         val point = input.point
         when {
             link == null -> {
-                notify("Search YouTube Music and pick a song, or paste a Jellyfin link.")
+                notify("Search YouTube Music and pick a song, album, or playlist, or paste a Jellyfin link.")
                 return false
             }
-            input.title.isBlank() -> { notify("Add a song title first."); return false }
+            effectiveTitle.isBlank() -> { notify("Add a title first."); return false }
             point == null || !point.isValid() -> {
                 notify("Search an address, find your location, or enter valid coordinates."); return false
             }
@@ -3565,7 +3580,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
         val pin = MusicPin(
             id = existing?.id ?: UUID.randomUUID().toString(),
-            title = input.title.trim().take(120),
+            title = effectiveTitle.take(120),
             artist = input.artist.trim().take(120),
             place = input.place.trim().ifBlank { "Somewhere special" }.take(100),
             note = input.note.trim().take(280),
@@ -3633,7 +3648,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             } else {
                 val suffix = buildString {
                     if (attachedSavedCount > 0) {
-                        append(" with “$attachedName” ($attachedSavedCount songs)")
+                        append(" ($attachedSavedCount songs)")
                     }
                     if (pin.autoPlayOnArrival) {
                         append(" (pre-approved to always play on arrival)")

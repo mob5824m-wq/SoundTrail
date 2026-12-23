@@ -171,10 +171,10 @@ class SoundTrailTest {
     }
 
     @Test fun `multiple routes leaving Home wait past the fork and switch when heading diverges`() {
-        val home = pin("home", "Home Song", 43.6500, -79.3800)
+        val home = pin("home", 43.6500, -79.3800)
         // Gym is north-west, Church is north-east — both share a northward road out of Home first.
-        val gym = pin("gym", "Gym Song", 43.6600, -79.3900).copy(place = "Gym")
-        val church = pin("church", "Church Song", 43.6620, -79.3700).copy(place = "Church")
+        val gym = pin("gym", 43.6600, -79.3900).copy(place = "Gym")
+        val church = pin("church", 43.6620, -79.3700).copy(place = "Church")
 
         val gymPlaylist = Playlist(
             id = "pl-gym",

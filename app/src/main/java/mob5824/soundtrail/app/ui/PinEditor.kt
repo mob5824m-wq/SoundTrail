@@ -558,8 +558,8 @@ internal fun PinEditor(
                                                 if (first == null) {
                                                     searchError = "No playable tracks found in “${collection.title}”."
                                                 } else {
-                                                    title = first.title
-                                                    artist = first.artist.ifBlank { collection.author }
+                                                    title = collection.title
+                                                    artist = collection.author.ifBlank { first.artist }
                                                     url = first.url
                                                     attachedCollectionName = collection.title
                                                     attachedCollectionKind = if (pickedKind == PinSearchKind.ALBUMS) "Album" else "Playlist"
@@ -674,6 +674,9 @@ internal fun PinEditor(
                             attachedCollectionName = null
                             attachedCollectionKind = null
                             attachedCollectionTracks = emptyList()
+                            url = ""
+                            title = ""
+                            artist = ""
                         },
                         modifier = Modifier.size(30.dp)
                     ) {
@@ -687,7 +690,7 @@ internal fun PinEditor(
                 }
             }
 
-            if (provider != null) {
+            if (provider != null && attachedCollectionName == null) {
                 Spacer(Modifier.height(12.dp))
                 val selectedShape = RoundedCornerShape(12.dp)
                 Row(
@@ -744,7 +747,15 @@ internal fun PinEditor(
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     title, { title = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Song title *") }
+                    label = {
+                        Text(
+                            when (attachedCollectionKind) {
+                                "Album" -> "Album title *"
+                                "Playlist" -> "Playlist title *"
+                                else -> "Song title *"
+                            }
+                        )
+                    }
                 )
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(

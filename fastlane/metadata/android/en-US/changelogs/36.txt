@@ -1,0 +1,3 @@
+Changed:
+- Collapse address and coordinate picker in PinEditor when dropped from map.
+- Update installation video.

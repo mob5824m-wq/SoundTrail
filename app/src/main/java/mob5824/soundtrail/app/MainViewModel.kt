@@ -3592,11 +3592,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             var attachedSavedCount = 0
             if (attachedTracks.isNotEmpty() && attachedName.isNotEmpty()) {
                 val sources = attachedTracks.map { t ->
-                    ImportTrackSource(
+                    ImportTrack(
                         title = t.title,
                         artist = t.artist,
-                        url = t.url,
-                        provider = t.provider
+                        link = t.url,
+                        durationMs = t.durationMs
                     )
                 }
                 val currentLists = _state.value.playlists

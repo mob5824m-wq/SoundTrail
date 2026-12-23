@@ -1,0 +1,2 @@
+Changed:
+- Keep album/playlist pins unified without a separate first-song card and resolve link from collection tracks on save.

@@ -1510,7 +1510,7 @@ private fun FirstInstallSetupDialog(
                     }
                 }
 
-                // 2. GPS Watch / Location Automations
+                // 4. Arrival & location watch
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -1521,9 +1521,9 @@ private fun FirstInstallSetupDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("GPS Watch & automations", style = MaterialTheme.typography.titleSmall, color = Palette.text)
+                        Text("Arrival & location watch", style = MaterialTheme.typography.titleSmall, color = Palette.text)
                         Text(
-                            "Auto-play pin arrivals, Home & pin schedules, and between-pins trails.",
+                            "Runs quietly in the background (no persistent notification) to ask when you arrive at a pin, or auto-play pre-approved pins, Home/pin schedules, and between-pins trails.",
                             style = MaterialTheme.typography.labelSmall,
                             color = Palette.secondary
                         )

@@ -1609,9 +1609,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             }
             val ranked = TasteAskRanker.rankHits(combined.shuffled(), profile)
             hub.play(ranked.map { it.toQueueEntry() }, 0)
-            val labels = pickedQueries.joinToString(", ") { it.removeSuffix(" music") }
             answer(
-                "Playing from your Taste Quiz ($labels) — ${ranked.size} ${if (ranked.size == 1) "song" else "songs"}.",
+                "Playing from your Taste Quiz.",
                 ranked,
                 said
             )

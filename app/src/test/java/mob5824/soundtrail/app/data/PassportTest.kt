@@ -35,7 +35,8 @@ class PassportTest {
                     title = "Outro",
                     artist = "M83",
                     url = "ytmusic:track:1DJ3-GlRdIg",
-                    provider = MusicProvider.YOUTUBE_MUSIC
+                    provider = MusicProvider.YOUTUBE_MUSIC,
+                    createdAt = 1_700_000_000_000L
                 )
             ),
             createdAt = 1_700_000_000_000L
@@ -49,7 +50,8 @@ class PassportTest {
                     title = "Other",
                     artist = "Artist",
                     url = "ytmusic:track:abcDEF12345",
-                    provider = MusicProvider.YOUTUBE_MUSIC
+                    provider = MusicProvider.YOUTUBE_MUSIC,
+                    createdAt = 1_700_000_000_000L
                 )
             ),
             createdAt = 1_700_000_000_000L

@@ -114,7 +114,7 @@ internal object PassportFormat {
         for (pl in exportPlaylists) {
             val itemsArr = JSONArray()
             for (item in pl.items) {
-                val safeUrl = sanitizeSongLink(item.url)
+                val safeUrl = sanitizeSongLink(item.url.orEmpty())
                 if (safeUrl.isEmpty()) continue
                 itemsArr.put(
                     JSONObject()
@@ -243,7 +243,8 @@ internal object PassportFormat {
                     title = title,
                     artist = it.optString("a").trim().take(120),
                     url = parsedLink.url,
-                    provider = parsedLink.provider
+                    provider = parsedLink.provider,
+                    createdAt = nowMs
                 )
             }
             if (items.isNotEmpty()) {

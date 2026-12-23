@@ -28,8 +28,8 @@ android {
         applicationId = "mob5824.soundtrail.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "2.0.2"
+        versionCode = 32
+        versionName = "2.0.3"
         val changelogFile = rootProject.file("fastlane/metadata/android/en-US/changelogs/$versionCode.txt")
         val changelogB64 = if (changelogFile.isFile) {
             Base64.getEncoder().encodeToString(

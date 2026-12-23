@@ -66,6 +66,10 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 
 ## Build & install
 
+### Installation video
+
+- [Watch the installation video (`docs/installation-video.mp4`)](docs/installation-video.mp4)
+
 > Contributing or running a coding agent on this repo? Read [`AGENTS.md`](AGENTS.md) first for repo conventions, hard rules, and doc-sync requirements.
 
 1. Install Android Studio with **JDK 17** and **Android SDK Platform 35**.

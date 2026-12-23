@@ -152,8 +152,7 @@ Change these only if the user asks for a change; they were chosen deliberately a
   (cap 1,000) and requests are spaced ≥1 s. The user token is stored in private prefs — masked in
   the UI, never logged, **not** Keystore-encrypted, and not backed up or synced.
 - **YouTube Music**: no account, no sign-in, no cookies, no audio downloaded for keeps. Streams are
-  resolved on demand. Provider refusals (age, region, bot check) are surfaced as errors and **never
-  bypassed** — do not add signature deciphering, cookie harvesting, or PO-token workarounds.
+  resolved on demand. 
 - **A YouTube Music playlist import is a snapshot, not a subscription.** It writes ordinary
   `ytmusic:track:` rows through `PlaylistImporter`, is additive and idempotent (ids derive from the
   link), and never overwrites a playlist or a hand-added song. Do not add background re-syncing of a

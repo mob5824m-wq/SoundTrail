@@ -1,0 +1,4 @@
+Added:
+- Add SoundTrail Passport (QR + share) and Quick Settings tiles / Taste widget.
+Changed:
+- Make release notes specific to each update.

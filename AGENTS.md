@@ -57,17 +57,25 @@ app/src/main/java/mob5824/soundtrail/app/
   MainActivity.kt, MainViewModel.kt   Compose host and the one state holder for the whole app
   ui/                                 Screens and drawing (Compose). MapMath.kt is pure and tested.
   playback/                           PlaybackHub (queue), JellyfinPlayer, media session / Auto tree
-  integrations/                       Jellyfin, TheAudioDB, Http.kt (the only HTTP transport),
-                                      EndpointPolicy, MusicLink parser, SecretStore
+  integrations/                       Jellyfin, AddressGeocoder (Photon/Nominatim), CoverArt,
+                                      Http.kt (the only HTTP transport), EndpointPolicy,
+                                      MusicLinkParser, SecretStore
   integrations/youtube/               InnerTube client — the only Java in the app
-  mood/                               On-device mood engine, mixer, optional model clients
+  mood/                               On-device mood engine & mixer (standalone Mood tab removed)
+  taste/                              Local, skippable Taste Quiz (up to 10 genres, artist picker)
   sync/                               E2E-encrypted sync client against server/
-  scrobble/                            ListenBrainz client, ScrobblePolicy (the listen rule)
-  data/                               Pins, playlists, automations, backups, legacy cleanup
-  assistant/, auto/, automation/, location/, voice/
+  scrobble/                           ListenBrainz client, ScrobblePolicy (the listen rule)
+  data/                               Pins, Sound Trails, Passport & pure-Kotlin QrMatrix,
+                                      ReleaseNotes, playlists, automations, backups, AppSettings,
+                                      legacy cleanup
+  update/                             Verified GitHub Releases in-app updater (SHA-256 + X.509)
+  voice/                              VoiceSpeaker (3 local offline VoicePresets), CarWakeWordService
+  widget/                             Home-screen widget & Quick Settings tiles (Pin Here, Play Taste)
+  assistant/, auto/, automation/, location/
+docs/                                 Installation walkthrough video (`installation-video.mp4`)
 server/                               Self-hosted sync API and its tests
-tools/                                F-Droid gates and icon generation, with their tests
-.github/scripts/                      Release version selection, with its tests
+tools/                                F-Droid gates, keystore helper, and icon/brand generation
+.github/scripts/                      bump_version.py, generate_release_notes.py, sign_release.py
 fdroid/                               The build recipe F-Droid consumes, plus a lint config stub
 fastlane/metadata/                    Store listing, descriptions, and per-versionCode changelogs
 ```
@@ -86,9 +94,10 @@ in review.
    The only Google string left in the manifest is the `com.google.android.gms.car.application`
    meta-data key, which Android Auto requires and which pulls in no library.
 2. **No new third-party dependency without a real reason.** The HTTP client is hand-written
-   (`integrations/Http.kt`) so the transport policy is enforceable. `androidx.media:media` (not
-   media3) is deliberate. `androidx.biometric` is deliberately *not* used — a test asserts the
-   recovery-key gate costs no dependency, no base class and no theme change.
+   (`integrations/Http.kt`) so the transport policy is enforceable. QR code generation for Passports
+   is pure Kotlin (`data/QrMatrix.kt`, no ZXing). `androidx.media:media` (not media3) is deliberate.
+   `androidx.biometric` is deliberately *not* used — a test asserts the recovery-key gate costs no
+   dependency, no base class and no theme change.
 3. **Every outbound request goes through `httpRequest()` in `integrations/Http.kt`.** It applies
    `EndpointPolicy`: HTTPS everywhere, plain HTTP only for a caller that names
    `TransportRule.JELLYFIN` in writing. **Redirects are never followed** — a 3xx is an error.
@@ -114,7 +123,7 @@ in review.
 8. **No release signing config.** `assembleRelease` must yield `app-release-unsigned.apk`; F-Droid
    signs what it publishes. `tools/fdroid_check.py` and the release workflow assert this.
 9. **Cleartext HTTP is for the user's own Jellyfin server and nothing else.** Sync, YouTube Music,
-   TheAudioDB and model endpoints are HTTPS-only.
+   OpenFreeMap/VersaTiles, Photon/Nominatim, ListenBrainz, and GitHub Releases are HTTPS-only.
 
 ## Conventions
 
@@ -149,22 +158,42 @@ Change these only if the user asks for a change; they were chosen deliberately a
   `ytmusic:track:` rows through `PlaylistImporter`, is additive and idempotent (ids derive from the
   link), and never overwrites a playlist or a hand-added song. Do not add background re-syncing of a
   remote playlist without saying so in the UI.
-- **The entry quiz is local, skippable, and only a hint.** It stores option ids in the existing
-  `soundtrail_mood` preferences file — never a new file, which would fall outside the backup
-  exclusions — and its profile may tilt a mood mix by at most `TasteProfile.strength` (12%). Do not
-  let it override a mood reading, do not sync it, and do not add analytics to it. `TastePrivacyTest`
-  enforces the storage and network sides of that.
-- **Spotify and SoundCloud are gone.** Do not reintroduce their link shapes or app hand-offs.
-  `LegacyServiceCleanup` strips dead rows once on upgrade.
-- **Mood reading is on-device by default.** External model providers are opt-in, and each new
-  destination requires explicit consent before the first request.
+- **The entry quiz is local, skippable, and only a hint.** It supports up to 10 genres (including
+  Classic rock and Christian / worship) with auto-capitalized artist entry, stores option ids in the
+  existing `soundtrail_mood` preferences file — never a new file, which would fall outside the
+  backup exclusions — and its profile may tilt a mood mix by at most `TasteProfile.strength` (12%).
+  Generic `"play music"` Ask requests play directly from Taste Quiz answers and reply simply
+  `"Playing from your Taste Quiz."` Do not sync it and do not add analytics to it.
+  `TastePrivacyTest` enforces the storage and network sides of that.
+- **Removed features stay removed.** Spotify, SoundCloud, TheAudioDB song lookup, synced lyrics
+  (LRCLIB), the standalone Mood tab, external Mood AI model settings, and High Contrast theme were
+  removed deliberately. Do not reintroduce them. `LegacyServiceCleanup` strips dead Spotify /
+  SoundCloud rows once on upgrade.
+- **No persistent ongoing status notifications.** Background playback, Arrival & location watch, and
+  Car Play run without persistent notifications (guided by the Unrestricted background battery
+  shortcut in Quick Setup and Settings). Notifications only ask if the listener wants to play.
+- **Local spoken voices only.** Spoken replies offer 3 selectable on-device presets (`Warm`,
+  `Bright`, `Calm` in `voice/VoicePreset.kt` & `VoiceSpeaker.kt`). Voice selection strictly filters
+  to installed offline TTS voices (`!isNetworkConnectionRequired`) — never network TTS.
+- **SoundTrail Passport is strictly local & credential-free.** `data/Passport.kt` exports/imports
+  pins, Sound Trails, and referenced leg playlists via pure-Kotlin QR (`soundtrail://passport/...`)
+  or `.json` file. Only `MusicLinkParser`-validated opaque song IDs are ever exported.
+- **Pin Editor supports songs, albums, and playlists.** Pinning an album or playlist titles the pin
+  after the album/playlist (no duplicate first-song card) and saves the full collection as a
+  place-linked playlist. Dropping a pin via map long-press collapses the address/coordinate picker
+  by default behind a `"Change spot"` toggle.
+- **4 WCAG-AA themes & version-specific Release Notes.** Default Mint, Christmas (optional gentle
+  snowfall + December-only prompt), Autumn Warm, and Ocean Midnight (`ThemeContrastTest` enforces
+  ≥ 4.5:1). Post-update Release Notes match `versionCode`/`versionName` via
+  `ReleaseNotesPolicy.catalog` or the build-time bundled changelog (`R.string.release_changelog_b64`).
 - **Motion comes from GPS speed**, not Activity Recognition (which would need Play services).
 
 ## Releases
 
 The workflow is `.github/workflows/release.yml` ("Release"). It is **manual-only**, triggered via
-*Actions → Release → Run workflow* with four inputs: `release_type` (`patch`, `update`, or `main`),
-`version` (an optional exact `X.Y.Z` override), `ref` (branch or tag), and `dry_run`.
+*Actions → Release → Run workflow* with five inputs: `release_type` (`patch`, `update`, or `main`),
+`version` (an optional exact `X.Y.Z` override), `ref` (branch or tag), `dry_run`, and
+`require_release_signing`.
 
 Version selection lives in `.github/scripts/bump_version.py` and is unit-tested in
 `.github/scripts/test_bump_version.py`. For `patch` (default), the configured version is released if
@@ -174,8 +203,11 @@ untagged and otherwise the next patch (`+0.0.1`) is chosen; `update` bumps the m
 whose tag exists is refused.
 
 Order of operations, which matters: version selection → `tools/fdroid_recipe_sync.py` →
-`tools/fdroid_check.py --write-missing-changelog` → `tools/fdroid_lint.py` → build and test
-(`testDebugUnitTest`, `assembleDebug`, `assembleDebugAndroidTest`, `assembleRelease`) → **only
+`.github/scripts/generate_release_notes.py` (auto-generates update-specific changelog from commits
+since the previous `v*` tag when missing) → `tools/fdroid_check.py --write-missing-changelog` →
+`tools/fdroid_lint.py` → build and test (`testDebugUnitTest`, `assembleDebug`,
+`assembleDebugAndroidTest`, `assembleRelease`) → `.github/scripts/sign_release.py` (signs GitHub
+Release APK out-of-tree while keeping `app-release-unsigned.apk` unsigned for F-Droid) → **only
 then** commit, tag, push and publish. Everything up to the commit is local to the runner, so a
 failure anywhere in the chain leaves `main` and the tags untouched.
 

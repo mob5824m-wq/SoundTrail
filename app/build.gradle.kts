@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -28,6 +30,15 @@ android {
         targetSdk = 35
         versionCode = 32
         versionName = "2.0.3"
+        val changelogFile = rootProject.file("fastlane/metadata/android/en-US/changelogs/$versionCode.txt")
+        val changelogB64 = if (changelogFile.isFile) {
+            Base64.getEncoder().encodeToString(
+                changelogFile.readText(Charsets.UTF_8).toByteArray(Charsets.UTF_8)
+            )
+        } else {
+            ""
+        }
+        resValue("string", "release_changelog_b64", changelogB64)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

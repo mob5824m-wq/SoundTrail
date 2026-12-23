@@ -873,18 +873,17 @@ internal fun PinMapView(
         }
 
         Column(
-            Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
                 attribution,
-                color = Palette.secondary, fontSize = 11.sp,
+                color = Palette.muted, fontSize = 8.5.sp, lineHeight = 10.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Palette.background.copy(alpha = .88f))
-                    .border(1.dp, Palette.border.copy(alpha = .6f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Palette.background.copy(alpha = .72f))
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
             )
             val statusText = when (loadState) {
                 MapLoadState.IDLE -> null

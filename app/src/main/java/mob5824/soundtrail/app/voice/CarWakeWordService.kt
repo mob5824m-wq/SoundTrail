@@ -723,6 +723,11 @@ class CarWakeWordService : Service() {
             val currentAutomations = withContext(Dispatchers.IO) { automations.all() }
             val currentPins = withContext(Dispatchers.IO) { pins.all() }
             val currentTrails = withContext(Dispatchers.IO) { trails.all() }
+            // Voice tie-breaker: pin any matching Sound Trail as the active route so leaving Home
+            // automatically prioritizes this destination's between-pins leg playlist.
+            SoundTrailLogic.findTrailForDestination(destination, currentTrails, currentPins)?.let { matched ->
+                appSettings.setWalkSession(matched.id, 0)
+            }
             val match = PlacePlaylistMatcher.match(
                 destination = destination,
                 playlists = currentPlaylists,

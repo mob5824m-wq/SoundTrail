@@ -1223,6 +1223,23 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
         AssistantParser.destination(said)?.let { destination ->
             val snapshot = _state.value
+            // Voice / Ask tie-breaker: if a saved Sound Trail visits this destination, pin it as
+            // the active route so leaving Home prioritizes that trail's between-pins leg playlists.
+            val matchingTrail = SoundTrailLogic.findTrailForDestination(
+                destination = destination,
+                trails = snapshot.trails,
+                pins = snapshot.pins
+            )
+            if (matchingTrail != null) {
+                appSettings.setWalkSession(matchingTrail.id, 0)
+                _state.update {
+                    it.copy(
+                        activeTrailId = matchingTrail.id,
+                        walkModeTrailId = matchingTrail.id,
+                        walkModeStopIndex = 0
+                    )
+                }
+            }
             val match = PlacePlaylistMatcher.match(
                 destination = destination,
                 playlists = snapshot.playlists,

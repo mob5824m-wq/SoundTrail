@@ -169,4 +169,75 @@ class SoundTrailTest {
         assertEquals("b", trigger?.toPin?.id)
         assertEquals(1, trigger?.entries?.size)
     }
+
+    @Test fun `multiple routes leaving Home wait past the fork and switch when heading diverges`() {
+        val home = pin("home", "Home Song", 43.6500, -79.3800)
+        // Gym is north-west, Church is north-east — both share a northward road out of Home first.
+        val gym = pin("gym", "Gym Song", 43.6600, -79.3900).copy(place = "Gym")
+        val church = pin("church", "Church Song", 43.6620, -79.3700).copy(place = "Church")
+
+        val gymPlaylist = Playlist(
+            id = "pl-gym",
+            name = "Drive to Gym",
+            items = listOf(PlaylistItem("i1", "Pump", "Artist", "ytmusic:track:dQw4w9WgXcQ", MusicProvider.YOUTUBE_MUSIC, 1L)),
+            createdAt = 1L
+        )
+        val churchPlaylist = Playlist(
+            id = "pl-church",
+            name = "Drive to Church",
+            items = listOf(PlaylistItem("i2", "Grace", "Artist", "ytmusic:track:lAwYodrBr2Q", MusicProvider.YOUTUBE_MUSIC, 1L)),
+            createdAt = 1L
+        )
+        val trailGym = SoundTrail("t-gym", "Home to Gym", "", listOf("home", "gym"), 1L,
+            listOf(TrailLeg("home", "gym", "pl-gym")))
+        val trailChurch = SoundTrail("t-church", "Home to Church", "", listOf("home", "church"), 1L,
+            listOf(TrailLeg("home", "church", "pl-church")))
+
+        val candidates = SoundTrailLogic.detectLegDepartureCandidates(
+            previousInsidePinIds = setOf("home"),
+            currentInsidePinIds = emptySet(),
+            trails = listOf(trailGym, trailChurch),
+            pins = listOf(home, gym, church),
+            playlists = listOf(gymPlaylist, churchPlaylist)
+        )
+        assertEquals(2, candidates.size)
+
+        // With preferredTrailId set (e.g. from Ask "I'm going to church"), only that trail is returned.
+        val preferred = SoundTrailLogic.detectLegDepartureCandidates(
+            previousInsidePinIds = setOf("home"),
+            currentInsidePinIds = emptySet(),
+            trails = listOf(trailGym, trailChurch),
+            pins = listOf(home, gym, church),
+            playlists = listOf(gymPlaylist, churchPlaylist),
+            preferredTrailId = "t-church"
+        )
+        assertEquals(1, preferred.size)
+        assertEquals("t-church", preferred.first().trail.id)
+
+        // Moving straight north on the shared road stays ambiguous.
+        val fork = TrailForkState(
+            originPoint = GeoPoint(43.6512, -79.3800),
+            startedAtMs = 1_000L,
+            candidates = candidates
+        )
+        val sharedRoad = SoundTrailLogic.resolveForkOnMove(
+            fork = fork,
+            previousPoint = GeoPoint(43.6512, -79.3800),
+            currentPoint = GeoPoint(43.6525, -79.3800)
+        )
+        assertNull("Shared straight road should not prematurely lock a route", sharedRoad)
+
+        // Turning east past the fork toward Church clearly selects the Church leg.
+        val pastFork = SoundTrailLogic.resolveForkOnMove(
+            fork = fork,
+            previousPoint = GeoPoint(43.6525, -79.3800),
+            currentPoint = GeoPoint(43.6535, -79.3765)
+        )
+        assertEquals("t-church", pastFork?.trail?.id)
+        assertEquals("pl-church", pastFork?.playlist?.id)
+
+        // Voice / Ask tie-breaker finds the Church trail by destination name.
+        val matched = SoundTrailLogic.findTrailForDestination("church", listOf(trailGym, trailChurch), listOf(home, gym, church))
+        assertEquals("t-church", matched?.id)
+    }
 }

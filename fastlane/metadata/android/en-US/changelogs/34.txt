@@ -1,0 +1,2 @@
+Changed:
+- Search songs, albums, and playlists when adding a pin.

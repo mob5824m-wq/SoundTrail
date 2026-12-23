@@ -98,9 +98,11 @@ internal fun PinEditor(
     var iconKey by rememberSaveable(draft.nonce) { mutableStateOf(draft.iconKey) }
     val selectedIcon = PinIcon.fromKey(iconKey)
     val isEditing = draft.editPinId != null
-    // A long-press on the map hands the editor its exact coordinates.
+    // A long-press on the map hands the editor its exact coordinates, so keep the address/coordinate
+    // picker collapsed by default unless the listener explicitly asks to change the spot.
     var manual by rememberSaveable(draft.nonce) { mutableStateOf(draft.lat != null && draft.lon != null) }
-    var showCoordinates by rememberSaveable(draft.nonce) { mutableStateOf(draft.lat != null && draft.lon != null) }
+    var showLocationPicker by rememberSaveable(draft.nonce) { mutableStateOf(!draft.fromMap) }
+    var showCoordinates by rememberSaveable(draft.nonce) { mutableStateOf(!draft.fromMap && draft.lat != null && draft.lon != null) }
     var latitude by rememberSaveable(draft.nonce) { mutableStateOf(draft.lat?.toString() ?: "") }
     var longitude by rememberSaveable(draft.nonce) { mutableStateOf(draft.lon?.toString() ?: "") }
     var addressQuery by rememberSaveable(draft.nonce) { mutableStateOf("") }
@@ -804,162 +806,188 @@ internal fun PinEditor(
         }
         Spacer(Modifier.height(12.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
-            Text("Place", style = MaterialTheme.typography.titleMedium, color = Palette.primary)
-            Spacer(Modifier.height(3.dp))
-            Text(
-                "Search an address, use your current location, or enter coordinates.",
-                color = Palette.secondary,
-                style = MaterialTheme.typography.labelMedium
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = addressQuery,
-                onValueChange = { text ->
-                    val cleaned = text.take(140)
-                    addressQuery = cleaned
-                    addressError = null
-                    addressDropdownOpen = cleaned.isNotBlank()
-                },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Search address or place") },
-                placeholder = { Text("123 Main St, café, or city…") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    when {
-                        addressSearching -> CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = Palette.primary
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    if (draft.fromMap && !showLocationPicker) "Spot picked on map" else "Place",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Palette.primary
+                )
+                if (draft.fromMap) {
+                    TextButton(onClick = { showLocationPicker = !showLocationPicker }) {
+                        Text(
+                            if (showLocationPicker) "Hide location picker" else "Change spot",
+                            color = Palette.lilac
                         )
-                        addressQuery.isNotEmpty() -> IconButton(onClick = {
-                            addressQuery = ""
-                            addressDropdownOpen = false
-                            addressError = null
-                            addressResults = emptyList()
-                            addressFetchedQuery = ""
-                        }) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = "Clear address search",
-                                tint = Palette.muted
+                    }
+                }
+            }
+            if (showLocationPicker) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "Search an address, use your current location, or enter coordinates.",
+                    color = Palette.secondary,
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = addressQuery,
+                    onValueChange = { text ->
+                        val cleaned = text.take(140)
+                        addressQuery = cleaned
+                        addressError = null
+                        addressDropdownOpen = cleaned.isNotBlank()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Search address or place") },
+                    placeholder = { Text("123 Main St, café, or city…") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        when {
+                            addressSearching -> CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Palette.primary
                             )
-                        }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
-                    if (addressQuery.isNotBlank()) {
-                        addressDropdownOpen = true
-                        triggerImmediateAddressSearch()
-                    }
-                })
-            )
-
-            if (addressDropdownOpen && normalizedAddressQuery.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                val dropdownShape = RoundedCornerShape(12.dp)
-                Column(
-                    Modifier.fillMaxWidth()
-                        .clip(dropdownShape)
-                        .background(Palette.elevated)
-                        .border(1.dp, Palette.border, dropdownShape)
-                ) {
-                    when {
-                        addressResults.isNotEmpty() -> {
-                            addressResults.forEachIndexed { index, match ->
-                                if (index > 0) {
-                                    HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
-                                }
-                                AddressDropdownRow(
-                                    match = match,
-                                    onSelect = {
-                                        latitude = String.format(Locale.US, "%.6f", match.point.latitude)
-                                        longitude = String.format(Locale.US, "%.6f", match.point.longitude)
-                                        manual = true
-                                        selectedAddressSummary = match.summary
-                                        if (place.isBlank()) place = match.label
-                                        addressQuery = ""
-                                        addressDropdownOpen = false
-                                        addressError = null
-                                    }
+                            addressQuery.isNotEmpty() -> IconButton(onClick = {
+                                addressQuery = ""
+                                addressDropdownOpen = false
+                                addressError = null
+                                addressResults = emptyList()
+                                addressFetchedQuery = ""
+                            }) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Clear address search",
+                                    tint = Palette.muted
                                 )
                             }
-                            if (addressSearching) {
-                                HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        if (addressQuery.isNotBlank()) {
+                            addressDropdownOpen = true
+                            triggerImmediateAddressSearch()
+                        }
+                    })
+                )
+
+                if (addressDropdownOpen && normalizedAddressQuery.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    val dropdownShape = RoundedCornerShape(12.dp)
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(dropdownShape)
+                            .background(Palette.elevated)
+                            .border(1.dp, Palette.border, dropdownShape)
+                    ) {
+                        when {
+                            addressResults.isNotEmpty() -> {
+                                addressResults.forEachIndexed { index, match ->
+                                    if (index > 0) {
+                                        HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
+                                    }
+                                    AddressDropdownRow(
+                                        match = match,
+                                        onSelect = {
+                                            latitude = String.format(Locale.US, "%.6f", match.point.latitude)
+                                            longitude = String.format(Locale.US, "%.6f", match.point.longitude)
+                                            manual = true
+                                            selectedAddressSummary = match.summary
+                                            if (place.isBlank()) place = match.label
+                                            addressQuery = ""
+                                            addressDropdownOpen = false
+                                            addressError = null
+                                        }
+                                    )
+                                }
+                                if (addressSearching) {
+                                    HorizontalDivider(color = Palette.border.copy(alpha = 0.6f))
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp,
+                                            color = Palette.primary
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            "Updating address matches…",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Palette.muted
+                                        )
+                                    }
+                                }
+                            }
+                            addressError != null -> {
                                 Row(
                                     Modifier.fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        addressError ?: "Address search is unavailable.",
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Palette.coral
+                                    )
+                                    TextButton(onClick = { triggerImmediateAddressSearch() }) {
+                                        Text("Retry", color = Palette.primary)
+                                    }
+                                }
+                            }
+                            !AddressGeocoder.shouldAutoSearch(normalizedAddressQuery) && !addressSearching -> {
+                                Text(
+                                    "Type at least ${AddressGeocoder.MIN_QUERY_LENGTH} characters to search addresses.",
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Palette.muted
+                                )
+                            }
+                            isExactAddressFetch && !addressSearching -> {
+                                Text(
+                                    "No addresses matched \"$normalizedAddressQuery\". Try adding a city or street name.",
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Palette.muted
+                                )
+                            }
+                            else -> {
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 11.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(14.dp),
+                                        modifier = Modifier.size(16.dp),
                                         strokeWidth = 2.dp,
                                         color = Palette.primary
                                     )
-                                    Spacer(Modifier.width(8.dp))
+                                    Spacer(Modifier.width(10.dp))
                                     Text(
-                                        "Updating address matches…",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Palette.muted
+                                        "Searching OpenStreetMap addresses…",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Palette.secondary
                                     )
                                 }
-                            }
-                        }
-                        addressError != null -> {
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    addressError ?: "Address search is unavailable.",
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Palette.coral
-                                )
-                                TextButton(onClick = { triggerImmediateAddressSearch() }) {
-                                    Text("Retry", color = Palette.primary)
-                                }
-                            }
-                        }
-                        !AddressGeocoder.shouldAutoSearch(normalizedAddressQuery) && !addressSearching -> {
-                            Text(
-                                "Type at least ${AddressGeocoder.MIN_QUERY_LENGTH} characters to search addresses.",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Palette.muted
-                            )
-                        }
-                        isExactAddressFetch && !addressSearching -> {
-                            Text(
-                                "No addresses matched \"$normalizedAddressQuery\". Try adding a city or street name.",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Palette.muted
-                            )
-                        }
-                        else -> {
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Palette.primary
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    "Searching OpenStreetMap addresses…",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Palette.secondary
-                                )
                             }
                         }
                     }
                 }
+            } else {
+                Text(
+                    "Your map location is already set — just give this spot a name if you'd like.",
+                    color = Palette.secondary,
+                    style = MaterialTheme.typography.labelMedium
+                )
             }
 
             Spacer(Modifier.height(10.dp))
@@ -1023,88 +1051,90 @@ internal fun PinEditor(
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.LocationOn, null, tint = Palette.primary)
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    val latNum = latitude.trim().toDoubleOrNull()
-                    val lonNum = longitude.trim().toDoubleOrNull()
-                    val statusTitle = when {
-                        manual && selectedAddressSummary.isNotBlank() -> "Selected address"
-                        manual -> "Custom coordinates"
-                        currentLocation != null -> "Current location"
-                        else -> "No location selected"
+            if (showLocationPicker) {
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.LocationOn, null, tint = Palette.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        val latNum = latitude.trim().toDoubleOrNull()
+                        val lonNum = longitude.trim().toDoubleOrNull()
+                        val statusTitle = when {
+                            manual && selectedAddressSummary.isNotBlank() -> "Selected address"
+                            manual -> "Custom coordinates"
+                            currentLocation != null -> "Current location"
+                            else -> "No location selected"
+                        }
+                        val statusDetail = when {
+                            manual && selectedAddressSummary.isNotBlank() -> selectedAddressSummary
+                            manual && latNum != null && lonNum != null ->
+                                String.format(Locale.getDefault(), "%.5f, %.5f", latNum, lonNum)
+                            !manual && currentLocation != null ->
+                                String.format(Locale.getDefault(), "%.5f, %.5f",
+                                    currentLocation.latitude, currentLocation.longitude)
+                            else -> null
+                        }
+                        Text(statusTitle, style = MaterialTheme.typography.titleMedium)
+                        if (statusDetail != null) {
+                            Text(
+                                statusDetail,
+                                color = Palette.secondary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    val statusDetail = when {
-                        manual && selectedAddressSummary.isNotBlank() -> selectedAddressSummary
-                        manual && latNum != null && lonNum != null ->
-                            String.format(Locale.getDefault(), "%.5f, %.5f", latNum, lonNum)
-                        !manual && currentLocation != null ->
-                            String.format(Locale.getDefault(), "%.5f, %.5f",
-                                currentLocation.latitude, currentLocation.longitude)
-                        else -> null
-                    }
-                    Text(statusTitle, style = MaterialTheme.typography.titleMedium)
-                    if (statusDetail != null) {
-                        Text(
-                            statusDetail,
-                            color = Palette.secondary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                    if (locating) CircularProgressIndicator(modifier = Modifier.width(20.dp), strokeWidth = 2.dp)
+                }
+                Spacer(Modifier.height(6.dp))
+                TextButton(onClick = {
+                    manual = false
+                    showCoordinates = false
+                    selectedAddressSummary = ""
+                    onLocate()
+                }) {
+                    Text(if (currentLocation == null) "Use my location" else "Refresh location",
+                        color = Palette.primary)
+                }
+                TextButton(onClick = {
+                    val next = !showCoordinates
+                    showCoordinates = next
+                    if (next) manual = true
+                }) {
+                    Text(if (showCoordinates) "Hide coordinates" else "Enter coordinates instead",
+                        color = Palette.lilac)
+                }
+                if (showCoordinates) {
+                    Text("Latitude −90 to 90 · Longitude −180 to 180. Use a decimal point.",
+                        color = Palette.secondary, style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.height(7.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            latitude,
+                            {
+                                latitude = it
+                                manual = true
+                                selectedAddressSummary = ""
+                            },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            label = { Text("Latitude") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
+                        )
+                        OutlinedTextField(
+                            longitude,
+                            {
+                                longitude = it
+                                manual = true
+                                selectedAddressSummary = ""
+                            },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            label = { Text("Longitude") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
                         )
                     }
-                }
-                if (locating) CircularProgressIndicator(modifier = Modifier.width(20.dp), strokeWidth = 2.dp)
-            }
-            Spacer(Modifier.height(6.dp))
-            TextButton(onClick = {
-                manual = false
-                showCoordinates = false
-                selectedAddressSummary = ""
-                onLocate()
-            }) {
-                Text(if (currentLocation == null) "Use my location" else "Refresh location",
-                    color = Palette.primary)
-            }
-            TextButton(onClick = {
-                val next = !showCoordinates
-                showCoordinates = next
-                if (next) manual = true
-            }) {
-                Text(if (showCoordinates) "Hide coordinates" else "Enter coordinates instead",
-                    color = Palette.lilac)
-            }
-            if (showCoordinates) {
-                Text("Latitude −90 to 90 · Longitude −180 to 180. Use a decimal point.",
-                    color = Palette.secondary, style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(7.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        latitude,
-                        {
-                            latitude = it
-                            manual = true
-                            selectedAddressSummary = ""
-                        },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        label = { Text("Latitude") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
-                    )
-                    OutlinedTextField(
-                        longitude,
-                        {
-                            longitude = it
-                            manual = true
-                            selectedAddressSummary = ""
-                        },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        label = { Text("Longitude") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
-                    )
                 }
             }
             Spacer(Modifier.height(10.dp))

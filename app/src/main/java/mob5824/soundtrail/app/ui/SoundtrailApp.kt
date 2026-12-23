@@ -111,6 +111,8 @@ internal data class PinDraft(
     /** Set when the pin was started from a long-press on the map; prefills the editor. */
     val lat: Double? = null,
     val lon: Double? = null,
+    /** True when opened by long-pressing or picking a spot directly on the map. */
+    val fromMap: Boolean = false,
     val autoPlayOnArrival: Boolean = false,
     val iconKey: String = "default"
 ) : Serializable {
@@ -699,10 +701,10 @@ internal fun SoundtrailApp(
                     onPlayPlaylist = lists.onPlayPlaylist,
                     onNotice = onNotice,
                     onDropPin = { point ->
-                        draft = PinDraft(lat = point.latitude, lon = point.longitude)
+                        draft = PinDraft(lat = point.latitude, lon = point.longitude, fromMap = true)
                     },
                     onDropPinAtNamedPlace = { point, placeName ->
-                        draft = PinDraft(place = placeName, lat = point.latitude, lon = point.longitude)
+                        draft = PinDraft(place = placeName, lat = point.latitude, lon = point.longitude, fromMap = true)
                     },
                     trails = trails,
                     onNewTrail = { showTrailCreator = true },

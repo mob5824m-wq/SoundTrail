@@ -50,6 +50,7 @@ import mob5824.soundtrail.app.data.AppSettingsStore
 import mob5824.soundtrail.app.data.MusicPin
 import mob5824.soundtrail.app.data.PinStore
 import mob5824.soundtrail.app.data.PlaylistStore
+import mob5824.soundtrail.app.data.SoundTrailLogic
 import mob5824.soundtrail.app.data.TrailStore
 import mob5824.soundtrail.app.integrations.JellyfinService
 import mob5824.soundtrail.app.integrations.MusicLinkParser

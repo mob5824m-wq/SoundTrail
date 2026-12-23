@@ -30,7 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModelProvider
+import java.io.File
 import mob5824.soundtrail.app.automation.LocationWatchService
 import mob5824.soundtrail.app.data.GeoPoint
 import mob5824.soundtrail.app.data.MusicPin
@@ -188,6 +190,40 @@ class MainActivity : ComponentActivity() {
                     .firstInstallPermissionsPrompted = true
                 if (missingRuntimePermissions.isNotEmpty()) {
                     firstInstallPermissions.launch(missingRuntimePermissions.toTypedArray())
+                }
+            }
+            val importPassportFile = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) model.importPassportFile(uri)
+            }
+            val sharePassportLink: (String) -> Unit = { link ->
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "My Soundtrail Passport")
+                    putExtra(Intent.EXTRA_TEXT, link)
+                }
+                runCatching {
+                    startActivity(Intent.createChooser(send, "Share Soundtrail Passport"))
+                }.onFailure {
+                    model.notify("No app available to share that Passport link.")
+                }
+            }
+            val sharePassportFile: (String) -> Unit = { json ->
+                runCatching {
+                    val dir = File(cacheDir, "shares").apply { mkdirs() }
+                    val file = File(dir, "soundtrail-passport.json")
+                    file.writeText(json, Charsets.UTF_8)
+                    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_SUBJECT, "My Soundtrail Passport")
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(send, "Share Soundtrail Passport"))
+                }.onFailure {
+                    model.notify("Couldn't share the Passport file.")
                 }
             }
             // Every answer the app decided to say out loud, as it is decided.
@@ -477,6 +513,12 @@ class MainActivity : ComponentActivity() {
                     },
                     onDismissReleaseNotes = model::dismissReleaseNotes,
                     onOpenReleaseNotes = model::openReleaseNotes,
+                    onSharePassportLink = sharePassportLink,
+                    onSharePassportFile = sharePassportFile,
+                    onImportPassportText = { text -> model.importPassportText(text) },
+                    onPickPassportFile = {
+                        importPassportFile.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    },
                     onSetYouTubePreferredClient = model::setYouTubePreferredClient,
                     onSetPinArrivalAlerts = model::setPinArrivalAlerts,
                     onTogglePinAutoPlay = model::togglePinAutoPlay,
@@ -631,6 +673,19 @@ class MainActivity : ComponentActivity() {
             val first = model.state.value.playlists.find { it.id == playlistId }?.items?.firstOrNull()
             if (first == null) model.notify("That playlist is empty or missing.")
             else playPlaylistItem(first)
+        }
+        if (intent?.action == SoundtrailWidgetProvider.ACTION_PLAY_TASTE) {
+            model.playTasteFromShortcut()
+            clearHandledIntent()
+            return
+        }
+        if (intent?.action == Intent.ACTION_VIEW &&
+            intent.data?.scheme.equals("soundtrail", ignoreCase = true) &&
+            intent.data?.host.equals("passport", ignoreCase = true)
+        ) {
+            model.importPassportText(intent.data.toString())
+            clearHandledIntent()
+            return
         }
         if (intent?.action == SoundtrailWidgetProvider.ACTION_QUICK_PIN) {
             val currentTrack = model.currentTrackForQuickPin()

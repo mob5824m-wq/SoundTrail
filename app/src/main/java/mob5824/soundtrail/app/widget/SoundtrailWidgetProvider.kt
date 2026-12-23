@@ -45,6 +45,7 @@ class SoundtrailWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_QUICK_PIN = "mob5824.soundtrail.app.action.QUICK_PIN"
+        const val ACTION_PLAY_TASTE = "mob5824.soundtrail.app.action.PLAY_TASTE"
         private const val ACTION_TOGGLE = "mob5824.soundtrail.app.widget.ACTION_TOGGLE"
         private const val ACTION_NEXT = "mob5824.soundtrail.app.widget.ACTION_NEXT"
 
@@ -110,6 +111,16 @@ class SoundtrailWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(
                 R.id.widget_next,
                 PendingIntent.getBroadcast(context, 1003, nextIntent, flags)
+            )
+
+            // 1-tap Play My Taste shortcut
+            val tasteIntent = Intent(context, MainActivity::class.java).apply {
+                action = ACTION_PLAY_TASTE
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            views.setOnClickPendingIntent(
+                R.id.widget_play_taste,
+                PendingIntent.getActivity(context, 1005, tasteIntent, flags)
             )
 
             // 1-tap Pin Here shortcut

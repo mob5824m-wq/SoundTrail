@@ -214,6 +214,10 @@ internal fun SoundtrailApp(
     onOpenBatterySettings: () -> Unit = {},
     onDismissReleaseNotes: () -> Unit = {},
     onOpenReleaseNotes: () -> Unit = {},
+    onSharePassportLink: (String) -> Unit = {},
+    onSharePassportFile: (String) -> Unit = {},
+    onImportPassportText: (String) -> Unit = {},
+    onPickPassportFile: () -> Unit = {},
     onSetYouTubePreferredClient: (String) -> Unit = {},
     onSetPinArrivalAlerts: (Boolean) -> Unit = {},
     onTogglePinAutoPlay: (String) -> Unit = {},
@@ -256,6 +260,7 @@ internal fun SoundtrailApp(
     var draft by rememberSaveable { mutableStateOf<PinDraft?>(null) }
     var showTrailCreator by rememberSaveable { mutableStateOf(false) }
     var showInsights by rememberSaveable { mutableStateOf(false) }
+    var showPassport by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showPlayerSheet by rememberSaveable { mutableStateOf(false) }
     var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.ALL) }
@@ -395,6 +400,18 @@ internal fun SoundtrailApp(
         ChristmasThemePromptDialog(
             onTurnOn = { onAnswerChristmasPrompt(true) },
             onDismiss = { onAnswerChristmasPrompt(false) }
+        )
+    }
+
+    if (showPassport) {
+        PassportDialog(
+            state = state,
+            onSharePassportLink = onSharePassportLink,
+            onSharePassportFile = onSharePassportFile,
+            onImportPassportText = onImportPassportText,
+            onPickPassportFile = onPickPassportFile,
+            onNotice = onNotice,
+            onDismiss = { showPassport = false }
         )
     }
 
@@ -684,7 +701,8 @@ internal fun SoundtrailApp(
                     onOpenInsights = {
                         insightsVersion += 1
                         showInsights = true
-                    }
+                    },
+                    onOpenPassport = { showPassport = true }
                 )
                 Tab.ASK -> AssistantScreen(
                     state,
@@ -910,7 +928,8 @@ private fun PinsScreen(
     onDropPinAtNamedPlace: (GeoPoint, String) -> Unit,
     trails: TrailActions,
     onNewTrail: () -> Unit,
-    onOpenInsights: () -> Unit
+    onOpenInsights: () -> Unit,
+    onOpenPassport: () -> Unit
 ) {
     // Open directly on the map; the second toggle tab shows the saved pins list.
     var showingMap by rememberSaveable { mutableStateOf(true) }
@@ -1124,7 +1143,13 @@ private fun PinsScreen(
             }
         }
         Spacer(Modifier.height(10.dp))
-        PrimaryButton("Add pin", onNewPin, Modifier.fillMaxWidth())
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            PrimaryButton("Add pin", onNewPin, Modifier.weight(1f))
+            SubtleButton("Passport", onOpenPassport, Modifier.weight(1f))
+        }
         Spacer(Modifier.height(10.dp))
     }
 }

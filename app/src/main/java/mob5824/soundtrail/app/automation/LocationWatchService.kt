@@ -26,6 +26,8 @@ import mob5824.soundtrail.app.data.GeoPoint
 import mob5824.soundtrail.app.data.PinStore
 import mob5824.soundtrail.app.data.PlaylistStore
 import mob5824.soundtrail.app.data.SoundTrailLogic
+import mob5824.soundtrail.app.data.TrailForkState
+import mob5824.soundtrail.app.data.TrailLegTrigger
 import mob5824.soundtrail.app.data.TrailStore
 import mob5824.soundtrail.app.playback.PlaybackHub
 import mob5824.soundtrail.app.playback.toQueueEntry
@@ -53,6 +55,7 @@ class LocationWatchService : Service() {
         const val ACTION_ALWAYS_PLAY_ARRIVAL = "app.soundtrail.watch.ALWAYS_PLAY_ARRIVAL"
         const val ACTION_ASK_NEXT_TIME_ARRIVAL = "app.soundtrail.watch.ASK_NEXT_TIME_ARRIVAL"
         const val ACTION_DISMISS_ARRIVAL = "app.soundtrail.watch.DISMISS_ARRIVAL"
+        const val ACTION_SELECT_TRAIL_LEG = "app.soundtrail.watch.SELECT_TRAIL_LEG"
 
         const val EXTRA_OPEN_LISTS = "open_lists"
         const val EXTRA_PLAY_PLAYLIST = "play_playlist"
@@ -60,11 +63,15 @@ class LocationWatchService : Service() {
         private const val EXTRA_ARRIVAL_PIN_ID = "arrival_pin_id"
         private const val EXTRA_ARRIVAL_CLUSTER_IDS = "arrival_cluster_ids"
         private const val EXTRA_ARRIVAL_NOTIFICATION_ID = "arrival_notification_id"
+        private const val EXTRA_FORK_TRAIL_ID = "fork_trail_id"
+        private const val EXTRA_FORK_PLAYLIST_ID = "fork_playlist_id"
 
         private const val CHANNEL_ID = "soundtrail_automation"
         private const val ARRIVAL_PROMPT_CHANNEL_ID = "soundtrail_pin_arrival"
         private const val ARRIVAL_AUTO_CHANNEL_ID = "soundtrail_pin_autoplay"
         private const val WATCH_NOTIFICATION_ID = 41
+        private const val FORK_NOTIFICATION_ID = 42
+        private const val FORK_EXPIRY_MS = 20 * 60_000L
         private const val TICK_MS = 60_000L
         private const val LOCATION_INTERVAL_MS = 20_000L
         private const val LOCATION_DISTANCE_M = 25f
@@ -205,6 +212,8 @@ class LocationWatchService : Service() {
     private lateinit var arrivalState: PinArrivalStateStore
     private val handler = Handler(Looper.getMainLooper())
     private var lastFix: Location? = null
+    private var previousEvalPoint: GeoPoint? = null
+    private var activeFork: TrailForkState? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -250,6 +259,14 @@ class LocationWatchService : Service() {
             ACTION_ASK_NEXT_TIME_ARRIVAL,
             ACTION_DISMISS_ARRIVAL -> {
                 handleArrivalAction(intent)
+                if (!_status.value.running) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                return START_STICKY
+            }
+            ACTION_SELECT_TRAIL_LEG -> {
+                handleSelectTrailLeg(intent)
                 if (!_status.value.running) {
                     stopSelf(startId)
                     return START_NOT_STICKY
@@ -308,6 +325,55 @@ class LocationWatchService : Service() {
             trails = trails.all()
         ) ?: return
         PlaybackHub.shared(this).play(resolved.entries, 0)
+    }
+
+    private fun handleSelectTrailLeg(intent: Intent) {
+        runCatching { getSystemService(NotificationManager::class.java)?.cancel(FORK_NOTIFICATION_ID) }
+        val trailId = intent.getStringExtra(EXTRA_FORK_TRAIL_ID).orEmpty()
+        val playlistId = intent.getStringExtra(EXTRA_FORK_PLAYLIST_ID).orEmpty()
+        activeFork = null
+        if (trailId.isNotBlank()) {
+            appSettings.setWalkSession(trailId, 0)
+        }
+        val playlist = playlists.all().firstOrNull { it.id == playlistId } ?: return
+        val entries = playlist.items.map { it.toQueueEntry(playlist.name) }.filter { it.hasSource }
+        if (entries.isNotEmpty()) {
+            PlaybackHub.shared(this).playWithFade(entries, 0)
+        }
+    }
+
+    private fun postTrailForkNotification(candidates: List<TrailLegTrigger>) {
+        ensureChannels(this)
+        val fromName = candidates.firstOrNull()?.fromPin?.place?.takeIf { it.isNotBlank() }
+            ?: candidates.firstOrNull()?.fromPin?.title
+            ?: "your last pin"
+        val builder = NotificationCompat.Builder(this, ARRIVAL_PROMPT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_soundtrail_notification)
+            .setContentTitle("Where are you headed?")
+            .setContentText("Multiple Sound Trails leave $fromName — pick your route or keep moving.")
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(openListsIntent())
+
+        candidates.take(3).forEachIndexed { idx, candidate ->
+            val label = candidate.toPin.place.takeIf {
+                it.isNotBlank() && !it.equals("Somewhere special", ignoreCase = true)
+            } ?: candidate.trail.name
+            val pickIntent = Intent(this, LocationWatchService::class.java)
+                .setAction(ACTION_SELECT_TRAIL_LEG)
+                .putExtra(EXTRA_FORK_TRAIL_ID, candidate.trail.id)
+                .putExtra(EXTRA_FORK_PLAYLIST_ID, candidate.playlist.id)
+            val pending = PendingIntent.getService(
+                this,
+                FORK_NOTIFICATION_ID * 8 + idx,
+                pickIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, label.take(24), pending)
+        }
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.notify(FORK_NOTIFICATION_ID, builder.build())
+        }
     }
 
     private fun buildWatchNotification(subtitle: String) =
@@ -441,31 +507,79 @@ class LocationWatchService : Service() {
         arrivalState.saveInsidePinIds(outcome.insidePinIds)
         val decision = outcome.decision
         if (decision != null) {
+            activeFork = null
+            runCatching { getSystemService(NotificationManager::class.java)?.cancel(FORK_NOTIFICATION_ID) }
             arrivalState.markFired(decision.clusterPinIds, now)
             if (decision.autoPlay) {
                 hub.playWithFade(decision.entries, 0)
             } else {
                 postArrivalNotification(this, decision)
             }
+            previousEvalPoint = point
             return
         }
 
-        // If the listener just left a pin that starts a trail leg with its own separate playlist,
-        // automatically start that between-pins playlist (works with GPS Watch even without Walk Mode).
-        val legTrigger = SoundTrailLogic.detectLegDeparture(
+        // If the listener just left a pin that starts one or more trail legs:
+        // - Single trail (or preferred trail already chosen via Walk Mode / Ask): play immediately.
+        // - Multiple trails leaving the same pin (e.g. Home -> Gym & Home -> Church): start a
+        //   pending fork tracker that watches heading & progress past the fork AND posts a quick
+        //   "Where are you headed?" chooser notification.
+        val departingCandidates = SoundTrailLogic.detectLegDepartureCandidates(
             previousInsidePinIds = previousInside,
             currentInsidePinIds = outcome.insidePinIds,
-            location = point,
             trails = allTrails,
             pins = allPins,
             playlists = allPlaylists,
             preferredTrailId = appSettings.walkModeTrailId
-        ) ?: return
-        val alreadyPlayingLeg = activeIds.isNotEmpty() &&
-            legTrigger.entries.any { it.mediaId in activeIds }
-        if (!alreadyPlayingLeg) {
-            hub.playWithFade(legTrigger.entries, 0)
+        )
+        when {
+            departingCandidates.size == 1 -> {
+                activeFork = null
+                val chosen = departingCandidates.first()
+                val alreadyPlayingLeg = activeIds.isNotEmpty() &&
+                    chosen.entries.any { it.mediaId in activeIds }
+                if (!alreadyPlayingLeg) {
+                    hub.playWithFade(chosen.entries, 0)
+                }
+            }
+            departingCandidates.size >= 2 -> {
+                activeFork = TrailForkState(
+                    originPoint = point,
+                    startedAtMs = now,
+                    candidates = departingCandidates
+                )
+                postTrailForkNotification(departingCandidates)
+            }
+            else -> {
+                val fork = activeFork
+                if (fork != null) {
+                    if (now - fork.startedAtMs > FORK_EXPIRY_MS) {
+                        activeFork = null
+                        runCatching {
+                            getSystemService(NotificationManager::class.java)?.cancel(FORK_NOTIFICATION_ID)
+                        }
+                    } else {
+                        val winner = SoundTrailLogic.resolveForkOnMove(
+                            fork = fork,
+                            previousPoint = previousEvalPoint,
+                            currentPoint = point
+                        )
+                        if (winner != null && winner.trail.id != fork.activeTrailId) {
+                            activeFork = fork.copy(activeTrailId = winner.trail.id)
+                            runCatching {
+                                getSystemService(NotificationManager::class.java)?.cancel(FORK_NOTIFICATION_ID)
+                            }
+                            val alreadyPlayingLeg = activeIds.isNotEmpty() &&
+                                winner.entries.any { it.mediaId in activeIds }
+                            if (!alreadyPlayingLeg) {
+                                hub.playWithFade(winner.entries, 0)
+                            }
+                        }
+                    }
+                }
+            }
         }
+        previousEvalPoint = point
     }
 
     private fun evaluateWalkMode(trailId: String, point: GeoPoint) {

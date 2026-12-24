@@ -557,6 +557,8 @@ class MainActivity : ComponentActivity() {
                         onPlayTrail = { id -> model.playTrail(id, reversed = false) },
                         onPlayTrailReversed = { id -> model.playTrail(id, reversed = true) },
                         onPlayLegPlaylist = model::playPlaylist,
+                        onPlayTrailLeg = model::playTrailLeg,
+                        onSetBetweenPinsPlaylist = model::setBetweenPinsPlaylist,
                         onToggleWalkMode = model::toggleTrailWalkMode
                     ),
                     sleepTimer = SleepTimerActions(

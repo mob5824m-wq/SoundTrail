@@ -18,13 +18,13 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 
 ### Map, Pins, Trails & Passport
 - **Interactive vector map** — Powered by [OpenFreeMap](https://openfreemap.org/) (with [VersaTiles](https://versatiles.org/) fallback, no API key). Search **songs, albums, or playlists** when adding a pin (albums and playlists also save as a playlist linked to that place), pick from 10 custom pin icons, tap count-badged **Place Stacks**, get mood suggestions when naming a pin, long-press anywhere to drop a pin, or use the **Add pin** button below the map.
-- **Sound Trails & Walk Mode** — Connect two or more pins into a route drawn on the map with tappable between-pins leg cards, dedicated between-pins playlists, **Reverse** trail playback, smooth fade-out/fade-in audio handoffs, and hands-free GPS **Walk Mode**.
+- **Sound Trails & Walk Mode** — Connect two or more pins into a route drawn along roads on the map (falling back to straight lines offline or off-road) with tappable between-pins leg cards, dedicated between-pins driving playlists (tap a destination pin on the map while at another pin to play or set the ride playlist in one tap), **Reverse** trail playback, smart multi-route fork disambiguation, smooth fade-out/fade-in audio handoffs, and hands-free GPS **Walk Mode**.
 - **SoundTrail Passport** — Tap **Passport** on the Pins tab to share all your pins, trails, and leg playlists via a **scannable on-device QR code**, link, or `.json` file — and import a friend's Passport by scanning their QR code, picking a file, or pasting a link.
 - **Home schedules & arrival prompts** — Tap your green **Home house marker** on the map (or any pin) to attach day-of-week and time-of-day playlist schedules, pre-approve pins to auto-play on arrival, or get an arrival prompt asking if you want to play.
 - **Listening Insights ("Your Sound Map")** — On-device recap of your top pinned places, artists, vibes, and listening patterns.
 
 ### Ask, Voice & Car Play
-- **Ask & Taste Quiz** — Tell Ask where you're going (e.g. *"I'm going to church"*) or tap **Play my taste** to stream music shaped by your local, skippable **Taste Quiz** (up to 10 genres, including Classic rock and Christian / worship, plus auto-capitalized artist entry).
+- **Ask & Taste Quiz** — Tell Ask where you're going (e.g. *"I'm going to church"* or *"I'm going from Home to Work"* to play your between-pins driving playlist) or tap **Play my taste** to stream music shaped by your local, skippable **Taste Quiz** (up to 10 genres, including Classic rock and Christian / worship, plus auto-capitalized artist entry).
 - **3 local on-device voices** — Choose **Warm**, **Bright**, or **Calm** in **Settings → Voice & Car Play wake word** with instant preview. Runs strictly offline on your phone's TTS engine.
 - **Car Play & Android Auto** — Opt-in hands-free `"Sound Trail"` / `"SoundTrail"` wake-word listening (with optional Android Auto auto-start) and full Android Auto browse/playback support.
 
@@ -43,6 +43,7 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 | **Jellyfin** | Connects to **your own** server (HTTPS or plain HTTP on a local network). Read-only search, streaming, optional cover art, and offline downloads (capped at 250 MiB). Access token is encrypted in Android Keystore. |
 | **Local audio** | Imported audio files stay in private app storage for offline playback. Never backed up or cloud-synced. |
 | **Map tiles (OpenFreeMap / VersaTiles)** | Fetches OpenStreetMap vector tiles over HTTPS (`tiles.openfreemap.org`, fallback `tiles.versatiles.org`, no API key). Sends only public `{z}/{x}/{y}` tile coordinates — pins stay on-device. |
+| **Road routing (OSRM)** | Draws connected Sound Trail lines along OpenStreetMap roads over HTTPS (`router.project-osrm.org`, BSD-2-Clause free software, no API key) when pins are connected in a trail. Sends only the connected endpoint coordinates and falls back to straight lines offline or off-road. |
 | **Address search (Photon / Nominatim)** | Resolves typed addresses over HTTPS via [Photon](https://photon.komoot.io/) with [Nominatim](https://nominatim.openstreetmap.org/) fallback. Sends only the typed query — never GPS or saved pins. |
 | **Cloud sync (optional)** | End-to-end encrypted (AES-256-GCM) two-way sync using a user-held 256-bit recovery key. Defaults to `https://soundtrail.duckdns.org` or your own self-hosted server (`server/`). Optional anonymous usage counts (**off by default**) send coarse counters only. HTTPS only. |
 | **ListenBrainz (optional)** | Off by default. Submits finished listens (50% or 4 min) and optional `playing_now` updates with an offline retry queue. |

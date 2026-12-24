@@ -15,6 +15,17 @@ internal data class MoodFindRequest(
 )
 
 /**
+ * A spoken or typed route between two places: "I'm going from Home to Work".
+ *
+ * Kept distinct from single-destination phrases so SoundTrail can play the between-pins
+ * driving playlist for that specific leg rather than only the arrival spot's music.
+ */
+internal data class RouteRequest(
+    val from: String,
+    val to: String
+)
+
+/**
  * What a spoken request means, once the command words are off it.
  *
  * A dictation is a sentence: "hey soundtrail, can you play Sunsets by the XX on Jellyfin".
@@ -153,6 +164,25 @@ internal object AssistantParser {
     private const val SUBJECT_PREFIX =
         "(?:(?:i(?:'m|\\s+am)|im|we(?:'re|\\s+are)|were|i|we)\\s+)?"
 
+    private val routePatterns = listOf(
+        Regex(
+            "^${SUBJECT_PREFIX}(?:on\\s+(?:my|our)\\s+way|heading|headed|going|driving|walking|running|biking|cycling|riding|commuting|travelling|traveling|leaving)\\s+from\\s+(.+?)\\s+to\\s+(.+)$",
+            RegexOption.IGNORE_CASE
+        ),
+        Regex(
+            "^${SUBJECT_PREFIX}about\\s+to\\s+(?:go|head|drive|walk|run|ride)\\s+from\\s+(.+?)\\s+to\\s+(.+)$",
+            RegexOption.IGNORE_CASE
+        ),
+        Regex(
+            "^(?:please\\s+)?(?:play|put\\s+on|start|queue(?:\\s+up)?)\\s+(?:(?:my|the)\\s+)?(?:(?:music|playlist|songs|drive|ride|trail)\\s+)?(?:for\\s+(?:the\\s+)?(?:drive|ride|walk|trip|way)\\s+)?from\\s+(.+?)\\s+to\\s+(.+)$",
+            RegexOption.IGNORE_CASE
+        ),
+        Regex(
+            "^from\\s+(.+?)\\s+to\\s+(.+)$",
+            RegexOption.IGNORE_CASE
+        )
+    )
+
     private val destinationPatterns = listOf(
         Regex("^${SUBJECT_PREFIX}on\\s+(?:my|our)\\s+way\\s+to\\s+(.+)$", RegexOption.IGNORE_CASE),
         Regex(
@@ -228,6 +258,41 @@ internal object AssistantParser {
         return topic.takeIf { it.isNotBlank() }
     }
 
+    private fun cleanPlacePhrase(raw: String): String {
+        var cleaned = raw.trim()
+        var changed = true
+        while (changed) {
+            val next = trailingDestinationNoise.replace(cleaned, "").trim()
+            changed = next != cleaned
+            cleaned = next
+        }
+        return leadingPlaceArticle.replace(cleaned, "").trim()
+    }
+
+    /**
+     * Extracts a two-place route when the listener says they are traveling between two pins
+     * (e.g. "I'm going from Home to Work", "driving from Gym to Church", "from Home to Work"),
+     * or null when the sentence is not a from→to route request.
+     */
+    fun route(spoken: String): RouteRequest? {
+        val said = normalise(spoken)
+        if (said.isEmpty()) return null
+        val body = wakePrefix.replace(said, "").trim()
+        if (body.isEmpty()) return null
+        if (findMusicLead.containsMatchIn(body)) return null
+        if (bySplit.containsMatchIn(body)) return null
+
+        for (pattern in routePatterns) {
+            val match = pattern.find(body) ?: continue
+            val from = cleanPlacePhrase(match.groupValues[1])
+            val to = cleanPlacePhrase(match.groupValues[2])
+            if (from.isNotBlank() && to.isNotBlank() && !from.equals(to, ignoreCase = true)) {
+                return RouteRequest(from = from, to = to)
+            }
+        }
+        return null
+    }
+
     /**
      * Extracts the destination when the listener says they are heading to a place (e.g.
      * "I'm on my way to the gym", "heading to work", "play my playlist for the beach"),
@@ -250,14 +315,7 @@ internal object AssistantParser {
                 break
             }
         }
-        var cleaned = rawPlace ?: return null
-        var changed = true
-        while (changed) {
-            val next = trailingDestinationNoise.replace(cleaned, "").trim()
-            changed = next != cleaned
-            cleaned = next
-        }
-        cleaned = leadingPlaceArticle.replace(cleaned, "").trim()
+        val cleaned = cleanPlacePhrase(rawPlace ?: return null)
         return cleaned.takeIf { it.isNotBlank() }
     }
 

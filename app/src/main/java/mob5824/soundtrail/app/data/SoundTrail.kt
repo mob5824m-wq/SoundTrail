@@ -46,6 +46,18 @@ internal data class TrailLegTrigger(
     val entries: List<QueueEntry>
 )
 
+/**
+ * Tracks an ambiguous departure when 2+ Sound Trails leave the same pin (for example Home -> Gym
+ * and Home -> Church sharing the same road out of Home) so GPS updates past the fork can switch
+ * automatically to whichever destination the listener is actually heading toward.
+ */
+internal data class TrailForkState(
+    val originPoint: GeoPoint,
+    val startedAtMs: Long,
+    val candidates: List<TrailLegTrigger>,
+    val activeTrailId: String? = null
+)
+
 /** Live Walk Mode progress along an active [SoundTrail]. */
 internal data class TrailWalkProgress(
     val trailId: String,
@@ -151,18 +163,21 @@ internal object SoundTrailLogic {
      * If [preferredTrailId] (for example, an active Walk Mode trail) matches, it is chosen first;
      * otherwise the matching trail whose next stop is closest to [location] wins.
      */
-    fun detectLegDeparture(
+    /**
+     * Returns every valid [TrailLegTrigger] leaving any pin in `previousInsidePinIds - currentInsidePinIds`.
+     * When [preferredTrailId] matches one of the departing trails, only that trail is returned.
+     */
+    fun detectLegDepartureCandidates(
         previousInsidePinIds: Set<String>,
         currentInsidePinIds: Set<String>,
-        location: GeoPoint?,
         trails: List<SoundTrail>,
         pins: List<MusicPin>,
         playlists: List<Playlist>,
         preferredTrailId: String? = null
-    ): TrailLegTrigger? {
-        if (previousInsidePinIds.isEmpty() || trails.isEmpty() || playlists.isEmpty()) return null
+    ): List<TrailLegTrigger> {
+        if (previousInsidePinIds.isEmpty() || trails.isEmpty() || playlists.isEmpty()) return emptyList()
         val departedIds = previousInsidePinIds - currentInsidePinIds
-        if (departedIds.isEmpty()) return null
+        if (departedIds.isEmpty()) return emptyList()
 
         val pinsById = pins.associateBy { it.id }
         val playlistsById = playlists.associateBy { it.id }
@@ -194,15 +209,287 @@ internal object SoundTrailLogic {
                 )
             }
         }
-
-        if (candidates.isEmpty()) return null
-        preferredTrailId?.let { prefId ->
-            candidates.firstOrNull { it.trail.id == prefId }?.let { return it }
+        if (candidates.isEmpty()) return emptyList()
+        if (!preferredTrailId.isNullOrBlank()) {
+            val preferred = candidates.filter { it.trail.id == preferredTrailId }
+            if (preferred.isNotEmpty()) return preferred
         }
+        return candidates
+    }
+
+    fun detectLegDeparture(
+        previousInsidePinIds: Set<String>,
+        currentInsidePinIds: Set<String>,
+        location: GeoPoint?,
+        trails: List<SoundTrail>,
+        pins: List<MusicPin>,
+        playlists: List<Playlist>,
+        preferredTrailId: String? = null
+    ): TrailLegTrigger? {
+        val candidates = detectLegDepartureCandidates(
+            previousInsidePinIds = previousInsidePinIds,
+            currentInsidePinIds = currentInsidePinIds,
+            trails = trails,
+            pins = pins,
+            playlists = playlists,
+            preferredTrailId = preferredTrailId
+        )
+        if (candidates.isEmpty()) return null
+        if (candidates.size == 1) return candidates.first()
         if (location != null && location.isValid()) {
             return candidates.minByOrNull { location.distanceTo(it.toPin.point) }
         }
         return candidates.first()
+    }
+
+    /**
+     * Re-evaluates an ambiguous multi-route departure as the listener moves past a fork.
+     *
+     * Scores each candidate by net distance progress toward its destination plus heading alignment
+     * (cosine similarity between the recent movement vector and the bearing to `toPin`). Returns
+     * the winning [TrailLegTrigger] only when one route has positive progress (>= 35 m) and leads
+     * the runner-up by a clear margin (>= 55 score units), so shared road segments don't thrash.
+     */
+    fun resolveForkOnMove(
+        fork: TrailForkState,
+        previousPoint: GeoPoint?,
+        currentPoint: GeoPoint
+    ): TrailLegTrigger? {
+        if (fork.candidates.size < 2 || !currentPoint.isValid()) return null
+        val moveStepMeters = if (previousPoint != null && previousPoint.isValid()) {
+            previousPoint.distanceTo(currentPoint)
+        } else {
+            0.0
+        }
+        val useHeading = previousPoint != null && moveStepMeters >= 25.0
+        val scored = fork.candidates.map { candidate ->
+            val target = candidate.toPin.point
+            val progressMeters = fork.originPoint.distanceTo(target) - currentPoint.distanceTo(target)
+            val headingCos = if (useHeading && previousPoint != null) {
+                bearingCosine(previousPoint, currentPoint, target)
+            } else {
+                0.0
+            }
+            val score = progressMeters + headingCos * 120.0
+            Triple(candidate, progressMeters, score)
+        }.sortedByDescending { it.third }
+
+        val best = scored[0]
+        val second = scored[1]
+        if (best.second < 35.0) return null
+        if (best.third - second.third < 55.0) return null
+        return best.first
+    }
+
+    /**
+     * Finds a saved [SoundTrail] matching a spoken/typed destination (e.g. "church" or "gym") so
+     * Ask / Car Play can pin that trail as the active route tie-breaker when leaving Home.
+     */
+    fun findTrailForDestination(
+        destination: String,
+        trails: List<SoundTrail>,
+        pins: List<MusicPin>
+    ): SoundTrail? {
+        val needle = destination.trim().lowercase(Locale.ROOT)
+        if (needle.length < 2 || trails.isEmpty()) return null
+        val pinsById = pins.associateBy { it.id }
+        val matches = trails.filter { trail ->
+            val trailNameMatches = trail.name.lowercase(Locale.ROOT).contains(needle)
+            val stopMatches = trail.pinIds.any { id ->
+                val pin = pinsById[id] ?: return@any false
+                pin.place.lowercase(Locale.ROOT).contains(needle) ||
+                    pin.title.lowercase(Locale.ROOT).contains(needle)
+            }
+            trailNameMatches || stopMatches
+        }
+        if (matches.isEmpty()) return null
+        // Prefer trails that actually have between-pins leg playlists assigned.
+        return matches.firstOrNull { it.legs.isNotEmpty() } ?: matches.first()
+    }
+
+    /**
+     * Returns the closest saved pin within [radiusMeters] of [location], or null when the
+     * listener is not currently near any pin. Used on the map so tapping a different pin while
+     * standing at one can offer the between-pins driving playlist in one tap.
+     */
+    fun nearestPinAtLocation(
+        location: GeoPoint?,
+        pins: List<MusicPin>,
+        radiusMeters: Double = LEG_DEPARTURE_METERS
+    ): MusicPin? {
+        if (location == null || !location.isValid() || pins.isEmpty()) return null
+        var best: MusicPin? = null
+        var bestDist = Double.POSITIVE_INFINITY
+        for (pin in pins) {
+            if (!pin.point.isValid()) continue
+            val dist = location.distanceTo(pin.point)
+            if (dist <= radiusMeters && dist < bestDist) {
+                bestDist = dist
+                best = pin
+            }
+        }
+        return best
+    }
+
+    /**
+     * Looks up a playable between-pins [TrailLegTrigger] connecting [fromPinId] to [toPinId].
+     *
+     * Checks direct `fromPinId -> toPinId` legs first; if none exist, falls back to a leg saved in
+     * the reverse direction (`toPinId -> fromPinId`) so a single saved route works both ways.
+     */
+    fun findLegBetweenPins(
+        fromPinId: String,
+        toPinId: String,
+        trails: List<SoundTrail>,
+        pins: List<MusicPin>,
+        playlists: List<Playlist>
+    ): TrailLegTrigger? {
+        if (fromPinId == toPinId || trails.isEmpty() || playlists.isEmpty()) return null
+        val pinsById = pins.associateBy { it.id }
+        val fromPin = pinsById[fromPinId] ?: return null
+        val toPin = pinsById[toPinId] ?: return null
+        val playlistsById = playlists.associateBy { it.id }
+
+        fun buildTrigger(trail: SoundTrail, leg: TrailLeg): TrailLegTrigger? {
+            val playlist = playlistsById[leg.playlistId] ?: return null
+            val entries = playlist.items
+                .map { it.toQueueEntry(playlist.name) }
+                .filter { it.hasSource }
+            if (entries.isEmpty()) return null
+            return TrailLegTrigger(
+                trail = trail,
+                fromPin = fromPin,
+                toPin = toPin,
+                leg = leg,
+                playlist = playlist,
+                entries = entries
+            )
+        }
+
+        for (trail in trails) {
+            val direct = legBetween(trail, fromPinId, toPinId) ?: continue
+            buildTrigger(trail, direct)?.let { return it }
+        }
+        for (trail in trails) {
+            val reverse = legBetween(trail, toPinId, fromPinId) ?: continue
+            buildTrigger(trail, reverse)?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * Returns every playable between-pins [TrailLegTrigger] whose destination (or reverse endpoint)
+     * is [toPinId], so tapping a pin on the map can also offer saved rides into that spot.
+     */
+    fun incomingLegsForPin(
+        toPinId: String,
+        trails: List<SoundTrail>,
+        pins: List<MusicPin>,
+        playlists: List<Playlist>
+    ): List<TrailLegTrigger> {
+        if (trails.isEmpty() || playlists.isEmpty()) return emptyList()
+        val pinsById = pins.associateBy { it.id }
+        val toPin = pinsById[toPinId] ?: return emptyList()
+        val playlistsById = playlists.associateBy { it.id }
+        val out = ArrayList<TrailLegTrigger>()
+        val seenKeys = HashSet<String>()
+        for (trail in trails) {
+            for (leg in trail.legs) {
+                if (leg.toPinId != toPinId || leg.playlistId.isBlank()) continue
+                val fromPin = pinsById[leg.fromPinId] ?: continue
+                val playlist = playlistsById[leg.playlistId] ?: continue
+                val entries = playlist.items
+                    .map { it.toQueueEntry(playlist.name) }
+                    .filter { it.hasSource }
+                if (entries.isEmpty()) continue
+                if (!seenKeys.add("${fromPin.id}:${playlist.id}")) continue
+                out.add(
+                    TrailLegTrigger(
+                        trail = trail,
+                        fromPin = fromPin,
+                        toPin = toPin,
+                        leg = leg,
+                        playlist = playlist,
+                        entries = entries
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    /**
+     * Resolves a spoken/typed "from [fromPlace] to [toPlace]" request to the saved between-pins
+     * [TrailLegTrigger] connecting those two pins (matching pin place or title, exact match first).
+     */
+    fun findLegBetweenPlaces(
+        fromPlace: String,
+        toPlace: String,
+        trails: List<SoundTrail>,
+        pins: List<MusicPin>,
+        playlists: List<Playlist>
+    ): TrailLegTrigger? {
+        val fromNeedle = fromPlace.trim().lowercase(Locale.ROOT)
+        val toNeedle = toPlace.trim().lowercase(Locale.ROOT)
+        if (fromNeedle.length < 2 || toNeedle.length < 2 || trails.isEmpty() || pins.isEmpty()) {
+            return null
+        }
+
+        fun matchingPins(needle: String): List<MusicPin> {
+            val exact = pins.filter { pin ->
+                pin.place.trim().lowercase(Locale.ROOT) == needle ||
+                    pin.title.trim().lowercase(Locale.ROOT) == needle
+            }
+            val partial = pins.filter { pin ->
+                pin !in exact && (
+                    pin.place.lowercase(Locale.ROOT).contains(needle) ||
+                        pin.title.lowercase(Locale.ROOT).contains(needle)
+                    )
+            }
+            return exact + partial
+        }
+
+        val fromPins = matchingPins(fromNeedle)
+        val toPins = matchingPins(toNeedle)
+        if (fromPins.isEmpty() || toPins.isEmpty()) return null
+
+        // Direct forward legs first across all candidate pairs.
+        val playlistsById = playlists.associateBy { it.id }
+        for (fromPin in fromPins) {
+            for (toPin in toPins) {
+                if (fromPin.id == toPin.id) continue
+                for (trail in trails) {
+                    val direct = legBetween(trail, fromPin.id, toPin.id) ?: continue
+                    val playlist = playlistsById[direct.playlistId] ?: continue
+                    val entries = playlist.items
+                        .map { it.toQueueEntry(playlist.name) }
+                        .filter { it.hasSource }
+                    if (entries.isNotEmpty()) {
+                        return TrailLegTrigger(trail, fromPin, toPin, direct, playlist, entries)
+                    }
+                }
+            }
+        }
+        // Fall back to reverse legs if the trail was saved in the opposite direction.
+        for (fromPin in fromPins) {
+            for (toPin in toPins) {
+                if (fromPin.id == toPin.id) continue
+                findLegBetweenPins(fromPin.id, toPin.id, trails, pins, playlists)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun bearingCosine(from: GeoPoint, current: GeoPoint, target: GeoPoint): Double {
+        val cosLat = kotlin.math.cos(Math.toRadians(current.latitude)).coerceAtLeast(0.01)
+        val mx = (current.longitude - from.longitude) * cosLat
+        val my = current.latitude - from.latitude
+        val tx = (target.longitude - current.longitude) * cosLat
+        val ty = target.latitude - current.latitude
+        val mLen = kotlin.math.hypot(mx, my)
+        val tLen = kotlin.math.hypot(tx, ty)
+        if (mLen <= 1e-9 || tLen <= 1e-9) return 0.0
+        return ((mx * tx + my * ty) / (mLen * tLen)).coerceIn(-1.0, 1.0)
     }
 
     /** Resolves a trail's pin ids into live [MusicPin]s in route order, skipping deleted pins. */

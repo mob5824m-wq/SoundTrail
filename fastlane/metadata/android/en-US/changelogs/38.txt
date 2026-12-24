@@ -1,0 +1,2 @@
+Changed:
+- Avoid drawing a duplicate pin icon on top of the Home house marker.

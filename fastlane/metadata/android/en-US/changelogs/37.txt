@@ -1,0 +1,4 @@
+Changed:
+- Smart multi-route trail fork handling & smaller map copyright.
+- Refine YouTube Music account and playlist import details.
+- Update AGENTS.md to reflect current layout, pinned decisions, and release pipeline.

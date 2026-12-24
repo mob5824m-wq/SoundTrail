@@ -309,20 +309,36 @@ internal fun PinMapView(
         zoom = fittedZoom
     }
 
+    val homePins = remember(pins, homePlace) {
+        if (homePlace != null) pins.filter { homePlace.contains(it.point) } else emptyList()
+    }
+    val nonHomePins = remember(pins, homePlace) {
+        if (homePlace != null) pins.filterNot { homePlace.contains(it.point) } else pins
+    }
+
     // A pin picked somewhere else (a search hit, a row in the list) is brought into view with
     // its card open, rather than leaving the listener to hunt for it on the map.
     LaunchedEffect(focusPin?.id) {
         val pin = focusPin ?: return@LaunchedEffect
-        center = pin.point
+        val isAtHome = homePlace != null && homePlace.contains(pin.point)
+        center = if (isAtHome) homePlace!!.point else pin.point
         zoom = MapMath.clampZoom(maxOf(zoom, FOCUS_ZOOM))
         selectedClusterId = null
-        selectedId = pin.id
+        if (isAtHome) {
+            selectedId = null
+            selectedHome = true
+        } else {
+            selectedHome = false
+            selectedId = pin.id
+        }
         userMoved = true
     }
 
-    val clusters = remember(pins, center, zoom, viewSize, clusterRadiusPx) {
+    // Pins dropped inside Home are represented by the single green Home house marker so we never
+    // draw a duplicate overlapping pin icon on top of Home.
+    val clusters = remember(nonHomePins, center, zoom, viewSize, clusterRadiusPx) {
         PlaceStacker.cluster(
-            pins = pins,
+            pins = nonHomePins,
             center = center,
             zoom = zoom,
             widthPx = viewSize.width.toDouble(),
@@ -835,11 +851,46 @@ internal fun PinMapView(
                 }
             }
         } else if (selectedHome && homePlace != null && appState != null) {
+            val currentPin = SoundTrailLogic.nearestPinAtLocation(userLocation, pins)
+                ?.takeIf { !homePlace.contains(it.point) }
+            val homeTargetPin = homePins.firstOrNull()
+            val driveLegToHome = if (currentPin != null && homeTargetPin != null) {
+                homePins.firstNotNullOfOrNull { hp ->
+                    SoundTrailLogic.findLegBetweenPins(
+                        fromPinId = currentPin.id,
+                        toPinId = hp.id,
+                        trails = allTrails,
+                        pins = pins,
+                        playlists = appState.playlists
+                    )
+                }
+            } else {
+                null
+            }
             Column(
                 Modifier.align(Alignment.BottomCenter).padding(horizontal = 4.dp, vertical = 10.dp)
                     .fillMaxWidth().heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                if (currentPin != null && homeTargetPin != null) {
+                    PinDriveMapCard(
+                        state = appState,
+                        fromPin = currentPin,
+                        toPin = driveLegToHome?.toPin ?: homeTargetPin,
+                        driveLeg = driveLegToHome,
+                        onPlayLeg = { leg ->
+                            if (onPlayTrailLeg != null) {
+                                onPlayTrailLeg(leg.trail.id, leg.playlist.id)
+                            } else {
+                                onPlayPlaylist?.invoke(leg.playlist.id)
+                            }
+                        },
+                        onSetPlaylist = onSetBetweenPinsPlaylist?.let { cb ->
+                            { plId -> cb(currentPin.id, (driveLegToHome?.toPin ?: homeTargetPin).id, plId) }
+                        }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 HomeScheduleMapCard(
                     state = appState,
                     home = homePlace,
@@ -853,6 +904,19 @@ internal fun PinMapView(
                     onNotice = { msg -> onNotice?.invoke(msg) },
                     onClose = { selectedHome = false }
                 )
+                homePins.forEach { homePin ->
+                    Spacer(Modifier.height(8.dp))
+                    PinCard(
+                        homePin,
+                        userLocation?.distanceTo(homePin.point),
+                        onPlay = { onPlay(homePin) },
+                        onMap = { onMap(homePin.point) },
+                        onDelete = { onDelete(homePin) },
+                        onToggleAutoPlay = onToggleAutoPlay?.let { cb -> { cb(homePin) } },
+                        onEdit = onEditPin?.let { cb -> { cb(homePin) } },
+                        onShare = onSharePin?.let { cb -> { cb(homePin) } }
+                    )
+                }
             }
         } else if (selectedCluster != null) {
             Column(

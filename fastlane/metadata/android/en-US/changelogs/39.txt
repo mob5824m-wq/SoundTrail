@@ -1,0 +1,2 @@
+Changed:
+- Fix map pin taps reading stale clusters inside pointerInput.

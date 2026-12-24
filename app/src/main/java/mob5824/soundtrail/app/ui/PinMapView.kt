@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -347,6 +348,14 @@ internal fun PinMapView(
         )
     }
 
+    // Keep live references for pointerInput(viewSize) so taps never read stale clusters, pins,
+    // Home coordinates, or trails captured on the initial composition before pan/zoom/updates.
+    val currentClusters by rememberUpdatedState(clusters)
+    val currentHomePlace by rememberUpdatedState(homePlace)
+    val currentPins by rememberUpdatedState(pins)
+    val currentAllTrails by rememberUpdatedState(allTrails)
+    val currentOnDropPin by rememberUpdatedState(onDropPin)
+
     // A deleted (or externally removed) pin or cluster must not stay selected.
     LaunchedEffect(pins, clusters) {
         if (selectedId != null && pins.none { it.id == selectedId }) selectedId = null
@@ -495,7 +504,7 @@ internal fun PinMapView(
                             val height = viewSize.height
                             val hitRadius = 34.dp.toPx()
                             val headOffset = 12.dp.toPx() * 1.8f
-                            val hitHome = homePlace?.let { home ->
+                            val hitHome = currentHomePlace?.let { home ->
                                 val (hx, hy) = MapMath.screenOffset(
                                     home.point, center, zoom, width.toDouble(), height.toDouble()
                                 )
@@ -510,7 +519,7 @@ internal fun PinMapView(
                                 return@detectTapGestures
                             }
                             selectedHome = false
-                            val hitCluster = clusters.firstOrNull { cluster ->
+                            val hitCluster = currentClusters.firstOrNull { cluster ->
                                 val (mx, my) = MapMath.screenOffset(
                                     cluster.centerPoint, center, zoom, width.toDouble(), height.toDouble()
                                 )
@@ -528,10 +537,11 @@ internal fun PinMapView(
                                 }
                             } else {
                                 // Check if the user tapped a between-pins trail leg midpoint pill.
-                                val byId = pins.associateBy { it.id }
+                                val livePins = currentPins
+                                val byId = livePins.associateBy { it.id }
                                 var matchedLeg: Pair<SoundTrail, TrailLeg>? = null
-                                for (trail in allTrails) {
-                                    val stops = SoundTrailLogic.orderedPins(trail, pins)
+                                for (trail in currentAllTrails) {
+                                    val stops = SoundTrailLogic.orderedPins(trail, livePins)
                                     for (i in 0 until stops.size - 1) {
                                         val leg = SoundTrailLogic.legBetween(trail, stops[i].id, stops[i + 1].id)
                                             ?: continue
@@ -562,7 +572,7 @@ internal fun PinMapView(
                             val (wx, wy) = worldAt(offset)
                             val geo = MapMath.pointAt(wx, wy, zoom)
                             val point = GeoPoint(MapMath.clampLatitude(geo.latitude), geo.longitude)
-                            if (point.isValid()) onDropPin(point)
+                            if (point.isValid()) currentOnDropPin(point)
                         }
                     )
                 }

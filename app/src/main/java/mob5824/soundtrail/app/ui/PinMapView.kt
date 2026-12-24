@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,6 +85,7 @@ import mob5824.soundtrail.app.data.PinIcon
 import mob5824.soundtrail.app.data.SoundTrail
 import mob5824.soundtrail.app.data.SoundTrailLogic
 import mob5824.soundtrail.app.data.TrailLeg
+import mob5824.soundtrail.app.data.TrailLegTrigger
 import mob5824.soundtrail.app.integrations.MusicProvider
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -185,6 +188,8 @@ internal fun PinMapView(
     onPlayPlaylist: ((String) -> Unit)? = null,
     onPlayTrail: ((String) -> Unit)? = null,
     onPlayTrailReversed: ((String) -> Unit)? = null,
+    onPlayTrailLeg: ((trailId: String, playlistId: String) -> Unit)? = null,
+    onSetBetweenPinsPlaylist: ((fromPinId: String, toPinId: String, playlistId: String) -> Unit)? = null,
     onNotice: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -806,9 +811,32 @@ internal fun PinMapView(
             }
         } else if (selected != null) {
             val parentStack = clusters.firstOrNull { it.isStack && it.containsPin(selected.id) }
+            val currentPin = SoundTrailLogic.nearestPinAtLocation(userLocation, pins)
+                ?.takeIf { it.id != selected.id }
+            val activeDriveLeg = if (currentPin != null && appState != null) {
+                SoundTrailLogic.findLegBetweenPins(
+                    fromPinId = currentPin.id,
+                    toPinId = selected.id,
+                    trails = allTrails,
+                    pins = pins,
+                    playlists = appState.playlists
+                )
+            } else {
+                null
+            }
+            val incomingLegs = if (currentPin == null && appState != null) {
+                SoundTrailLogic.incomingLegsForPin(
+                    toPinId = selected.id,
+                    trails = allTrails,
+                    pins = pins,
+                    playlists = appState.playlists
+                )
+            } else {
+                emptyList()
+            }
             Column(
                 Modifier.align(Alignment.BottomCenter).padding(horizontal = 4.dp, vertical = 10.dp)
-                    .fillMaxWidth().heightIn(max = 350.dp)
+                    .fillMaxWidth().heightIn(max = 380.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 if (parentStack != null) {
@@ -823,6 +851,25 @@ internal fun PinMapView(
                         )
                     }
                 }
+                if (currentPin != null && appState != null) {
+                    PinDriveMapCard(
+                        state = appState,
+                        fromPin = currentPin,
+                        toPin = selected,
+                        driveLeg = activeDriveLeg,
+                        onPlayLeg = { leg ->
+                            if (onPlayTrailLeg != null) {
+                                onPlayTrailLeg(leg.trail.id, leg.playlist.id)
+                            } else {
+                                onPlayPlaylist?.invoke(leg.playlist.id)
+                            }
+                        },
+                        onSetPlaylist = onSetBetweenPinsPlaylist?.let { cb ->
+                            { plId -> cb(currentPin.id, selected.id, plId) }
+                        }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 PinCard(
                     selected,
                     userLocation?.distanceTo(selected.point),
@@ -833,6 +880,20 @@ internal fun PinMapView(
                     onEdit = onEditPin?.let { cb -> { cb(selected) } },
                     onShare = onSharePin?.let { cb -> { cb(selected) } }
                 )
+                if (incomingLegs.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    PinIncomingRidesCard(
+                        toPin = selected,
+                        legs = incomingLegs,
+                        onPlayLeg = { leg ->
+                            if (onPlayTrailLeg != null) {
+                                onPlayTrailLeg(leg.trail.id, leg.playlist.id)
+                            } else {
+                                onPlayPlaylist?.invoke(leg.playlist.id)
+                            }
+                        }
+                    )
+                }
                 if (appState != null && onSaveHomeRule != null && onDeleteHomeRule != null) {
                     Spacer(Modifier.height(8.dp))
                     PinScheduleMapCard(
@@ -1621,6 +1682,172 @@ private fun PinScheduleMapCard(
                         editingRuleId = null
                     }
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Shown on the map when the listener is currently at [fromPin] and taps a different [toPin]:
+ * lets them start the between-pins driving playlist in one tap, or assign/change one right there.
+ */
+@Composable
+private fun PinDriveMapCard(
+    state: AppState,
+    fromPin: MusicPin,
+    toPin: MusicPin,
+    driveLeg: TrailLegTrigger?,
+    onPlayLeg: (TrailLegTrigger) -> Unit,
+    onSetPlaylist: ((String) -> Unit)?
+) {
+    var picking by remember(fromPin.id, toPin.id) { mutableStateOf(false) }
+    val fromLabel = fromPin.place.ifBlank { fromPin.title }
+    val toLabel = toPin.place.ifBlank { toPin.title }
+
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(34.dp).background(Palette.lilac.copy(alpha = 0.16f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Route, null, tint = Palette.lilac, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Ride: $fromLabel \u2192 $toLabel",
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    driveLeg?.playlist?.name ?: "No driving playlist set for this route yet",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (driveLeg != null) Palette.lilac else Palette.secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (onSetPlaylist != null) {
+                TextButton(onClick = { picking = !picking }) {
+                    Text(
+                        when {
+                            picking -> "Done"
+                            driveLeg != null -> "Change"
+                            else -> "Set"
+                        },
+                        color = Palette.primary
+                    )
+                }
+            }
+        }
+
+        if (driveLeg != null) {
+            Spacer(Modifier.height(8.dp))
+            PrimaryButton(
+                "Play ride: ${driveLeg.playlist.name} (${driveLeg.playlist.items.size})",
+                { onPlayLeg(driveLeg) },
+                Modifier.fillMaxWidth()
+            )
+        }
+
+        if (picking && onSetPlaylist != null) {
+            Spacer(Modifier.height(8.dp))
+            if (state.playlists.isEmpty()) {
+                Text(
+                    "Create a playlist in the Lists tab first, then pick it here for the drive.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.muted
+                )
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    state.playlists.forEach { pl ->
+                        val selected = driveLeg?.playlist?.id == pl.id
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) Palette.lilac.copy(alpha = 0.2f) else Palette.elevated)
+                                .border(
+                                    1.dp,
+                                    if (selected) Palette.lilac else Palette.border,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable {
+                                    onSetPlaylist(pl.id)
+                                    picking = false
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                pl.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) Palette.lilac else Palette.text
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compact list of saved between-pins ride playlists that end at [toPin], shown when the listener
+ * taps a destination pin while not currently standing at another pin.
+ */
+@Composable
+private fun PinIncomingRidesCard(
+    toPin: MusicPin,
+    legs: List<TrailLegTrigger>,
+    onPlayLeg: (TrailLegTrigger) -> Unit
+) {
+    val toLabel = toPin.place.ifBlank { toPin.title }
+    SurfaceCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Route, null, tint = Palette.lilac, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "Ride playlists to $toLabel",
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        legs.forEach { leg ->
+            val fromLabel = leg.fromPin.place.ifBlank { leg.fromPin.title }
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        leg.playlist.name,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "From $fromLabel \u00b7 ${leg.playlist.items.size} songs",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Palette.secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                TextButton(onClick = { onPlayLeg(leg) }) {
+                    Icon(Icons.Rounded.PlayArrow, null, tint = Palette.primary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(2.dp))
+                    Text("Play ride", color = Palette.primary)
+                }
             }
         }
     }

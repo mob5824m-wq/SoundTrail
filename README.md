@@ -18,13 +18,13 @@ Soundtrail is a privacy-first Android app for pinning songs to places, building 
 
 ### Map, Pins, Trails & Passport
 - **Interactive vector map** — Powered by [OpenFreeMap](https://openfreemap.org/) (with [VersaTiles](https://versatiles.org/) fallback, no API key). Search **songs, albums, or playlists** when adding a pin (albums and playlists also save as a playlist linked to that place), pick from 10 custom pin icons, tap count-badged **Place Stacks**, get mood suggestions when naming a pin, long-press anywhere to drop a pin, or use the **Add pin** button below the map.
-- **Sound Trails & Walk Mode** — Connect two or more pins into a route drawn on the map with tappable between-pins leg cards, dedicated between-pins playlists, **Reverse** trail playback, smooth fade-out/fade-in audio handoffs, and hands-free GPS **Walk Mode**.
+- **Sound Trails & Walk Mode** — Connect two or more pins into a route drawn on the map with tappable between-pins leg cards, dedicated between-pins driving playlists (tap a destination pin on the map while at another pin to play or set the ride playlist in one tap), **Reverse** trail playback, smart multi-route fork disambiguation, smooth fade-out/fade-in audio handoffs, and hands-free GPS **Walk Mode**.
 - **SoundTrail Passport** — Tap **Passport** on the Pins tab to share all your pins, trails, and leg playlists via a **scannable on-device QR code**, link, or `.json` file — and import a friend's Passport by scanning their QR code, picking a file, or pasting a link.
 - **Home schedules & arrival prompts** — Tap your green **Home house marker** on the map (or any pin) to attach day-of-week and time-of-day playlist schedules, pre-approve pins to auto-play on arrival, or get an arrival prompt asking if you want to play.
 - **Listening Insights ("Your Sound Map")** — On-device recap of your top pinned places, artists, vibes, and listening patterns.
 
 ### Ask, Voice & Car Play
-- **Ask & Taste Quiz** — Tell Ask where you're going (e.g. *"I'm going to church"*) or tap **Play my taste** to stream music shaped by your local, skippable **Taste Quiz** (up to 10 genres, including Classic rock and Christian / worship, plus auto-capitalized artist entry).
+- **Ask & Taste Quiz** — Tell Ask where you're going (e.g. *"I'm going to church"* or *"I'm going from Home to Work"* to play your between-pins driving playlist) or tap **Play my taste** to stream music shaped by your local, skippable **Taste Quiz** (up to 10 genres, including Classic rock and Christian / worship, plus auto-capitalized artist entry).
 - **3 local on-device voices** — Choose **Warm**, **Bright**, or **Calm** in **Settings → Voice & Car Play wake word** with instant preview. Runs strictly offline on your phone's TTS engine.
 - **Car Play & Android Auto** — Opt-in hands-free `"Sound Trail"` / `"SoundTrail"` wake-word listening (with optional Android Auto auto-start) and full Android Auto browse/playback support.
 

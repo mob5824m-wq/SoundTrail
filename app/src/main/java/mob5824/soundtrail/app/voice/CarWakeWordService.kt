@@ -718,8 +718,44 @@ class CarWakeWordService : Service() {
             return executeMoodMix(find.text)
         }
 
-        // 3. "I'm going to …" / "on my way to …" destination requests (including pin names).
-        AssistantParser.destination(said)?.let { destination ->
+        // 3. "I'm going from <pin> to <pin>" between-pins route requests, falling through to
+        //    single-destination requests ("I'm going to …" / "on my way to …").
+        val routeRequest = AssistantParser.route(said)
+        if (routeRequest != null) {
+            val currentPlaylists = withContext(Dispatchers.IO) { playlists.all() }
+            val currentPins = withContext(Dispatchers.IO) { pins.all() }
+            val currentTrails = withContext(Dispatchers.IO) { trails.all() }
+            val leg = SoundTrailLogic.findLegBetweenPlaces(
+                fromPlace = routeRequest.from,
+                toPlace = routeRequest.to,
+                trails = currentTrails,
+                pins = currentPins,
+                playlists = currentPlaylists
+            )
+            if (leg != null) {
+                appSettings.setWalkSession(leg.trail.id, 0)
+                hub.play(leg.entries, 0)
+                val hits = leg.playlist.items.map { item ->
+                    AssistantHit(
+                        title = item.title.ifBlank { "Untitled song" },
+                        artist = item.artist,
+                        provider = item.provider,
+                        detail = leg.playlist.name,
+                        itemId = item.id,
+                        url = item.url,
+                        localFile = item.localFile
+                    )
+                }
+                val fromLabel = leg.fromPin.place.ifBlank { leg.fromPin.title }
+                val toLabel = leg.toPin.place.ifBlank { leg.toPin.title }
+                return CommandOutcome(
+                    reply = "Playing \u201C${leg.playlist.name}\u201D for the ride from $fromLabel to $toLabel.",
+                    hits = hits
+                )
+            }
+        }
+
+        (routeRequest?.to ?: AssistantParser.destination(said))?.let { destination ->
             val currentPlaylists = withContext(Dispatchers.IO) { playlists.all() }
             val currentAutomations = withContext(Dispatchers.IO) { automations.all() }
             val currentPins = withContext(Dispatchers.IO) { pins.all() }

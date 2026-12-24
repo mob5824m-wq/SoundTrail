@@ -899,6 +899,69 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         return true
     }
 
+    /**
+     * Assigns (or updates) a dedicated between-pins driving playlist from [fromPinId] to [toPinId].
+     *
+     * Updates an existing trail if those two pins are already consecutive stops; otherwise creates
+     * a 2-stop Sound Trail linking them so both map taps and "going from A to B" voice requests
+     * work immediately.
+     */
+    fun setBetweenPinsPlaylist(fromPinId: String, toPinId: String, playlistId: String) {
+        if (fromPinId == toPinId || playlistId.isBlank()) return
+        val snapshot = _state.value
+        val fromPin = snapshot.pins.firstOrNull { it.id == fromPinId } ?: return
+        val toPin = snapshot.pins.firstOrNull { it.id == toPinId } ?: return
+        val playlist = snapshot.playlists.firstOrNull { it.id == playlistId } ?: return
+        val fromLabel = fromPin.place.ifBlank { fromPin.title }
+        val toLabel = toPin.place.ifBlank { toPin.title }
+
+        fun findConsecutivePair(trail: SoundTrail, a: String, b: String): Boolean {
+            for (i in 0 until trail.pinIds.size - 1) {
+                if (trail.pinIds[i] == a && trail.pinIds[i + 1] == b) return true
+            }
+            return false
+        }
+
+        val forwardTrail = snapshot.trails.firstOrNull { findConsecutivePair(it, fromPinId, toPinId) }
+        val reverseTrail = if (forwardTrail == null) {
+            snapshot.trails.firstOrNull { findConsecutivePair(it, toPinId, fromPinId) }
+        } else {
+            null
+        }
+        val targetTrail = forwardTrail ?: reverseTrail
+        val savedTrail = if (targetTrail != null) {
+            val legFrom = if (forwardTrail != null) fromPinId else toPinId
+            val legTo = if (forwardTrail != null) toPinId else fromPinId
+            val kept = targetTrail.legs.filterNot { it.fromPinId == legFrom && it.toPinId == legTo }
+            targetTrail.copy(legs = kept + TrailLeg(fromPinId = legFrom, toPinId = legTo, playlistId = playlistId))
+        } else {
+            SoundTrail(
+                id = SoundTrailLogic.newId(),
+                name = "$fromLabel \u2192 $toLabel".take(60),
+                note = "",
+                pinIds = listOf(fromPinId, toPinId),
+                createdAt = System.currentTimeMillis(),
+                legs = listOf(TrailLeg(fromPinId = fromPinId, toPinId = toPinId, playlistId = playlistId))
+            )
+        }
+        val updated = trailStore.save(savedTrail)
+        _state.update { it.copy(trails = updated, activeTrailId = savedTrail.id) }
+        notify("Set \u201C${playlist.name}\u201D for $fromLabel \u2192 $toLabel.")
+    }
+
+    /** Starts a between-pins driving playlist and pins its trail as the active route. */
+    fun playTrailLeg(trailId: String, playlistId: String) {
+        appSettings.setWalkSession(trailId, 0)
+        _state.update {
+            it.copy(
+                activeTrailId = trailId,
+                walkModeTrailId = trailId,
+                walkModeStopIndex = 0
+            )
+        }
+        playPlaylist(playlistId)
+    }
+
     fun deleteTrail(id: String) {
         val updated = trailStore.delete(id)
         if (_state.value.walkModeTrailId == id) {
@@ -1221,7 +1284,49 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             answerMoodRequest(find.text, said)
             return
         }
-        AssistantParser.destination(said)?.let { destination ->
+        val routeRequest = AssistantParser.route(said)
+        if (routeRequest != null) {
+            val snapshot = _state.value
+            val leg = SoundTrailLogic.findLegBetweenPlaces(
+                fromPlace = routeRequest.from,
+                toPlace = routeRequest.to,
+                trails = snapshot.trails,
+                pins = snapshot.pins,
+                playlists = snapshot.playlists
+            )
+            if (leg != null) {
+                appSettings.setWalkSession(leg.trail.id, 0)
+                _state.update {
+                    it.copy(
+                        activeTrailId = leg.trail.id,
+                        walkModeTrailId = leg.trail.id,
+                        walkModeStopIndex = 0,
+                        assistant = it.assistant.copy(input = "")
+                    )
+                }
+                hub.play(leg.entries, 0)
+                val hits = leg.playlist.items.map { item ->
+                    AssistantHit(
+                        title = item.title.ifBlank { "Untitled song" },
+                        artist = item.artist,
+                        provider = item.provider,
+                        detail = leg.playlist.name,
+                        itemId = item.id,
+                        url = item.url,
+                        localFile = item.localFile
+                    )
+                }
+                val fromLabel = leg.fromPin.place.ifBlank { leg.fromPin.title }
+                val toLabel = leg.toPin.place.ifBlank { leg.toPin.title }
+                answer(
+                    "Playing \u201C${leg.playlist.name}\u201D for the ride from $fromLabel to $toLabel.",
+                    hits,
+                    said
+                )
+                return
+            }
+        }
+        (routeRequest?.to ?: AssistantParser.destination(said))?.let { destination ->
             val snapshot = _state.value
             // Voice / Ask tie-breaker: if a saved Sound Trail visits this destination, pin it as
             // the active route so leaving Home prioritizes that trail's between-pins leg playlists.

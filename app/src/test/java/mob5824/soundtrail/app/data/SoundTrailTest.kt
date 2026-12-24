@@ -240,4 +240,61 @@ class SoundTrailTest {
         val matched = SoundTrailLogic.findTrailForDestination("church", listOf(trailGym, trailChurch), listOf(home, gym, church))
         assertEquals("t-church", matched?.id)
     }
+
+    @Test fun `findLegBetweenPlaces and findLegBetweenPins resolve forward and reverse driving legs`() {
+        val home = pin("home", 43.6500, -79.3800).copy(place = "Home")
+        val work = pin("work", 43.6700, -79.3900).copy(place = "Work")
+        val commutePlaylist = Playlist(
+            id = "pl-commute",
+            name = "Morning Commute",
+            items = listOf(PlaylistItem("i1", "Drive", "Artist", "ytmusic:track:dQw4w9WgXcQ", MusicProvider.YOUTUBE_MUSIC, 1L)),
+            createdAt = 1L
+        )
+        val trail = SoundTrail(
+            id = "t-commute",
+            name = "Home to Work",
+            note = "",
+            pinIds = listOf("home", "work"),
+            createdAt = 1L,
+            legs = listOf(TrailLeg("home", "work", "pl-commute"))
+        )
+
+        val forward = SoundTrailLogic.findLegBetweenPlaces(
+            fromPlace = "home",
+            toPlace = "work",
+            trails = listOf(trail),
+            pins = listOf(home, work),
+            playlists = listOf(commutePlaylist)
+        )
+        assertEquals("pl-commute", forward?.playlist?.id)
+        assertEquals("home", forward?.fromPin?.id)
+        assertEquals("work", forward?.toPin?.id)
+
+        // Reverse direction ("Work to Home") still finds the between-pins leg when no separate reverse leg exists.
+        val reverse = SoundTrailLogic.findLegBetweenPlaces(
+            fromPlace = "work",
+            toPlace = "home",
+            trails = listOf(trail),
+            pins = listOf(home, work),
+            playlists = listOf(commutePlaylist)
+        )
+        assertEquals("pl-commute", reverse?.playlist?.id)
+        assertEquals("work", reverse?.fromPin?.id)
+        assertEquals("home", reverse?.toPin?.id)
+
+        // Nearest pin lookup detects when the listener is currently standing at Home.
+        val atHome = SoundTrailLogic.nearestPinAtLocation(GeoPoint(43.6502, -79.3801), listOf(home, work))
+        assertEquals("home", atHome?.id)
+        val nowhereNear = SoundTrailLogic.nearestPinAtLocation(GeoPoint(43.6600, -79.3850), listOf(home, work))
+        assertNull(nowhereNear)
+
+        val mapTapLeg = SoundTrailLogic.findLegBetweenPins(
+            fromPinId = "home",
+            toPinId = "work",
+            trails = listOf(trail),
+            pins = listOf(home, work),
+            playlists = listOf(commutePlaylist)
+        )
+        assertEquals("pl-commute", mapTapLeg?.playlist?.id)
+    }
 }

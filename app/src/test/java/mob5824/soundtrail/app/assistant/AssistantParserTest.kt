@@ -236,6 +236,31 @@ class AssistantParserTest {
         assertEquals("the xx sunsets", AssistantParser.parse("play the xx sunsets")?.phrase?.lowercase())
     }
 
+    // ----- "I'm going from A to B": between-pins route requests -----
+
+    @Test
+    fun `from-to route phrasing extracts both origin and destination cleanly`() {
+        val cases = mapOf(
+            "I'm going from Home to Work" to RouteRequest("Home", "Work"),
+            "Sound Trail, I'm going from Home to Church" to RouteRequest("Home", "Church"),
+            "driving from the gym to the office please" to RouteRequest("gym", "office"),
+            "heading from Coffee Shop to Sunset Overlook now" to RouteRequest("Coffee Shop", "Sunset Overlook"),
+            "play music for the drive from Home to Work" to RouteRequest("Home", "Work"),
+            "from Home to Work" to RouteRequest("Home", "Work")
+        )
+        cases.forEach { (said, expected) ->
+            assertEquals(said, expected, AssistantParser.route(said))
+        }
+    }
+
+    @Test
+    fun `single destinations and song titles are not mistaken for from-to routes`() {
+        assertNull(AssistantParser.route("I'm going to Work"))
+        assertNull(AssistantParser.route("Play From Eden by Hozier"))
+        assertNull(AssistantParser.route("I'm going from Home to Home"))
+        assertNull(AssistantParser.route("find music that fits a drive from home to work"))
+    }
+
     // ----- "I'm on my way to …": destination playlist requests -----
 
     @Test

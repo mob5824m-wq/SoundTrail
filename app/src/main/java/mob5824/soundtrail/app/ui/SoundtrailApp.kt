@@ -142,6 +142,8 @@ internal data class TrailActions(
     val onPlayTrail: (String) -> Unit,
     val onPlayTrailReversed: (String) -> Unit = {},
     val onPlayLegPlaylist: (String) -> Unit = {},
+    val onPlayTrailLeg: (trailId: String, playlistId: String) -> Unit = { _, plId -> onPlayLegPlaylist(plId) },
+    val onSetBetweenPinsPlaylist: (fromPinId: String, toPinId: String, playlistId: String) -> Unit = { _, _, _ -> },
     val onToggleWalkMode: (String) -> Unit
 )
 
@@ -1115,6 +1117,8 @@ private fun PinsScreen(
                 onPlayPlaylist = onPlayPlaylist,
                 onPlayTrail = trails.onPlayTrail,
                 onPlayTrailReversed = trails.onPlayTrailReversed,
+                onPlayTrailLeg = trails.onPlayTrailLeg,
+                onSetBetweenPinsPlaylist = trails.onSetBetweenPinsPlaylist,
                 onNotice = onNotice,
                 modifier = Modifier.weight(1f).fillMaxWidth()
             )

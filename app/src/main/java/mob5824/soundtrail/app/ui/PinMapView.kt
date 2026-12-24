@@ -87,6 +87,7 @@ import mob5824.soundtrail.app.data.SoundTrailLogic
 import mob5824.soundtrail.app.data.TrailLeg
 import mob5824.soundtrail.app.data.TrailLegTrigger
 import mob5824.soundtrail.app.integrations.MusicProvider
+import mob5824.soundtrail.app.integrations.RoadRouter
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -161,8 +162,9 @@ private fun computeVisibleGrid(
  *
  * Gestures: drag to pan, pinch or double-tap to zoom (anchored under the finger), tap a
  * marker to select it, tap empty map to deselect, long-press to drop a new pin there.
- * Viewing the map requests only public `{z}/{x}/{y}` vector tiles — pin coordinates are
- * never sent — and tiles stay in memory only.
+ * Viewing the map requests only public `{z}/{x}/{y}` vector tiles (and optional OSRM road
+ * polylines over HTTPS for pairs of pins connected in a saved Sound Trail), and tiles stay in
+ * memory only.
  */
 @Composable
 internal fun PinMapView(
@@ -210,8 +212,55 @@ internal fun PinMapView(
     var attribution by remember { mutableStateOf(VectorTileMap.activeAttribution()) }
     var nextRetryAtMs by remember { mutableLongStateOf(0L) }
     var retryNonce by remember { mutableIntStateOf(0) }
+    var roadRoutes by remember { mutableStateOf<Map<RoadRouter.SegmentKey, List<GeoPoint>>>(emptyMap()) }
 
     val cache = remember { VectorTileCache(maxEntries = 64) }
+
+    fun routePolyline(from: GeoPoint, to: GeoPoint): List<GeoPoint> =
+        roadRoutes[RoadRouter.keyFor(from, to)] ?: RoadRouter.cached(from, to) ?: listOf(from, to)
+
+    // Resolve road-following polylines for every connected pair of pins in saved/active trails.
+    // Falls back to straight lines while loading, offline, or when pins are off-road.
+    LaunchedEffect(allTrails, trailPinIds, pins) {
+        val pairs = LinkedHashMap<RoadRouter.SegmentKey, Pair<GeoPoint, GeoPoint>>()
+        for (trail in allTrails) {
+            val stops = SoundTrailLogic.orderedPins(trail, pins)
+            for (i in 0 until stops.size - 1) {
+                val a = stops[i].point
+                val b = stops[i + 1].point
+                pairs[RoadRouter.keyFor(a, b)] = a to b
+            }
+        }
+        if (trailPinIds.size >= 2) {
+            val byId = pins.associateBy { it.id }
+            val stops = trailPinIds.mapNotNull { byId[it] }
+            for (i in 0 until stops.size - 1) {
+                val a = stops[i].point
+                val b = stops[i + 1].point
+                pairs[RoadRouter.keyFor(a, b)] = a to b
+            }
+        }
+        if (pairs.isEmpty()) return@LaunchedEffect
+
+        val missing = pairs.entries.filter { (key, pts) ->
+            roadRoutes[key] == null && RoadRouter.cached(pts.first, pts.second) == null
+        }
+        if (missing.isEmpty()) return@LaunchedEffect
+
+        val gate = Semaphore(3)
+        coroutineScope {
+            missing.map { (key, pts) ->
+                async {
+                    gate.withPermit {
+                        val poly = RoadRouter.routeBetween(pts.first, pts.second)
+                        if (poly.size > 2) key to poly else null
+                    }
+                }
+            }.awaitAll().filterNotNull().takeIf { it.isNotEmpty() }?.let { resolved ->
+                roadRoutes = roadRoutes + resolved.toMap()
+            }
+        }
+    }
 
     val badgeTextPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -472,14 +521,10 @@ internal fun PinMapView(
                                             ?: continue
                                         val fromPin = byId[leg.fromPinId] ?: continue
                                         val toPin = byId[leg.toPinId] ?: continue
-                                        val (x1, y1) = MapMath.screenOffset(
-                                            fromPin.point, center, zoom, width.toDouble(), height.toDouble()
+                                        val midGeo = RoadRouter.midpointOf(routePolyline(fromPin.point, toPin.point))
+                                        val (midX, midY) = MapMath.screenOffset(
+                                            midGeo, center, zoom, width.toDouble(), height.toDouble()
                                         )
-                                        val (x2, y2) = MapMath.screenOffset(
-                                            toPin.point, center, zoom, width.toDouble(), height.toDouble()
-                                        )
-                                        val midX = (x1 + x2) / 2.0
-                                        val midY = (y1 + y2) / 2.0
                                         if (abs(midX - offset.x) <= hitRadius && abs(midY - offset.y) <= hitRadius) {
                                             matchedLeg = trail to leg
                                             break
@@ -538,41 +583,49 @@ internal fun PinMapView(
                     }
                 }
 
-                // Saved Sound Trails: draw all trails subtly, highlight the active trail, and
-                // accent any between-pins legs that have their own dedicated playlist.
+                // Saved Sound Trails: draw all trails subtly (following roads when available),
+                // highlight the active trail, and accent between-pins legs with their own playlist.
                 val pinsByIdForTrails = pins.associateBy { it.id }
                 val legDash = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                val segPath = Path()
                 for (trail in allTrails) {
                     val isActiveTrail = trailPinIds.isNotEmpty() && trail.pinIds == trailPinIds
                     val stops = SoundTrailLogic.orderedPins(trail, pins)
                     if (stops.size < 2) continue
-                    val screenStops = stops.map { stop ->
-                        val (sx, sy) = MapMath.screenOffset(stop.point, center, zoom, width, height)
-                        Offset(sx.toFloat(), sy.toFloat())
-                    }
-                    for (i in 0 until screenStops.size - 1) {
-                        val a = screenStops[i]
-                        val b = screenStops[i + 1]
+                    for (i in 0 until stops.size - 1) {
+                        val poly = routePolyline(stops[i].point, stops[i + 1].point)
+                        segPath.reset()
+                        poly.forEachIndexed { ptIdx, geo ->
+                            val (sx, sy) = MapMath.screenOffset(geo, center, zoom, width, height)
+                            if (ptIdx == 0) segPath.moveTo(sx.toFloat(), sy.toFloat())
+                            else segPath.lineTo(sx.toFloat(), sy.toFloat())
+                        }
                         val leg = SoundTrailLogic.legBetween(trail, stops[i].id, stops[i + 1].id)
                         val isSelectedLeg = selectedLeg?.second == leg && leg != null
                         if (leg != null) {
-                            drawLine(
+                            drawPath(
+                                path = segPath,
                                 color = Palette.lilac.copy(alpha = if (isSelectedLeg || isActiveTrail) 0.34f else 0.18f),
-                                start = a,
-                                end = b,
-                                strokeWidth = (if (isSelectedLeg || isActiveTrail) 8.dp else 5.dp).toPx(),
-                                cap = StrokeCap.Round
+                                style = Stroke(
+                                    width = (if (isSelectedLeg || isActiveTrail) 8.dp else 5.dp).toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
                             )
-                            drawLine(
+                            drawPath(
+                                path = segPath,
                                 color = Palette.lilac.copy(alpha = if (isSelectedLeg || isActiveTrail) 1f else 0.72f),
-                                start = a,
-                                end = b,
-                                strokeWidth = (if (isSelectedLeg || isActiveTrail) 3.2.dp else 2.2.dp).toPx(),
-                                cap = StrokeCap.Round,
-                                pathEffect = legDash
+                                style = Stroke(
+                                    width = (if (isSelectedLeg || isActiveTrail) 3.2.dp else 2.2.dp).toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                    pathEffect = legDash
+                                )
                             )
-                            // Tappable midpoint music badge indicating a separate between-pins playlist.
-                            val mid = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
+                            // Tappable midpoint music badge placed directly along the road polyline.
+                            val midGeo = RoadRouter.midpointOf(poly)
+                            val (mx, my) = MapMath.screenOffset(midGeo, center, zoom, width, height)
+                            val mid = Offset(mx.toFloat(), my.toFloat())
                             if (mid.x in -30f..(width.toFloat() + 30f) && mid.y in -30f..(height.toFloat() + 30f)) {
                                 val r = (if (isSelectedLeg) 11.dp else 8.5.dp).toPx()
                                 drawCircle(Palette.background, radius = r + 1.5.dp.toPx(), center = mid)
@@ -580,12 +633,14 @@ internal fun PinMapView(
                                 drawCircle(Palette.background, radius = r * 0.34f, center = mid)
                             }
                         } else if (!isActiveTrail) {
-                            drawLine(
+                            drawPath(
+                                path = segPath,
                                 color = Palette.primary.copy(alpha = 0.35f),
-                                start = a,
-                                end = b,
-                                strokeWidth = 2.dp.toPx(),
-                                cap = StrokeCap.Round
+                                style = Stroke(
+                                    width = 2.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
                             )
                         }
                     }
@@ -596,12 +651,23 @@ internal fun PinMapView(
                     val stops = trailPinIds.mapNotNull { pinsByIdForTrails[it] }
                     if (stops.size >= 2) {
                         val routePath = Path()
-                        val screenStops = ArrayList<Offset>(stops.size)
-                        stops.forEachIndexed { idx, stop ->
+                        val screenStops = stops.map { stop ->
                             val (sx, sy) = MapMath.screenOffset(stop.point, center, zoom, width, height)
-                            val pt = Offset(sx.toFloat(), sy.toFloat())
-                            screenStops.add(pt)
-                            if (idx == 0) routePath.moveTo(pt.x, pt.y) else routePath.lineTo(pt.x, pt.y)
+                            Offset(sx.toFloat(), sy.toFloat())
+                        }
+                        var started = false
+                        for (i in 0 until stops.size - 1) {
+                            val poly = routePolyline(stops[i].point, stops[i + 1].point)
+                            poly.forEachIndexed { ptIdx, geo ->
+                                if (ptIdx == 0 && started) return@forEachIndexed
+                                val (sx, sy) = MapMath.screenOffset(geo, center, zoom, width, height)
+                                if (!started) {
+                                    routePath.moveTo(sx.toFloat(), sy.toFloat())
+                                    started = true
+                                } else {
+                                    routePath.lineTo(sx.toFloat(), sy.toFloat())
+                                }
+                            }
                         }
                         drawPath(
                             path = routePath,

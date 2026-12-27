@@ -116,6 +116,8 @@ internal object TasteQuiz {
     /** The genres, in the order they are shown. Tags must exist in the mood vocabulary. */
     val genres: List<GenreOption> = listOf(
         GenreOption("pop", "Pop", listOf("pop"), 0.68 to 0.86),
+        GenreOption("bedroom-pop", "Bedroom pop", listOf("pop", "lofi", "chill"), 0.36 to 0.62),
+        GenreOption("pop-rock", "Pop rock", listOf("pop", "rock"), 0.74 to 0.76),
         GenreOption("hiphop", "Hip-hop", listOf("hiphop"), 0.72 to 0.70),
         GenreOption("trap", "Trap / drill", listOf("hiphop"), 0.84 to 0.52),
         GenreOption("rnb", "R&B / soul", listOf("rnb", "soul"), 0.50 to 0.74),
@@ -124,6 +126,8 @@ internal object TasteQuiz {
         GenreOption("classic-rock", "Classic rock", listOf("rock"), 0.70 to 0.66),
         GenreOption("indie", "Indie / alternative", listOf("rock"), 0.56 to 0.58),
         GenreOption("grunge", "Grunge / emo", listOf("rock", "punk"), 0.76 to 0.34),
+        GenreOption("midwest-emo", "Midwest emo", listOf("rock", "punk"), 0.58 to 0.34),
+        GenreOption("slowcore", "Slowcore", listOf("rock", "chill"), 0.22 to 0.30),
         GenreOption("metal", "Metal", listOf("metal"), 0.92 to 0.32),
         GenreOption("punk", "Punk", listOf("punk"), 0.86 to 0.48),
         GenreOption("ska", "Ska / pop-punk", listOf("punk", "rock"), 0.84 to 0.72),
@@ -142,6 +146,7 @@ internal object TasteQuiz {
         GenreOption("classical", "Classical", listOf("classical"), 0.30 to 0.55),
         GenreOption("acoustic", "Acoustic / folk", listOf("acoustic", "country"), 0.35 to 0.60),
         GenreOption("folk", "Folk / americana", listOf("country", "acoustic"), 0.36 to 0.58),
+        GenreOption("folk-pop", "Folk pop", listOf("acoustic", "pop"), 0.44 to 0.68),
         GenreOption("lofi", "Lo-fi / chill", listOf("lofi", "chill"), 0.26 to 0.62),
         GenreOption("ambient", "Ambient", listOf("ambient"), 0.14 to 0.55),
         GenreOption("country", "Country", listOf("country"), 0.45 to 0.60),
@@ -252,6 +257,14 @@ internal object TasteQuiz {
         "Brandon Lake", "Casting Crowns", "Chris Tomlin", "Elevation Worship",
         "for KING & COUNTRY", "Hillsong Worship", "Lauren Daigle", "Maverick City Music",
         "MercyMe", "Phil Wickham",
+        // Bedroom pop / Pop rock / Midwest emo / Folk pop / Slowcore
+        "American Football", "Beabadoobee", "Cap'n Jazz", "Cigarettes After Sex", "Clairo",
+        "Cuco", "Duster", "Free Throw", "Galaxie 500", "Girl in Red",
+        "Gracie Abrams", "Hot Mulligan", "Imagine Dragons", "Lizzy McAlpine", "Low",
+        "Marietta", "Maroon 5", "Mazzy Star", "Men I Trust", "Modern Baseball",
+        "Mom Jeans.", "Mumford & Sons", "Of Monsters and Men", "OneRepublic", "Panic! At The Disco",
+        "Red House Painters", "Rex Orange County", "Sign Crushes Motorist", "Still Woozy",
+        "The Front Bottoms", "The Lumineers", "Twenty One Pilots", "Vance Joy",
         // Art pop / Experimental
         "Björk", "FKA twigs", "Kate Bush", "Portishead"
     ).distinctBy { it.lowercase() }

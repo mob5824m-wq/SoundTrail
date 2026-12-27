@@ -282,4 +282,18 @@ class TasteQuizTest {
         assertFalse(mob5824.soundtrail.app.assistant.AssistantParser.isGenericPlayMusic("play Sunsets by The xx"))
         assertFalse(mob5824.soundtrail.app.assistant.AssistantParser.isGenericPlayMusic("I'm going to church"))
     }
+
+    @Test fun `bedroom pop, pop rock, midwest emo, folk pop, and slowcore genres exist and build play queries`() {
+        val ids = TasteQuiz.genres.map { it.id }.toSet()
+        val expectedIds = listOf("bedroom-pop", "pop-rock", "midwest-emo", "folk-pop", "slowcore")
+        expectedIds.forEach { id -> assertTrue("Expected genre $id", id in ids) }
+
+        val ans = TasteAnswers(picked = mapOf("genres" to expectedIds.toSet()))
+        val queries = TasteQuiz.buildTastePlayQueries(ans, TasteQuiz.profile(ans))
+        assertTrue(queries.isNotEmpty())
+        assertTrue(queries.any { q ->
+            listOf("Bedroom pop", "Pop rock", "Midwest emo", "Folk pop", "Slowcore")
+                .any { label -> q.contains(label, ignoreCase = true) }
+        })
+    }
 }

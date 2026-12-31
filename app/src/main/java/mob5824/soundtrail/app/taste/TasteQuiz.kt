@@ -123,6 +123,7 @@ internal object TasteQuiz {
         GenreOption("rnb", "R&B / soul", listOf("rnb", "soul"), 0.50 to 0.74),
         GenreOption("neosoul", "Neo-soul", listOf("rnb", "soul"), 0.42 to 0.70),
         GenreOption("rock", "Rock", listOf("rock"), 0.72 to 0.60),
+        GenreOption("alt-rock", "Alt rock", listOf("rock"), 0.68 to 0.52),
         GenreOption("classic-rock", "Classic rock", listOf("rock"), 0.70 to 0.66),
         GenreOption("indie", "Indie / alternative", listOf("rock"), 0.56 to 0.58),
         GenreOption("grunge", "Grunge / emo", listOf("rock", "punk"), 0.76 to 0.34),

@@ -42,7 +42,7 @@ internal object TrackMoodTags {
         "jazz" to listOf("jazz", "swing", "bossa", "bebop", "saxophone", "blues"),
         "soul" to listOf("soul", "motown", "funk", "groove", "gospel", "christian", "worship", "praise", "ccm"),
         "rnb" to listOf("r&b", "rnb", "slow jam", "neo soul"),
-        "rock" to listOf("rock", "guitar solo", "grunge", "alternative", "indie", "indie rock", "classic rock", "pop rock", "slowcore", "shoegaze"),
+        "rock" to listOf("rock", "guitar solo", "grunge", "alternative", "alt rock", "indie", "indie rock", "classic rock", "pop rock", "slowcore", "shoegaze"),
         "metal" to listOf("metal", "metalcore", "deathcore", "thrash", "screamo", "hardcore"),
         "punk" to listOf("punk", "ska", "emo", "midwest emo"),
         "pop" to listOf("pop", "bedroom pop", "top hits", "chart", "radio edit", "mainstream"),

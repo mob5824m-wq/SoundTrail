@@ -1,0 +1,2 @@
+Added:
+- Add Alt rock genre to Taste Quiz.

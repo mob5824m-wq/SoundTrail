@@ -593,6 +593,8 @@ class MainActivity : ComponentActivity() {
                                 if (DeviceLocation(this@MainActivity).hasPermission()) model.locate()
                             }
                         },
+                        onAddCurrentSongToPlaylist = model::addCurrentSongToPlaylist,
+                        onCreatePlaylist = { name -> model.createPlaylist(name) },
                         onOpenSleepTimer = {}
                     ),
                     insights = InsightsActions(

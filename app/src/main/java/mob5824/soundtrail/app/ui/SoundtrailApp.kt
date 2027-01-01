@@ -554,6 +554,7 @@ internal fun SoundtrailApp(
                 NowPlayingSheet(
                     nowPlayingFlow = nowPlaying,
                     sleepTimerFlow = sleepTimer.state,
+                    playlists = state.playlists,
                     actions = playerSheet.copy(
                         onOpenSleepTimer = { showSleepTimer = true }
                     ),

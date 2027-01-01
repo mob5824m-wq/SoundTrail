@@ -4,10 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -280,7 +283,8 @@ internal fun PinCard(
     onDelete: () -> Unit,
     onToggleAutoPlay: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
-    onShare: (() -> Unit)? = null
+    onShare: (() -> Unit)? = null,
+    onClose: (() -> Unit)? = null
 ) {
     SurfaceCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -296,6 +300,17 @@ internal fun PinCard(
             IconButton(onClick = onPlay, modifier = Modifier.size(42.dp).background(Palette.primary, CircleShape)) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = "Play ${pin.title} in Soundtrail",
                     tint = Palette.background)
+            }
+            if (onClose != null) {
+                Spacer(Modifier.width(4.dp))
+                IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Close pin card",
+                        tint = Palette.muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
         Spacer(Modifier.height(15.dp))
@@ -359,26 +374,32 @@ internal fun PinCard(
             Text(pin.note, style = MaterialTheme.typography.bodyMedium, color = Palette.secondary,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        val actionPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.End
+        ) {
             if (onEdit != null) {
-                TextButton(onClick = onEdit) {
+                TextButton(onClick = onEdit, contentPadding = actionPadding) {
                     Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(15.dp), tint = Palette.primary)
                     Spacer(Modifier.width(4.dp))
-                    Text("Edit", color = Palette.primary)
+                    Text("Edit", color = Palette.primary, maxLines = 1, softWrap = false)
                 }
             }
             if (onShare != null) {
-                TextButton(onClick = onShare) {
+                TextButton(onClick = onShare, contentPadding = actionPadding) {
                     Icon(Icons.Rounded.Share, null, modifier = Modifier.size(15.dp), tint = Palette.lilac)
                     Spacer(Modifier.width(4.dp))
-                    Text("Share", color = Palette.lilac)
+                    Text("Share", color = Palette.lilac, maxLines = 1, softWrap = false)
                 }
             }
-            TextButton(onClick = onMap) { Text("View place", color = Palette.secondary) }
-            TextButton(onClick = onDelete) {
+            TextButton(onClick = onMap, contentPadding = actionPadding) {
+                Text("View place", color = Palette.secondary, maxLines = 1, softWrap = false)
+            }
+            TextButton(onClick = onDelete, contentPadding = actionPadding) {
                 Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(16.dp), tint = Palette.muted)
                 Spacer(Modifier.width(4.dp))
-                Text("Remove", color = Palette.muted)
+                Text("Remove", color = Palette.muted, maxLines = 1, softWrap = false)
             }
         }
     }

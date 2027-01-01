@@ -1018,7 +1018,8 @@ internal fun PinMapView(
                     onDelete = { onDelete(selected) },
                     onToggleAutoPlay = onToggleAutoPlay?.let { cb -> { cb(selected) } },
                     onEdit = onEditPin?.let { cb -> { cb(selected) } },
-                    onShare = onSharePin?.let { cb -> { cb(selected) } }
+                    onShare = onSharePin?.let { cb -> { cb(selected) } },
+                    onClose = { selectedId = null }
                 )
                 if (incomingLegs.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))

@@ -1,0 +1,2 @@
+Changed:
+- Place card above Music in PinEditor & Add to playlist from Now Playing.

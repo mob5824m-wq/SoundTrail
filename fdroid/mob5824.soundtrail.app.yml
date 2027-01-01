@@ -146,6 +146,13 @@ Builds:
     gradle:
       - yes
 
+  - versionName: 2.1.1
+    versionCode: 43
+    commit: v2.1.1
+    subdir: app
+    gradle:
+      - yes
+
 MaintainerNotes: |-
   Build: `./gradlew assembleRelease` from the repository root produces an unsigned
   app-release-unsigned.apk (subdir app is the Gradle module; the wrapper and settings are
@@ -207,5 +214,5 @@ MaintainerNotes: |-
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 2.1.0
-CurrentVersionCode: 42
+CurrentVersion: 2.1.1
+CurrentVersionCode: 43

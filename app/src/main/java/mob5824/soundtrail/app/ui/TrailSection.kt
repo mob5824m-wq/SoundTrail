@@ -77,7 +77,8 @@ internal fun TrailsPanel(
     onDeleteTrail: (String) -> Unit,
     onNewTrail: () -> Unit,
     onShareTrail: ((SoundTrail, List<MusicPin>) -> Unit)? = null,
-    onImportCard: (() -> Unit)? = null
+    onImportCard: (() -> Unit)? = null,
+    onViewOnMap: ((String) -> Unit)? = null
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -179,6 +180,11 @@ internal fun TrailsPanel(
                             color = Palette.secondary,
                             style = MaterialTheme.typography.labelMedium
                         )
+                    }
+                    if (onViewOnMap != null) {
+                        TextButton(onClick = { onViewOnMap(activeTrail.id) }) {
+                            Text("Map", color = Palette.primary)
+                        }
                     }
                     IconButton(onClick = { onDeleteTrail(activeTrail.id) }) {
                         Icon(Icons.Rounded.Delete, "Delete trail", tint = Palette.muted)

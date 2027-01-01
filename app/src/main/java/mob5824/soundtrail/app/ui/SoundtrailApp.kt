@@ -943,8 +943,8 @@ private fun PinsScreen(
     onOpenInsights: () -> Unit,
     onOpenPassport: () -> Unit
 ) {
-    // Open directly on the map; the second toggle tab shows the saved pins list.
-    var showingMap by rememberSaveable { mutableStateOf(true) }
+    // Open directly on the map; the second and third tabs show the saved pins list and Sound Trails.
+    var subTab by rememberSaveable { mutableStateOf(PinsSubTab.MAP) }
     var findQuery by rememberSaveable { mutableStateOf("") }
     var focusedPin by rememberSaveable { mutableStateOf<String?>(null) }
     val ordered = remember(state.pins, state.location) { orderPins(state.pins, state.location) }
@@ -973,16 +973,16 @@ private fun PinsScreen(
         Spacer(Modifier.height(2.dp))
         Text("Your soundspots", style = MaterialTheme.typography.headlineLarge)
         Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${state.pins.size} saved ${if (state.pins.size == 1) "soundspot" else "soundspots"} · " +
-                    if (state.location == null) "newest first" else "nearest first",
-                Modifier.weight(1f), color = Palette.secondary,
-                style = MaterialTheme.typography.bodyMedium
-            )
-            ListMapToggle(showingMap) { showingMap = it }
-        }
-        if (state.pins.isNotEmpty()) {
+        Text(
+            "${state.pins.size} saved ${if (state.pins.size == 1) "soundspot" else "soundspots"} · " +
+                "${state.trails.size} ${if (state.trails.size == 1) "trail" else "trails"} · " +
+                if (state.location == null) "newest first" else "nearest first",
+            color = Palette.secondary,
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Spacer(Modifier.height(10.dp))
+        PinsSubTabToggle(subTab) { subTab = it }
+        if (state.pins.isNotEmpty() && subTab != PinsSubTab.TRAILS) {
             Spacer(Modifier.height(8.dp))
             val watching = state.watchStatus.running
             val approvedCount = state.pins.count { it.autoPlayOnArrival }
@@ -1028,132 +1028,142 @@ private fun PinsScreen(
                 )
             }
         }
-        if (state.location == null && state.pins.isNotEmpty() && !showingMap) {
+        if (state.location == null && state.pins.isNotEmpty() && subTab == PinsSubTab.PINS) {
             Spacer(Modifier.height(6.dp))
             TextButton(onClick = onLocate) { Text("Locate me to sort by distance", color = Palette.primary) }
         }
         Spacer(Modifier.height(10.dp))
-        TrailsPanel(
-            trails = state.trails,
-            pins = state.pins,
-            playlists = state.playlists,
-            activeTrailId = state.activeTrailId,
-            walkModeTrailId = state.walkModeTrailId,
-            walkModeStopIndex = state.walkModeStopIndex,
-            userLocation = state.location,
-            watchRunning = state.watchStatus.running,
-            onSelectTrail = { id ->
-                trails.onSelectTrail(id)
-                if (id != null) showingMap = true
-            },
-            onPlayTrail = trails.onPlayTrail,
-            onPlayTrailReversed = trails.onPlayTrailReversed,
-            onPlayLegPlaylist = trails.onPlayLegPlaylist,
-            onToggleWalkMode = trails.onToggleWalkMode,
-            onDeleteTrail = trails.onDeleteTrail,
-            onNewTrail = onNewTrail,
-            onShareTrail = onShareTrail,
-            onImportCard = onImportShareCard
-        )
-        Spacer(Modifier.height(10.dp))
-        if (showingMap) {
-            // Finding a soundspot works the same either way round: type a name and the map
-            // itself goes to it, so the list and the map are two views of one collection.
-            OutlinedTextField(
-                value = findQuery,
-                onValueChange = { text ->
-                    findQuery = text.take(60)
-                    focusedPin = PinSearch.matches(state.pins, text).firstOrNull()?.id
-                },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Find a soundspot") },
-                placeholder = { Text("Title, artist, or place") },
-                leadingIcon = { Icon(Icons.Rounded.Search, null) }
-            )
-            if (findQuery.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                if (found.isEmpty()) {
-                    Text("Nothing saved matches that.",
-                        color = Palette.muted, style = MaterialTheme.typography.labelMedium)
-                } else {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        found.forEach { pin ->
-                            val chosen = pin.id == focusedPin
-                            Text(
-                                pin.title.ifBlank { "Untitled" },
-                                color = if (chosen) Palette.background else Palette.text,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                                    .background(if (chosen) Palette.primary else Palette.surface)
-                                    .clickable { focusedPin = pin.id }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
+        when (subTab) {
+            PinsSubTab.MAP -> {
+                // Finding a soundspot works the same either way round: type a name and the map
+                // itself goes to it, so the list and the map are two views of one collection.
+                OutlinedTextField(
+                    value = findQuery,
+                    onValueChange = { text ->
+                        findQuery = text.take(60)
+                        focusedPin = PinSearch.matches(state.pins, text).firstOrNull()?.id
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Find a soundspot") },
+                    placeholder = { Text("Title, artist, or place") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) }
+                )
+                if (findQuery.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    if (found.isEmpty()) {
+                        Text("Nothing saved matches that.",
+                            color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            found.forEach { pin ->
+                                val chosen = pin.id == focusedPin
+                                Text(
+                                    pin.title.ifBlank { "Untitled" },
+                                    color = if (chosen) Palette.background else Palette.text,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                                        .background(if (chosen) Palette.primary else Palette.surface)
+                                        .clickable { focusedPin = pin.id }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
                         }
                     }
+                }
+                Spacer(Modifier.height(10.dp))
+                PinMapView(
+                    pins = state.pins,
+                    userLocation = state.location,
+                    focusPin = state.pins.firstOrNull { it.id == focusedPin },
+                    trailPinIds = activeTrailPinIds,
+                    onPlay = onPlay,
+                    onPlayStack = onPlayPinGroup,
+                    onMap = onMap,
+                    onDelete = onDelete,
+                    onDropPin = onDropPin,
+                    onDropPinAtNamedPlace = onDropPinAtNamedPlace,
+                    onToggleAutoPlay = onToggleAutoPlay,
+                    onEditPin = onEditPin,
+                    onSharePin = onSharePin,
+                    appState = state,
+                    onSaveHomeRule = onSaveRule,
+                    onDeleteHomeRule = onDeleteRule,
+                    onPlayPlaylist = onPlayPlaylist,
+                    onPlayTrail = trails.onPlayTrail,
+                    onPlayTrailReversed = trails.onPlayTrailReversed,
+                    onPlayTrailLeg = trails.onPlayTrailLeg,
+                    onSetBetweenPinsPlaylist = trails.onSetBetweenPinsPlaylist,
+                    onNotice = onNotice,
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
+            }
+            PinsSubTab.PINS -> {
+                LazyColumn(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(11.dp)
+                ) {
+                    if (ordered.isEmpty()) {
+                        item {
+                            SurfaceCard(Modifier.fillMaxWidth()) {
+                                Icon(Icons.Rounded.Bookmark, null, tint = Palette.lilac,
+                                    modifier = Modifier.size(32.dp))
+                                Spacer(Modifier.height(10.dp))
+                                Text("Your collection starts here", style = MaterialTheme.typography.titleLarge)
+                                Spacer(Modifier.height(6.dp))
+                                Text("Long-press anywhere on the Map tab (or tap Pin on the map) to drop a soundspot.",
+                                    color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                    items(ordered, key = { it.pin.id }) { nearbyPin ->
+                        val pin = nearbyPin.pin
+                        PinCard(
+                            pin,
+                            nearbyPin.distanceMeters,
+                            onPlay = { onPlay(pin) },
+                            onMap = { onMap(pin.point) },
+                            onDelete = { onDelete(pin) },
+                            onToggleAutoPlay = { onToggleAutoPlay(pin) },
+                            onEdit = { onEditPin(pin) },
+                            onShare = { onSharePin(pin) }
+                        )
+                    }
+                    item { Spacer(Modifier.height(20.dp)) }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            PinMapView(
-                pins = state.pins,
-                userLocation = state.location,
-                focusPin = state.pins.firstOrNull { it.id == focusedPin },
-                trailPinIds = activeTrailPinIds,
-                onPlay = onPlay,
-                onPlayStack = onPlayPinGroup,
-                onMap = onMap,
-                onDelete = onDelete,
-                onDropPin = onDropPin,
-                onDropPinAtNamedPlace = onDropPinAtNamedPlace,
-                onToggleAutoPlay = onToggleAutoPlay,
-                onEditPin = onEditPin,
-                onSharePin = onSharePin,
-                appState = state,
-                onSaveHomeRule = onSaveRule,
-                onDeleteHomeRule = onDeleteRule,
-                onPlayPlaylist = onPlayPlaylist,
-                onPlayTrail = trails.onPlayTrail,
-                onPlayTrailReversed = trails.onPlayTrailReversed,
-                onPlayTrailLeg = trails.onPlayTrailLeg,
-                onSetBetweenPinsPlaylist = trails.onSetBetweenPinsPlaylist,
-                onNotice = onNotice,
-                modifier = Modifier.weight(1f).fillMaxWidth()
-            )
-        } else {
-            LazyColumn(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(11.dp)
-            ) {
-                if (ordered.isEmpty()) {
-                    item {
-                        SurfaceCard(Modifier.fillMaxWidth()) {
-                            Icon(Icons.Rounded.Bookmark, null, tint = Palette.lilac,
-                                modifier = Modifier.size(32.dp))
-                            Spacer(Modifier.height(10.dp))
-                            Text("Your collection starts here", style = MaterialTheme.typography.titleLarge)
-                            Spacer(Modifier.height(6.dp))
-                            Text("Long-press anywhere on the Map tab (or tap Pin on the map) to drop a soundspot.",
-                                color = Palette.secondary, style = MaterialTheme.typography.bodyMedium)
+            PinsSubTab.TRAILS -> {
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState())
+                ) {
+                    TrailsPanel(
+                        trails = state.trails,
+                        pins = state.pins,
+                        playlists = state.playlists,
+                        activeTrailId = state.activeTrailId,
+                        walkModeTrailId = state.walkModeTrailId,
+                        walkModeStopIndex = state.walkModeStopIndex,
+                        userLocation = state.location,
+                        watchRunning = state.watchStatus.running,
+                        onSelectTrail = { id -> trails.onSelectTrail(id) },
+                        onPlayTrail = trails.onPlayTrail,
+                        onPlayTrailReversed = trails.onPlayTrailReversed,
+                        onPlayLegPlaylist = trails.onPlayLegPlaylist,
+                        onToggleWalkMode = trails.onToggleWalkMode,
+                        onDeleteTrail = trails.onDeleteTrail,
+                        onNewTrail = onNewTrail,
+                        onShareTrail = onShareTrail,
+                        onImportCard = onImportShareCard,
+                        onViewOnMap = { id ->
+                            trails.onSelectTrail(id)
+                            subTab = PinsSubTab.MAP
                         }
-                    }
-                }
-                items(ordered, key = { it.pin.id }) { nearbyPin ->
-                    val pin = nearbyPin.pin
-                    PinCard(
-                        pin,
-                        nearbyPin.distanceMeters,
-                        onPlay = { onPlay(pin) },
-                        onMap = { onMap(pin.point) },
-                        onDelete = { onDelete(pin) },
-                        onToggleAutoPlay = { onToggleAutoPlay(pin) },
-                        onEdit = { onEditPin(pin) },
-                        onShare = { onSharePin(pin) }
                     )
+                    Spacer(Modifier.height(20.dp))
                 }
-                item { Spacer(Modifier.height(20.dp)) }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -1168,25 +1178,39 @@ private fun PinsScreen(
     }
 }
 
-/** Map or pins list — opens on the map first so pins live in place, with the list one tap over. */
+private enum class PinsSubTab(val label: String) {
+    MAP("Map"), PINS("Pins"), TRAILS("Sound Trails")
+}
+
+/** Map, pins list, or Sound Trails — opens on the map first with the list and trails one tap over. */
 @Composable
-private fun ListMapToggle(showMap: Boolean, onChange: (Boolean) -> Unit) {
+private fun PinsSubTabToggle(selected: PinsSubTab, onSelect: (PinsSubTab) -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(12.dp)).background(Palette.surface)
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Palette.surface)
             .border(1.dp, Palette.border, RoundedCornerShape(12.dp))
     ) {
-        listOf(true to "Map", false to "Pins").forEach { (isMap, label) ->
-            val active = isMap == showMap
+        PinsSubTab.entries.forEach { tab ->
+            val active = tab == selected
             Box(
-                Modifier.background(if (active) Palette.primary else Color.Transparent)
-                    .clickable { onChange(isMap) }
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                Modifier
+                    .weight(1f)
+                    .background(if (active) Palette.primary else Color.Transparent)
+                    .clickable { onSelect(tab) }
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Text(label, color = if (active) Palette.background else Palette.secondary,
-                    style = MaterialTheme.typography.labelMedium)
+                Text(
+                    tab.label,
+                    color = if (active) Palette.background else Palette.secondary,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
-
     }
 }
 

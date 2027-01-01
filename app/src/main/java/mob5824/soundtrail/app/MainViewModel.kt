@@ -2548,6 +2548,16 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         notify("Added \"$title\" to ${playlist.name}. It will play directly in Soundtrail.")
     }
 
+    /** Adds the currently playing track from the Now Playing screen into [playlistId]. */
+    fun addCurrentSongToPlaylist(playlistId: String) {
+        val track = currentTrackForQuickPin()
+        if (track == null || track.first.isBlank()) {
+            notify("Nothing is playing right now.")
+            return
+        }
+        addToPlaylist(playlistId, track.first, track.second, track.third)
+    }
+
     fun removePlaylistItem(playlistId: String, itemId: String) {
         if (rejectMutationWhileSyncing()) return
         val current = _state.value.playlists

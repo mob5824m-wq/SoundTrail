@@ -30,15 +30,18 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -61,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.StateFlow
+import mob5824.soundtrail.app.data.Playlist
 import mob5824.soundtrail.app.integrations.MusicProvider
 import mob5824.soundtrail.app.playback.NowPlaying
 import mob5824.soundtrail.app.playback.QueueState
@@ -85,18 +89,21 @@ internal data class PlayerSheetActions(
     val onMoveItem: (Int, Int) -> Unit,
     val onRemoveItem: (Int) -> Unit,
     val onPinCurrentSong: () -> Unit,
+    val onAddCurrentSongToPlaylist: (String) -> Unit = {},
+    val onCreatePlaylist: ((String) -> Unit)? = null,
     val onOpenSleepTimer: () -> Unit
 )
 
 /**
  * Full-screen expandable Now-Playing sheet opened by tapping [NowPlayingBar]: draggable seek
  * scrubber, Previous / Play / Next, Shuffle, Repeat (Off / All / One), 1-tap Pin Current Song,
- * Sleep Timer, and reorderable Up Next queue.
+ * Add to Playlist, Sleep Timer, and reorderable Up Next queue.
  */
 @Composable
 internal fun NowPlayingSheet(
     nowPlayingFlow: StateFlow<NowPlaying?>,
     sleepTimerFlow: StateFlow<SleepTimerState>,
+    playlists: List<Playlist> = emptyList(),
     actions: PlayerSheetActions,
     onClose: () -> Unit
 ) {
@@ -112,6 +119,8 @@ internal fun NowPlayingSheet(
 
     var scrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
+    var showAddToPlaylist by rememberSaveable { mutableStateOf(false) }
+    var newPlaylistName by rememberSaveable { mutableStateOf("") }
 
     val accent = when (active.provider) {
         MusicProvider.JELLYFIN -> Palette.jellyfin
@@ -345,7 +354,7 @@ internal fun NowPlayingSheet(
                 val sleepBadge = SleepTimerMath.badgeLabel(sleepTimer)
                 SheetActionPill(
                     icon = Icons.Rounded.LocationOn,
-                    label = "Pin song here",
+                    label = "Pin song",
                     active = false,
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -354,13 +363,123 @@ internal fun NowPlayingSheet(
                     }
                 )
                 SheetActionPill(
+                    icon = Icons.Rounded.PlaylistAdd,
+                    label = "Add to list",
+                    active = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = { showAddToPlaylist = true }
+                )
+                SheetActionPill(
                     icon = Icons.Rounded.Bedtime,
-                    label = if (sleepBadge != null) "Sleep $sleepBadge" else "Sleep timer",
+                    label = if (sleepBadge != null) "Sleep $sleepBadge" else "Sleep",
                     active = sleepTimer.active,
                     modifier = Modifier.weight(1f),
                     onClick = actions.onOpenSleepTimer
                 )
             }
+        }
+
+        if (showAddToPlaylist) {
+            AlertDialog(
+                onDismissRequest = {
+                    showAddToPlaylist = false
+                    newPlaylistName = ""
+                },
+                title = { Text("Add to playlist") },
+                text = {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            active.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Palette.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (playlists.isEmpty()) {
+                            Text(
+                                "No playlists yet. Create one below to save this song.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Palette.secondary
+                            )
+                        } else {
+                            playlists.forEach { playlist ->
+                                val shape = RoundedCornerShape(12.dp)
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(shape)
+                                        .background(Palette.elevated)
+                                        .border(1.dp, Palette.border, shape)
+                                        .clickable {
+                                            actions.onAddCurrentSongToPlaylist(playlist.id)
+                                            showAddToPlaylist = false
+                                            newPlaylistName = ""
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            playlist.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Palette.text,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "${playlist.items.size} ${if (playlist.items.size == 1) "song" else "songs"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Palette.secondary
+                                        )
+                                    }
+                                    Icon(
+                                        Icons.Rounded.PlaylistAdd,
+                                        contentDescription = "Add to ${playlist.name}",
+                                        tint = Palette.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (actions.onCreatePlaylist != null) {
+                            Spacer(Modifier.height(4.dp))
+                            OutlinedTextField(
+                                value = newPlaylistName,
+                                onValueChange = { newPlaylistName = it.take(60) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("New playlist name") },
+                                placeholder = { Text("e.g. Late night drive") }
+                            )
+                            TextButton(
+                                onClick = {
+                                    val clean = newPlaylistName.trim()
+                                    if (clean.isNotEmpty()) {
+                                        actions.onCreatePlaylist.invoke(clean)
+                                        newPlaylistName = ""
+                                    }
+                                },
+                                enabled = newPlaylistName.isNotBlank()
+                            ) {
+                                Text("+ Create playlist", color = Palette.primary)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showAddToPlaylist = false
+                        newPlaylistName = ""
+                    }) {
+                        Text("Close", color = Palette.secondary)
+                    }
+                }
+            )
         }
 
         Spacer(Modifier.height(12.dp))
